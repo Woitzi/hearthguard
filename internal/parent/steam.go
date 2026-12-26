@@ -7,12 +7,15 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
 var steamClient = &http.Client{Timeout: 10 * time.Second}
+
+const retryLookup = time.Hour
 
 // steamGameName fragt den Steam-Shop nach dem Namen eines Spiels.
 // Gesendet wird nur die AppID, keine Daten über Kind oder Gerät.
@@ -51,17 +54,20 @@ func cleanName(s string) string {
 }
 
 // LookupGameNames holt fehlende Spielnamen aus dem Steam-Shop – pro AppID
-// höchstens einmal je Programmlauf (auch wenn Steam sie nicht kennt). Bis zu
-// vier Anfragen gleichzeitig, gespeichert wird einmal am Ende.
-func (h *Household) LookupGameNames() {
+// höchstens einmal pro Stunde (die App läuft tagelang; ohne Netz beim Start
+// oder bei Steam-Störungen wird es später erneut versucht). Bis zu
+// vier Anfragen gleichzeitig, gespeichert wird einmal am Ende. true = neue
+// Namen gefunden.
+func (h *Household) LookupGameNames() bool {
 	h.mu.Lock()
 	h.refresh()
 	var ids []string
+	now := h.Now()
 	for _, d := range h.d.Devices {
 		for _, games := range d.Games {
 			for app := range games {
-				if _, known := h.d.GameNames[app]; !known && !h.lookedUp[app] {
-					h.lookedUp[app] = true
+				if _, known := h.d.GameNames[app]; !known && now.Sub(h.lookedUp[app]) >= retryLookup {
+					h.lookedUp[app] = now
 					ids = append(ids, app)
 				}
 			}
@@ -69,6 +75,9 @@ func (h *Household) LookupGameNames() {
 	}
 	lookup := h.GameLookup
 	h.mu.Unlock()
+	if len(ids) == 0 {
+		return false
+	}
 	if lookup == nil {
 		lookup = steamGameName
 	}
@@ -83,12 +92,15 @@ func (h *Household) LookupGameNames() {
 		})
 	}
 	wg.Wait()
-	h.change(func() error {
+	if !slices.ContainsFunc(names, func(n string) bool { return n != "" }) {
+		return false
+	}
+	return h.change(func() error {
 		for i, app := range ids {
 			if names[i] != "" {
 				h.d.GameNames[app] = names[i]
 			}
 		}
 		return nil
-	})
+	}) == nil
 }

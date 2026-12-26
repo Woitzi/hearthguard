@@ -81,11 +81,11 @@ type Household struct {
 	d         data
 	loadedMod time.Time // Änderungszeit der zuletzt gelesenen Datei
 	live      map[string]live
-	lookedUp  map[string]bool
+	lookedUp  map[string]time.Time // AppID → letzter Versuch
 }
 
 func Open(path string, loc *time.Location, t Transport) (*Household, error) {
-	h := &Household{Path: path, Loc: loc, T: t, Now: time.Now, live: map[string]live{}, lookedUp: map[string]bool{}}
+	h := &Household{Path: path, Loc: loc, T: t, Now: time.Now, live: map[string]live{}, lookedUp: map[string]time.Time{}}
 	return h, h.load()
 }
 
@@ -114,6 +114,7 @@ type DeviceView struct {
 	Device
 	Status *protocol.Status // letzter Stand (nil = in diesem Programmlauf noch nicht erreicht)
 	Err    string           // letzter Fehler
+	Game   string           // Name des gerade laufenden Spiels ("" = keins)
 }
 
 func (h *Household) Children() []ChildView {
@@ -129,7 +130,7 @@ func (h *Household) Children() []ChildView {
 		for _, d := range h.devicesOf(c.ID) {
 			v.UsedToday += d.Totals[day]
 			for app, sec := range d.Games[day] {
-				v.Games[cmp.Or(h.d.GameNames[app], "Steam-Spiel "+app)] += sec
+				v.Games[h.gameName(app)] += sec
 			}
 			dv := DeviceView{Device: *d, Err: h.live[d.ID].err}
 			dv.Totals = maps.Clone(d.Totals)
@@ -140,6 +141,9 @@ func (h *Household) Children() []ChildView {
 			if st := h.live[d.ID].status; st != nil {
 				cp := *st
 				dv.Status = &cp
+				if st.GameAppID != "" {
+					dv.Game = h.gameName(st.GameAppID)
+				}
 			}
 			v.Devices = append(v.Devices, dv)
 		}
@@ -541,7 +545,8 @@ func (s SSH) Call(ctx context.Context, host string, req protocol.Request) (proto
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(errb.String())
-		return protocol.Status{}, fmt.Errorf("ssh %s: %s", host, cmp.Or(msg, err.Error()))
+		// ssh meldet selbst z. B. „ssh: connect to host … No route to host“
+		return protocol.Status{}, errors.New(cmp.Or(msg, "ssh "+host+": "+err.Error()))
 	}
 	return DecodeStatus(out.Bytes())
 }

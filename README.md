@@ -6,14 +6,27 @@ Gesteuert wird per **SSH**; der Schutz wirkt auch, wenn der Eltern-PC aus ist.
 Zuerst für Bazzite, dann für Fedora und alle systemd-Distributionen.
 Konzept und Fahrplan: [KONZEPT.md](KONZEPT.md).
 
-> Stand: Schritt A (Steuerung per SSH, Kommandozeile). Die Qt-Desktop-App folgt.
+> Stand: Schritt B – Eltern-App (Qt) und Kommandozeile, Steuerung per SSH.
 
 ## Bauen
 
 ```sh
-go build -o dist/ ./cmd/hearthguard ./cmd/hearthguard-agent
+desktop/bauen.sh          # App + Kommandozeile + Agent nach dist/ (Qt-Teil in der Distrobox, siehe Skript)
 go test ./...
 ```
+
+## Eltern-App
+
+```sh
+desktop/installieren.sh               # nach ~/.local/bin, Eintrag im Startmenü
+desktop/installieren.sh --autostart   # zusätzlich bei der Anmeldung im Hintergrund starten
+```
+
+Die App zeigt pro Kind Restzeit, Spielzeit und Geräte, mit Knöpfen für +15/+30/+60 Minuten,
+„Jetzt sperren“, Regeln (Tageslimit, Zeitfenster) und Ausschalten per Timer. Sie gleicht alle
+30 Sekunden ab, meldet „Zeit ist um“ und nicht erreichbare Geräte über die Kontrollleiste und
+läuft nach dem Schließen des Fensters dort weiter. „Kinder-PC einrichten“ zeigt den Befehl für
+neue Kinder-PCs samt Schlüssel zum Kopieren.
 
 ## Kinder-PC einrichten (einmalig, mit sudo)
 
@@ -38,7 +51,7 @@ Das richtet ein:
 
 Mehrfach ausführen ist harmlos (Geräte-ID bleibt gleich).
 
-## Eltern-PC
+## Kommandozeile (Eltern-PC)
 
 ```sh
 hearthguard kind-neu Mia 90              # Kind mit 90 Minuten am Tag

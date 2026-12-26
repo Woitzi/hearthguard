@@ -13,6 +13,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/view"
 )
 
 const usage = `Hearthguard – Eltern-Programm
@@ -200,41 +201,24 @@ func cmpErr(err error, msg string) error {
 
 func printStatus(h *parent.Household) {
 	for _, c := range h.Children() {
-		state := fmt.Sprintf("noch %d Min", c.Remaining/60)
-		switch {
-		case c.Blocked:
-			state = "für heute gesperrt"
-		case c.OutsideWindow:
-			state = "Sperrzeit"
-		case c.Remaining == 0:
-			state = "Zeit aufgebraucht"
-		}
-		win := "ganzer Tag"
-		if c.Rules.From != "" {
-			win = c.Rules.From + "–" + c.Rules.Until
-		}
-		fmt.Printf("%s: %d von %d Min genutzt, %s (Limit %d Min, %s)\n", c.Name,
-			c.UsedToday/60, c.LimitToday/60, state, c.Rules.LimitSeconds/60, win)
-		for name, sec := range c.Games {
-			fmt.Printf("    spielte %s: %d Min\n", name, sec/60)
+		s := view.Child(c)
+		fmt.Printf("%s: %s – %s\n", c.Name, s.Headline, s.Detail)
+		if s.Games != "" {
+			fmt.Println("  " + s.Games)
 		}
 		for _, d := range c.Devices {
-			line := "  " + d.Name + " (" + d.Host + "): "
-			switch {
-			case d.Err != "":
-				line += "nicht erreichbar – " + d.Err
-			case d.Status != nil && d.Status.Active:
-				line += "angemeldet"
-			default:
-				line += "nicht angemeldet"
+			ds := view.Device(d, h.Loc)
+			line := fmt.Sprintf("  %s (%s): %s", d.Name, d.Host, ds.Line)
+			if ds.Error != "" {
+				line += " – " + ds.Error
 			}
-			if d.Status != nil && d.Status.ChildIsAdmin {
-				line += " ⚠ Kinderkonto ist Administrator!"
-			}
-			if d.ShutdownAt != nil {
-				line += ", geht aus um " + d.ShutdownAt.In(h.Loc).Format("15:04")
+			if ds.Shutdown != "" {
+				line += " · " + ds.Shutdown
 			}
 			fmt.Println(line)
+			if ds.Warning != "" {
+				fmt.Println("    ⚠ " + ds.Warning)
+			}
 		}
 	}
 }

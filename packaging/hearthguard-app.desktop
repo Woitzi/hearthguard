@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Hearthguard
+GenericName=Kinderschutz
+Comment=Bildschirmzeit und Kinder-PCs verwalten
+Exec=hearthguard-app
+Icon=hearthguard
+Categories=System;Security;Qt;
+Keywords=Kinderschutz;Bildschirmzeit;Eltern;parental;
+StartupWMClass=hearthguard

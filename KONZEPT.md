@@ -45,7 +45,7 @@ Eltern-PC: Hearthguard-App (Qt)              Kinder-PC 1..n
 
 | Teil | Aufgabe |
 |---|---|
-| **Eltern-App** | Qt-Desktop-App mit Kontrollleisten-Symbol **[fest]**; daneben das Kommandozeilen-Programm `hearthguard`. Beide nutzen den Kern `internal/parent` (Haushalt in `~/.config/hearthguard/household.json`). |
+| **Eltern-App** | Qt-Desktop-App mit Kontrollleisten-Symbol **[fest]**; daneben das Kommandozeilen-Programm `hearthguard`. Beide nutzen den Kern `internal/parent` und die Texte aus `internal/view` (Haushalt in `~/.config/hearthguard/household.json`). |
 | **Agent** (root) | Regeln lokal speichern, Zeit zählen, Spiele erkennen, sperren, ausschalten. **Schutz wirkt auch, wenn der Eltern-PC aus ist** **[fest]**. |
 | **Sitzungs-Helfer** (später, läuft als Kind) | Nur Anzeige: Restzeit, Warnungen, „Anfrage stellen“. Darf nichts entscheiden. |
 
@@ -121,7 +121,7 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 
 ## Stufenplan **[Vorschlag]**
 0. **Machbarkeit (nur Bazzite, ein PC):** Agent erkennt laufendes Steam-Spiel im Gaming Mode, zählt Zeit, beendet nach Limit; Anzeige im Gaming Mode testen.
-1. **Grundversion:** A) Steuerung per SSH + Einrichtungsbefehl ✔ · B) Qt-App mit Kontrollleisten-Symbol · C) Abgleich zwischen den PCs eines Kindes · D) Flatpak.
+1. **Grundversion:** A) Steuerung per SSH + Einrichtungsbefehl ✔ · B) Qt-App mit Kontrollleisten-Symbol ✔ · C) Abgleich zwischen den PCs eines Kindes · D) Flatpak.
 2. **Abriegeln:** Einrichtungs-Assistent (Kinderkonto, polkit, Flatpak-Sperre, GRUB-Passwort), Ausführsperre per fanotify.
 3. **Altersfreigaben:** USK/PEGI-Abfrage, Positivliste, Freigabe-Anfragen.
 4. **Ausbau:** Webfilter (DNS), Handy-Ansicht, Pakete für Fedora/Debian/Arch, öffentliches Repo.

@@ -1,6 +1,7 @@
 package parent
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -96,4 +97,9 @@ func PublicKey() (string, error) {
 		}
 	}
 	return "", errors.New("kein SSH-Schlüssel gefunden – mit „ssh-keygen -t ed25519“ einen anlegen")
+}
+
+// gameName: Name eines Steam-Spiels (sonst „Steam-Spiel <AppID>“).
+func (h *Household) gameName(app string) string {
+	return cmp.Or(h.d.GameNames[app], "Steam-Spiel "+app)
 }
