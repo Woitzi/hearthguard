@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearthguard</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1><span class="logo">🔥</span> Hearthguard</h1>
+  <form method="post" action="/logout"><button class="ghost">Abmelden</button></form>
+</header>
+<main>
+{{with .Msg}}<p class="alert">
+  {{if eq . "eingabe"}}Eingabe ungültig – bitte prüfen.{{else if eq . "pw-falsch"}}Altes Passwort falsch.{{else if eq . "pw-kurz"}}Neues Passwort braucht mindestens 8 Zeichen.{{end}}
+</p>{{end}}
+
+{{range .Children}}
+<section class="card child">
+  <div class="child-head">
+    <h2>{{.Name}}</h2>
+    {{if .Blocked}}<span class="badge stop">Für heute gesperrt</span>
+    {{else if .Bedtime}}<span class="badge night">Sperrzeit</span>
+    {{else if le .Remaining 0}}<span class="badge stop">Zeit aufgebraucht</span>
+    {{else}}<span class="badge ok">noch {{minutes .Remaining}} Min</span>{{end}}
+  </div>
+
+  <progress class="meter" value="{{.Used}}" max="{{.Allowance}}">{{minutes .Used}} von {{minutes .Allowance}} Minuten</progress>
+  <p class="muted">Heute {{minutes .Used}} von {{minutes .Allowance}} Minuten{{if .From}} · erlaubt {{.From}}–{{.Until}} Uhr{{end}}</p>
+
+  <div class="actions">
+    {{$id := .ID}}
+    {{range $m := list "15" "30" "60"}}
+    <form method="post" action="/child/{{$id}}/bonus"><input type="hidden" name="minutes" value="{{$m}}"><button>+{{$m}} Min</button></form>
+    {{end}}
+    {{if .Blocked}}
+    <form method="post" action="/child/{{.ID}}/unblock"><button class="primary">Wieder freigeben</button></form>
+    {{else}}
+    <form method="post" action="/child/{{.ID}}/block" data-confirm="{{.Name}} jetzt auf allen Geräten abmelden und für heute sperren?"><button class="danger">Jetzt sperren</button></form>
+    {{end}}
+  </div>
+
+  <h3>Geräte</h3>
+  {{range .Devices}}
+  <div class="device">
+    <div>
+      <span class="dot {{if .Online}}on{{end}}"></span>
+      <strong>{{.Name}}</strong>
+      <span class="muted">
+        {{if not .Online}}offline
+        {{else if .GameName}}spielt <strong>{{.GameName}}</strong>
+        {{else if .Active}}angemeldet
+        {{else}}nicht angemeldet{{end}}
+      </span>
+    </div>
+    <div class="actions">
+      {{if .ShutdownAt}}
+        <span class="badge stop">Aus um {{.ShutdownAt}}</span>
+        <form method="post" action="/device/{{.ID}}/shutdown/cancel"><button class="ghost">Abbrechen</button></form>
+      {{else}}
+      <form method="post" action="/device/{{.ID}}/shutdown" class="inline">
+        <select name="minutes" aria-label="Wann ausschalten">
+          <option value="0">sofort</option>
+          <option value="5">in 5 Min</option>
+          <option value="15">in 15 Min</option>
+          <option value="30" selected>in 30 Min</option>
+          <option value="60">in 60 Min</option>
+        </select>
+        <button>Ausschalten</button>
+      </form>
+      {{end}}
+      <form method="post" action="/device/{{.ID}}/delete" data-confirm="Gerät „{{.Name}}“ entfernen? Der Agent muss danach neu gekoppelt werden."><button class="ghost small" title="Gerät entfernen">✕</button></form>
+    </div>
+  </div>
+  {{else}}
+  <p class="muted">Noch kein Gerät gekoppelt.</p>
+  {{end}}
+
+  {{with .Pairing}}
+  <div class="pairing">
+    <p>Kopplungscode (15 Minuten gültig): <code class="code">{{.Code}}</code></p>
+    <p class="muted">Auf dem Kinder-PC als Administrator ausführen:</p>
+    <pre>sudo hearthguard-agent pair -server {{$.Scheme}}://{{$.Host}} -code {{.Code}} -user &lt;Kinderkonto&gt;</pre>
+  </div>
+  {{end}}
+
+  {{with .Games}}
+  <h3>Heute gespielt</h3>
+  <ul class="games">{{range .}}<li>{{.Name}} <span class="muted">{{minutes .Seconds}} Min</span></li>{{end}}</ul>
+  {{end}}
+
+  <details>
+    <summary>Einstellungen</summary>
+    <form method="post" action="/child/{{.ID}}/settings" class="grid">
+      <label>Name <input name="name" value="{{.Name}}" required maxlength="40"></label>
+      <label>Minuten pro Tag <input type="number" name="limit" min="0" max="1440" value="{{.LimitMin}}" required></label>
+      <label>Erlaubt ab <input type="time" name="from" value="{{.From}}"></label>
+      <label>Erlaubt bis <input type="time" name="until" value="{{.Until}}"></label>
+      <button class="primary">Speichern</button>
+    </form>
+    <div class="actions">
+      <form method="post" action="/child/{{.ID}}/pair"><button>Gerät hinzufügen</button></form>
+      <form method="post" action="/child/{{.ID}}/delete" data-confirm="{{.Name}} mit allen Geräten löschen?"><button class="danger ghost">Kind löschen</button></form>
+    </div>
+  </details>
+</section>
+{{else}}
+<section class="card"><p>Willkommen! Legen Sie unten das erste Kind an.</p></section>
+{{end}}
+
+<section class="card">
+  <h2>Kind hinzufügen</h2>
+  <form method="post" action="/child" class="grid">
+    <label>Name <input name="name" required maxlength="40"></label>
+    <label>Minuten pro Tag <input type="number" name="limit" min="0" max="1440" value="120" required></label>
+    <button class="primary">Hinzufügen</button>
+  </form>
+</section>
+
+<details class="card">
+  <summary>Passwort ändern</summary>
+  <form method="post" action="/password" class="grid">
+    <label>Altes Passwort <input type="password" name="old" autocomplete="current-password" required></label>
+    <label>Neues Passwort <input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
+    <button class="primary">Ändern</button>
+  </form>
+</details>
+</main>
+</body>
+</html>

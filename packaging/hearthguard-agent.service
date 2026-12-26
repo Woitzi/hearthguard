@@ -1,0 +1,13 @@
+[Unit]
+Description=Hearthguard-Agent (Kinderschutz)
+After=network-online.target systemd-logind.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/hearthguard-agent run
+Restart=always
+RestartSec=5
+StateDirectory=hearthguard
+
+[Install]
+WantedBy=multi-user.target

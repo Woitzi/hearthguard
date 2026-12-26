@@ -42,14 +42,14 @@ Fernsteuerung, Installationssperre. **[fest]**
 
 | Teil | Aufgabe |
 |---|---|
-| **Server** | Weboberfläche, Regeln, Statistik, Befehle. Eine Programmdatei + SQLite, auch als Docker. |
-| **Agent** (root) | Regeln abholen + lokal speichern, Zeit zählen, Spiele erkennen, sperren, ausschalten, Systemschutz. Arbeitet **auch ohne Netz** mit den letzten Regeln. |
+| **Server** | Weboberfläche, Regeln, Statistik, Befehle. Eine Programmdatei, Daten als JSON-Datei. Läuft auf **einem festen Haupt-PC** (z. B. ein Bazzite-PC). **[fest, 26.12.]** |
+| **Agent** (root) | Regeln abholen + lokal speichern, Zeit zählen, Spiele erkennen, sperren, ausschalten, Systemschutz. **Schutz muss auch wirken, wenn der Haupt-PC aus ist** **[fest, 26.12.]**: Agent kennt Limit, Restzeit, Sperrzeit und Ausschalt-Timer lokal, zählt weiter und meldet die Zeit nach. |
 | **Sitzungs-Helfer** (läuft als Kind) | Nur Anzeige: Restzeit, Warnungen, „Anfrage stellen“. Darf nichts entscheiden – kann vom Kind beendet werden, ohne dass der Schutz fällt. |
 
 - **Verbindung geht vom Kinder-PC aus** (kein offener Port am Kinder-PC, klappt hinter jedem Router). Für sofortige Befehle (Ausschalten) hält der Agent eine WebSocket-Verbindung offen.
 - **Sicherheit (wichtig, weil der Agent root ist):** Kopplung per Einmal-Code, danach gegenseitige Zertifikate (mTLS); Befehle signiert. Wer den Server übernimmt, hätte sonst root auf allen Kinder-PCs.
 - **Uhrzeit** vom Server, nicht vom Kinder-PC (Uhr verstellen bringt nichts).
-- **Sprache:** Go für Agent und Server – eine statische Programmdatei, läuft auf jeder Distribution ohne Abhängigkeiten, einfach zu bauen/verpacken. **[Vorschlag, Entscheidung offen]**
+- **Sprache:** Go für Agent und Server – eine statische Programmdatei, läuft auf jeder Distribution ohne Abhängigkeiten. **[fest, 26.12.]**
 
 ## Umsetzung der Kernfunktionen
 
@@ -103,6 +103,12 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 - Server als Docker-Image.
 - Englische README + Doku für öffentliches Repo; vor Veröffentlichung Sicherheitsprüfung.
 
+## Bekannte Grenzen (Stand Stufe 0)
+- **Zeitfenster über Mitternacht** (z. B. 18–02 Uhr): Die Zeit nach 0 Uhr zählt zum neuen Tag, das Tageslimit beginnt also um Mitternacht neu.
+- **Uhr verstellen:** Im laufenden System bringt es nichts (Agent rechnet mit der Laufzeit seit Systemstart). Wer aber bei ausgeschaltetem Haupt-PC die **BIOS-Uhr** vorstellt und neu startet, bekommt einen neuen Tag → BIOS-Passwort setzen (steht schon unter Systemschutz).
+- **Reverse-Proxy auf einem anderen Rechner:** Die Anmeldesperre nach Fehlversuchen gilt dann für alle Browser gemeinsam (nur ein Proxy auf demselben Rechner wird erkannt).
+- **Gaming Mode:** Hinweise („noch 5 Minuten“) dort noch nicht getestet.
+
 ## Abgrenzung / vorhandene Werkzeuge
 - GNOME malcontent: nur GNOME, nur ein Gerät – evtl. mitnutzen.
 - Timekpr-nExT, LiFE Parental Control: nur ein Gerät.
@@ -117,7 +123,7 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 
 ## Offene Entscheidungen
 - [x] Projektname: **Hearthguard** **[fest, 26.12.]**
-- [ ] Sprache: Go (Vorschlag) oder anders?
-- [ ] Server: auf Unraid (Docker) oder auf dem Eltern-PC selbst – oder beides anbieten?
+- [x] Sprache: **Go** **[fest, 26.12.]**
+- [x] Server: auf **einem festen Haupt-PC** (z. B. ein Bazzite-PC) **[fest, 26.12.]**; Docker/Unraid optional später
 - [x] Bei Zeitende: **Kinderkonto abmelden** (nicht ausschalten) **[fest, 26.12.]**
 - [ ] Altersstufen-System: USK als Standard, PEGI/ESRB wählbar?
