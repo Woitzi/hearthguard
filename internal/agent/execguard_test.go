@@ -225,3 +225,15 @@ func TestReadCString(t *testing.T) {
 	}
 	runtime.KeepAlive(b)
 }
+
+func TestNoexecMountRefuses(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "x")
+	os.Symlink("/", link)
+	if err := noexecMount(link, "1"); err == nil {
+		t.Fatal("Verknüpfung akzeptiert")
+	}
+	if err := noexecMount(dir, "1"); err == nil { // kein FUSE, falsche ID
+		t.Fatal("falsche Einhängung akzeptiert")
+	}
+}

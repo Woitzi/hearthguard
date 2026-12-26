@@ -146,6 +146,7 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
   - Eigener Code als Bibliothek, die ein erlaubtes Programm mitlädt (`LD_PRELOAD`, `dlopen`). Der Kernel meldet nur Programmstarts, nicht das Nachladen von Bibliotheken.
   - Programme aus dem Arbeitsspeicher (`memfd_create` + `fexecve`, z. B. mit einer Zeile Python). Sie liegen in keinem überwachten Dateisystem. Die Kernel-Einstellung `vm.memfd_noexec=2` würde das verbieten, gilt aber für den ganzen PC; sie bleibt dem Admin überlassen.
   - Wine unter anderem Namen, in einem eigenen Namensraum eingehängt. Erkannt wird Wine am Dateinamen, Lader dagegen auch am Inhalt.
+  - Lader-Trick mit Wettlauf: Die Prüfung „gehört der Lader zum gerade startenden Programm?“ liest den Startaufruf aus dem Speicher des Prozesses. Ein eigenes Programm mit mehreren Threads könnte ihn im selben Moment umschreiben. Das ist nicht einfacher als der `LD_PRELOAD`-Weg oben; sicher wäre nur ein Kernel-Haken (BPF-LSM).
   - Eigene Dateisysteme in eigenen Namensräumen (`unshare` + `mount`). Diese sieht der Agent nicht. Abhilfe wäre, Namensräume für das Kind zu verbieten, das würde aber Flatpak und Steam zerstören.
   - Neu eingehängte Datenträger: Sie werden sofort überwacht, ein Start in derselben Millisekunde rutscht aber durch.
   - Tricks über Steam selbst: Die Steam-Dateien im Home-Ordner gehören dem Kind, also auch das Startskript und die Startoptionen eines echten Steam-Spiels.

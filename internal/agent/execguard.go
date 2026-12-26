@@ -175,7 +175,17 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 	if syscall.Fstat(int(f.Fd()), &st) != nil || syscall.Fstatfs(int(f.Fd()), &sfs) != nil {
 		return true, nil // Datei nicht prüfbar: lieber nicht den PC lahmlegen
 	}
-	interp, soname := elfInfo(f)
+	// Vertrauenswürdig ist nur, was root gehört und sonst niemand ändern kann
+	// (auch keine „Container-Konten“ des Kindes) – und nicht auf einem
+	// eingesteckten Datenträger liegt (dort kann „root“ woanders vergeben
+	// sein; erkannt am Gerät, der Pfad allein ließe sich umhängen) oder in
+	// einem FUSE-Dateisystem (Besitzer frei erfunden). Selbst eingehängte
+	// FUSE-Dateisysteme des Kindes sind gar nicht überwacht, sondern noexec
+	// (siehe markAll) – das Lesen daraus könnte den Agenten aufhalten.
+	fuse := int64(sfs.Type) == fuseMagic
+	removable := media[uint64(st.Dev)] || within(path, "/run/media") || within(path, "/media")
+	trusted := st.Uid == 0 && st.Mode&0o002 == 0 && (st.Mode&0o020 == 0 || st.Gid == 0) && !fuse && !removable
+	interp, soname := elfInfo(f, trusted)
 	// allow merkt sich einen erlaubten Start samt dem Lader, den er braucht –
 	// gebunden an den laufenden execve-Aufruf (ein gescheiterter Start, z. B.
 	// mit zu langen Argumenten, öffnet sonst dem nächsten die Tür).
@@ -202,7 +212,8 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 	}
 
 	// Lader am Namen erkennen – oder am Inhalt (auch umbenannt oder unter
-	// anderem Namen eingehängt): kein eigener Lader, aber Lader-SONAME.
+	// anderem Namen eingehängt): kein eigener Lader, aber Lader-SONAME. Nur
+	// bei Vertrauenswürdigem nötig, alles andere braucht ohnehin eine Freigabe.
 	if isLoader(path) || interp == "" && loaderName.MatchString(soname) {
 		// Normaler Start: erst das Programm, gleich danach genau der Lader, den
 		// es in sich nennt (derselbe Prozess). Kommt ein Lader allein, ruft
@@ -220,16 +231,6 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 		return blocked(reasonLoader, false)
 	}
 
-	// Vertrauenswürdig ist nur, was root gehört und sonst niemand ändern kann
-	// (auch keine „Container-Konten“ des Kindes) – und nicht auf einem
-	// eingesteckten Datenträger liegt (dort kann „root“ woanders vergeben
-	// sein; erkannt am Gerät, der Pfad allein ließe sich umhängen) oder in
-	// einem FUSE-Dateisystem (Besitzer frei erfunden). Selbst eingehängte
-	// FUSE-Dateisysteme des Kindes sind gar nicht überwacht, sondern noexec
-	// (siehe markAll) – das Lesen daraus könnte den Agenten aufhalten.
-	fuse := int64(sfs.Type) == fuseMagic
-	removable := media[uint64(st.Dev)] || within(path, "/run/media") || within(path, "/media")
-	trusted := st.Uid == 0 && st.Mode&0o002 == 0 && (st.Mode&0o020 == 0 || st.Gid == 0) && !fuse && !removable
 	if trusted {
 		if isWine(path) && !p.context(pid, steam).launcher {
 			return blocked(reasonWine, true)
@@ -358,17 +359,28 @@ var sysExecve, sysExecveat = func() (int, int) {
 }()
 
 // elfInfo: Lader, den ein ELF-Programm braucht ("" = keiner, z. B. Skript
-// oder statisches Programm), und sein SONAME (bei Bibliotheken und Ladern).
-func elfInfo(f *os.File) (interp, soname string) {
+// oder statisches Programm), und – nur mit wantSoname, also für
+// vertrauenswürdige Dateien – sein SONAME (bei Bibliotheken und Ladern).
+// Gepackte oder riesige Abschnitte werden nie gelesen (Speicherbombe).
+func elfInfo(f *os.File, wantSoname bool) (interp, soname string) {
 	e, err := elf.NewFile(f)
 	if err != nil {
 		return "", ""
 	}
 	defer e.Close()
+	interp = interpreter(e)
+	if !wantSoname || interp != "" {
+		return interp, ""
+	}
+	for _, s := range e.Sections {
+		if (s.Type == elf.SHT_DYNAMIC || s.Type == elf.SHT_STRTAB) && (s.Flags&elf.SHF_COMPRESSED != 0 || s.Size > 4<<20) {
+			return interp, ""
+		}
+	}
 	if s, err := e.DynString(elf.DT_SONAME); err == nil && len(s) > 0 {
 		soname = s[0]
 	}
-	return interpreter(e), soname
+	return interp, soname
 }
 
 func interpreter(e *elf.File) string {

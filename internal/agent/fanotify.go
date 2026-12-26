@@ -264,11 +264,9 @@ func (g *guard) markAll() error {
 				media[uint64(st.Dev)] = true
 			}
 		}
-		if g.marked[key] {
-			continue
-		}
 		if owner, ok := fuseOwner(fields[sep+1:]); ok && owner != 0 {
-			if !g.p.childUID(owner) || !g.p.Active() {
+			// erledigt ist nur, was laut Kernel wirklich noexec ist (jeder Durchgang)
+			if slices.Contains(strings.Split(fields[5], ","), "noexec") || !g.p.childUID(owner) || !g.p.Active() {
 				continue // fremd oder Sperre aus: nicht anfassen, später erneut prüfen
 			}
 			if g.p.Audit() { // Prüfmodus ändert nichts
@@ -278,19 +276,16 @@ func (g *guard) markAll() error {
 				}
 				continue
 			}
-			flags := uintptr(syscall.MS_REMOUNT | syscall.MS_BIND | syscall.MS_NOEXEC | syscall.MS_NOSUID | syscall.MS_NODEV)
-			if slices.Contains(strings.Split(fields[5], ","), "ro") {
-				flags |= syscall.MS_RDONLY
-			}
-			if err := syscall.Mount("", mount, "", flags, ""); err != nil {
+			if err := noexecMount(mount, fields[0]); err != nil {
 				problems = append(problems, mount)
 				if !g.failed[key] {
 					g.failed[key] = true
 					log.Printf("Programmstart-Sperre: %s (%s) nicht auf noexec: %v", mount, fstype, err)
 				}
-				continue
 			}
-			g.marked[key] = true
+			continue
+		}
+		if g.marked[key] {
 			continue
 		}
 		path, err := syscall.BytePtrFromString(mount)
@@ -313,6 +308,51 @@ func (g *guard) markAll() error {
 	}
 	return sc.Err()
 }
+
+// noexecMount stellt genau die Einhängung mit der mountinfo-ID id auf noexec.
+// Der Einhängepunkt liegt oft in einem Ordner des Kindes – es könnte ihn
+// zwischendurch austauschen (Verknüpfung auf „/“ …). Darum: ohne
+// Verknüpfungen öffnen, prüfen, dass es wirklich diese FUSE-Einhängung ist,
+// und nur über den geöffneten Griff ändern (mount_setattr, behält „ro“ usw.).
+func noexecMount(mount, id string) error {
+	name, err := syscall.BytePtrFromString(mount)
+	if err != nil {
+		return err
+	}
+	how := [3]uint64{oPath | syscall.O_CLOEXEC | syscall.O_NOFOLLOW, 0, resolveNoSymlinks}
+	dirfd := atFdcwd
+	r, _, e := syscall.Syscall6(sysOpenat2, uintptr(dirfd), uintptr(unsafe.Pointer(name)),
+		uintptr(unsafe.Pointer(&how)), unsafe.Sizeof(how), 0, 0)
+	if e != 0 {
+		return e
+	}
+	fd := int(r)
+	defer syscall.Close(fd)
+	info, err := os.ReadFile("/proc/self/fdinfo/" + strconv.Itoa(fd))
+	if err != nil {
+		return err
+	}
+	var sfs syscall.Statfs_t
+	if !slices.Contains(strings.Split(string(info), "\n"), "mnt_id:\t"+id) ||
+		syscall.Fstatfs(fd, &sfs) != nil || int64(sfs.Type) != fuseMagic {
+		return errors.New("Einhängung hat sich verändert")
+	}
+	attr := [4]uint64{mountAttrNosuid | mountAttrNodev | mountAttrNoexec, 0, 0, 0}
+	empty := [1]byte{}
+	if _, _, e := syscall.Syscall6(sysMountSetattr, uintptr(fd), uintptr(unsafe.Pointer(&empty[0])), atEmptyPath,
+		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0); e != 0 {
+		return e
+	}
+	return nil
+}
+
+const (
+	sysMountSetattr   = 442 // gleich auf amd64 und arm64 (Kernel ≥ 5.12)
+	mountAttrNosuid   = 0x2
+	mountAttrNodev    = 0x4
+	mountAttrNoexec   = 0x8
+	resolveNoSymlinks = 0x4
+)
 
 // fuseOwner: Konto, das ein FUSE-Dateisystem eingehängt hat (user_id= in
 // den Optionen hinter dem „-“ in mountinfo: Typ, Quelle, Optionen).
