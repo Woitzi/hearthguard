@@ -32,24 +32,29 @@ Fernsteuerung, Installationssperre. **[fest]**
 
 > Hinweis: Bei Spielen heißt es **USK** (FSK ist für Filme). International zusätzlich PEGI/ESRB.
 
-## Aufbau **[Vorschlag]**
+## Aufbau **[fest, 26.12.: Desktop-App + SSH, kein Server]**
 
 ```
-[Eltern-Dashboard / Server]  ←── HTTPS + WebSocket (Agent baut Verbindung auf) ──  [Agent Kinder-PC 1..n]
- Docker (z. B. Unraid) oder                                                          root-Dienst (systemd)
- direkt auf dem Eltern-PC                                                            + Sitzungs-Helfer im Kinderkonto
+Eltern-PC: Hearthguard-App (Qt)              Kinder-PC 1..n
+┌────────────────────────────────┐   SSH    ┌───────────────────────────────────┐
+│ Regeln, +Zeit, Sperren,        │ ───────► │ root: „hearthguard-agent ssh“     │
+│ Ausschalten, Spielzeit         │ ◄─────── │  (erzwungener Befehl) → Socket →  │
+│ Kern: internal/parent          │          │ hearthguard-agent (root-Dienst)   │
+└────────────────────────────────┘          └───────────────────────────────────┘
 ```
 
 | Teil | Aufgabe |
 |---|---|
-| **Server** | Weboberfläche, Regeln, Statistik, Befehle. Eine Programmdatei, Daten als JSON-Datei. Läuft auf **einem festen Haupt-PC** (z. B. ein Bazzite-PC). **[fest, 26.12.]** |
-| **Agent** (root) | Regeln abholen + lokal speichern, Zeit zählen, Spiele erkennen, sperren, ausschalten, Systemschutz. **Schutz muss auch wirken, wenn der Haupt-PC aus ist** **[fest, 26.12.]**: Agent kennt Limit, Restzeit, Sperrzeit und Ausschalt-Timer lokal, zählt weiter und meldet die Zeit nach. |
-| **Sitzungs-Helfer** (läuft als Kind) | Nur Anzeige: Restzeit, Warnungen, „Anfrage stellen“. Darf nichts entscheiden – kann vom Kind beendet werden, ohne dass der Schutz fällt. |
+| **Eltern-App** | Qt-Desktop-App mit Kontrollleisten-Symbol **[fest]**; daneben das Kommandozeilen-Programm `hearthguard`. Beide nutzen den Kern `internal/parent` (Haushalt in `~/.config/hearthguard/household.json`). |
+| **Agent** (root) | Regeln lokal speichern, Zeit zählen, Spiele erkennen, sperren, ausschalten. **Schutz wirkt auch, wenn der Eltern-PC aus ist** **[fest]**. |
+| **Sitzungs-Helfer** (später, läuft als Kind) | Nur Anzeige: Restzeit, Warnungen, „Anfrage stellen“. Darf nichts entscheiden. |
 
-- **Verbindung geht vom Kinder-PC aus** (kein offener Port am Kinder-PC, klappt hinter jedem Router). Für sofortige Befehle (Ausschalten) hält der Agent eine WebSocket-Verbindung offen.
-- **Sicherheit (wichtig, weil der Agent root ist):** Kopplung per Einmal-Code, danach gegenseitige Zertifikate (mTLS); Befehle signiert. Wer den Server übernimmt, hätte sonst root auf allen Kinder-PCs.
-- **Uhrzeit** vom Server, nicht vom Kinder-PC (Uhr verstellen bringt nichts).
-- **Sprache:** Go für Agent und Server – eine statische Programmdatei, läuft auf jeder Distribution ohne Abhängigkeiten. **[fest, 26.12.]**
+- **Steuerung per SSH** mit dem normalen `ssh` des Eltern-PCs (Schlüssel, known_hosts wie im Terminal).
+- **Sicherheit (wichtig, weil der Agent root ist):** Der Eltern-Schlüssel steht in `/root/.ssh/authorized_keys` mit `command="… ssh",restrict` – er kann **nur** Hearthguard-Befehle schicken, keine Shell. `PermitRootLogin forced-commands-only`. Der Agent nimmt nur bekannte JSON-Felder an; der Socket ist nur für root.
+- **Befehle sind Gesamtstände** (Regeln, Zusatzzeit je Tag, Sperrtag, Stände der anderen Geräte) – doppelt gesendet schadet nicht.
+- **Uhrzeit** vom Eltern-PC, im laufenden System über die Laufzeit seit Start fortgeschrieben.
+- **Mehrere PCs pro Kind:** jeder Agent kennt die Stände der anderen Geräte und rechnet mit der Summe. Bisher verteilt die Eltern-App sie; **Schritt C:** Agenten gleichen sich direkt ab (signiert mit einem gemeinsamen Schlüssel je Kind), damit es auch bei ausgeschaltetem Eltern-PC stimmt.
+- **Sprache:** Go **[fest]**; Qt über miqt.
 
 ## Umsetzung der Kernfunktionen
 
@@ -100,13 +105,13 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 ## Verteilung (später, öffentlich) **[Vorschlag]**
 - Pakete `.rpm` / `.deb` (z. B. mit nfpm/goreleaser), Fedora-COPR, AUR.
 - Atomic-Systeme (Bazzite, Bluefin, Silverblue): Installationsskript nach `/usr/local` + `/etc`; ggf. `ujust`-Befehl vorschlagen.
-- Server als Docker-Image.
+- Eltern-App als Flatpak.
 - Englische README + Doku für öffentliches Repo; vor Veröffentlichung Sicherheitsprüfung.
 
-## Bekannte Grenzen (Stand Stufe 0)
+## Bekannte Grenzen
 - **Zeitfenster über Mitternacht** (z. B. 18–02 Uhr): Die Zeit nach 0 Uhr zählt zum neuen Tag, das Tageslimit beginnt also um Mitternacht neu.
 - **Uhr verstellen:** Im laufenden System bringt es nichts (Agent rechnet mit der Laufzeit seit Systemstart). Wer aber bei ausgeschaltetem Haupt-PC die **BIOS-Uhr** vorstellt und neu startet, bekommt einen neuen Tag → BIOS-Passwort setzen (steht schon unter Systemschutz).
-- **Reverse-Proxy auf einem anderen Rechner:** Die Anmeldesperre nach Fehlversuchen gilt dann für alle Browser gemeinsam (nur ein Proxy auf demselben Rechner wird erkannt).
+- **Zwei PCs, Eltern-PC aus:** Bis Schritt C kennt jeder Kinder-PC die Zeit des anderen nur vom letzten Abgleich durch die Eltern-App.
 - **Gaming Mode:** Hinweise („noch 5 Minuten“) dort noch nicht getestet.
 
 ## Abgrenzung / vorhandene Werkzeuge
@@ -116,7 +121,7 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 
 ## Stufenplan **[Vorschlag]**
 0. **Machbarkeit (nur Bazzite, ein PC):** Agent erkennt laufendes Steam-Spiel im Gaming Mode, zählt Zeit, beendet nach Limit; Anzeige im Gaming Mode testen.
-1. **Grundversion:** Server + Kopplung + Tageslimit/Sperrzeiten + Ausschalten/Timer + „+30 min“ + Statistik.
+1. **Grundversion:** A) Steuerung per SSH + Einrichtungsbefehl ✔ · B) Qt-App mit Kontrollleisten-Symbol · C) Abgleich zwischen den PCs eines Kindes · D) Flatpak.
 2. **Abriegeln:** Einrichtungs-Assistent (Kinderkonto, polkit, Flatpak-Sperre, GRUB-Passwort), Ausführsperre per fanotify.
 3. **Altersfreigaben:** USK/PEGI-Abfrage, Positivliste, Freigabe-Anfragen.
 4. **Ausbau:** Webfilter (DNS), Handy-Ansicht, Pakete für Fedora/Debian/Arch, öffentliches Repo.
@@ -124,6 +129,6 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 ## Offene Entscheidungen
 - [x] Projektname: **Hearthguard** **[fest, 26.12.]**
 - [x] Sprache: **Go** **[fest, 26.12.]**
-- [x] Server: auf **einem festen Haupt-PC** (z. B. ein Bazzite-PC) **[fest, 26.12.]**; Docker/Unraid optional später
+- [x] Eltern-Seite: **Desktop-App (Qt)** auf einem festen Haupt-PC, Steuerung **per SSH**, kein Server **[fest, 26.12.]**
 - [x] Bei Zeitende: **Kinderkonto abmelden** (nicht ausschalten) **[fest, 26.12.]**
 - [ ] Altersstufen-System: USK als Standard, PEGI/ESRB wählbar?

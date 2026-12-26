@@ -30,13 +30,18 @@ func TestWindowRemaining(t *testing.T) {
 	}
 }
 
-func TestRemainingOtherDay(t *testing.T) {
-	r := Rules{LimitSeconds: 600, BonusSeconds: 1800, Blocked: true}
-	if got := Remaining(r, "2026-12-26", "2026-12-26", 0, at("12:00")); got != 0 {
-		t.Errorf("gesperrter Tag: %d", got)
+func TestRemaining(t *testing.T) {
+	r := ChildRules{LimitSeconds: 600, From: "08:00", Until: "20:00"}
+	if got := Remaining(r, 1800, true, 0, at("12:00")); got != 0 {
+		t.Errorf("gesperrt: %d", got)
 	}
-	// Bonus und Sperre gelten nur für ihren Tag
-	if got := Remaining(r, "2026-12-25", "2026-12-26", 100, at("12:00")); got != 500 {
-		t.Errorf("Folgetag: %d", got)
+	if got := Remaining(r, 0, false, 100, at("12:00")); got != 500 {
+		t.Errorf("Limit: %d", got)
+	}
+	if got := Remaining(r, 1800, false, 100, at("19:55")); got != 300 {
+		t.Errorf("Fenster begrenzt: %d", got)
+	}
+	if got := Remaining(r, 0, false, 9999, at("12:00")); got != 0 {
+		t.Errorf("überzogen: %d", got)
 	}
 }

@@ -1,73 +1,113 @@
-// Package protocol enthält die Nachrichten zwischen Agent (Kinder-PC) und Server
+// Package protocol enthält die Nachrichten zwischen Eltern-App und Agent (Kinder-PC)
 // sowie die Zeitregel, die beide Seiten gleich berechnen.
 package protocol
 
-import "time"
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"maps"
+	"time"
+)
 
-// PairRequest: Agent koppelt sich mit einem Einmal-Code.
-type PairRequest struct {
-	Code     string `json:"code"`
-	Hostname string `json:"hostname"`
-}
-
-// PairResponse: Server vergibt Geräte-ID und geheimen Token.
-type PairResponse struct {
-	DeviceID string `json:"device_id"`
-	Token    string `json:"token"`
-}
-
-// Report schickt der Agent regelmäßig an den Server.
-type Report struct {
-	// Totals: auf diesem Gerät gezählte aktive Sekunden je Tag (JJJJ-MM-TT) –
-	// Gesamtstände, keine Zuwächse. So schadet es nicht, wenn ein Bericht doppelt
-	// ankommt (z. B. Antwort verloren): der Server rechnet nur den Zuwachs an.
-	// Pro Tag, damit offline gesammelte Zeit dem richtigen Tag angerechnet wird.
-	Totals map[string]int `json:"totals,omitempty"`
-	// SessionActive: Kinderkonto hat gerade eine aktive Sitzung.
-	SessionActive bool `json:"session_active"`
-	// GameAppID: Steam-AppID des laufenden Spiels, leer wenn keins läuft.
-	GameAppID string `json:"game_app_id,omitempty"`
-	// ShutdownDone: dieser Ausschalt-Termin ist erledigt (ausgeführt oder verfallen).
-	ShutdownDone *time.Time `json:"shutdown_done,omitempty"`
-}
-
-// Rules sind die Regeln eines Kindes für einen bestimmten Tag.
-type Rules struct {
-	LimitSeconds int  `json:"limit_seconds"` // Tageslimit
-	BonusSeconds int  `json:"bonus_seconds"` // Zusatzzeit nur für diesen Tag
-	Blocked      bool `json:"blocked"`       // „Jetzt sperren“ – nur für diesen Tag
+// ChildRules: dauerhafte Regeln eines Kindes (gelten jeden Tag).
+type ChildRules struct {
+	LimitSeconds int `json:"limit_seconds"`
 	// From/Until: erlaubtes Zeitfenster „HH:MM“, leer = ganzer Tag.
 	From  string `json:"from,omitempty"`
 	Until string `json:"until,omitempty"`
 }
 
-// Reply ist die Antwort des Servers auf einen Report.
-type Reply struct {
-	ServerTime time.Time `json:"server_time"`
-	// TimeZone: Zeitzone des Haushalts (IANA-Name) – für Tageswechsel und Sperrzeit.
-	TimeZone string `json:"time_zone"`
-	// Day: Tag, für den Rules und UsedSeconds gelten.
-	Day         string `json:"day"`
-	Rules       Rules  `json:"rules"`
-	UsedSeconds int    `json:"used_seconds"` // an Day genutzt, alle Geräte des Kindes
-	// ShutdownAt: geplanter Zeitpunkt zum Ausschalten, nil = keiner.
-	ShutdownAt *time.Time `json:"shutdown_at,omitempty"`
+// Request schickt die Eltern-App per SSH an den Agenten (JSON auf stdin).
+// Leer = nur Stand abfragen.
+type Request struct {
+	// Seq: fortlaufende Befehlsnummer des Haushalts (0 = nur abfragen). Der
+	// Agent verwirft Befehle mit kleinerer Nummer als der zuletzt übernommenen
+	// – kommt ein älterer Befehl verspätet an, überschreibt er nichts Neueres.
+	Seq int64 `json:"seq,omitempty"`
+	// DeviceID: Zielgerät. Antwortet unter der Adresse ein anderes Gerät
+	// (z. B. IP-Adressen getauscht), lehnt es ab, statt fremde Regeln zu übernehmen.
+	DeviceID string `json:"device_id,omitempty"`
+	// Desired: vollständiger Soll-Zustand. Alle Werte sind Gesamtstände, keine
+	// Zuwächse – derselbe Request zweimal richtet keinen Schaden an.
+	Desired *Desired `json:"desired,omitempty"`
+	// Release: Gerät wird aus der Eltern-App entfernt – Regeln vergessen,
+	// Konto entsperren.
+	Release bool `json:"release,omitempty"`
 }
 
-// Remaining ist DIE Zeitregel: erlaubte Restzeit in Sekunden am Tag `day`.
-// rules gelten für rulesDay; an einem anderen Tag zählen nur Limit und Fenster
-// (Bonus und Sperre gelten nur für ihren Tag). used = Nutzung am Tag `day`.
-// now muss in der Zeitzone des Haushalts sein.
-func Remaining(rules Rules, rulesDay, day string, used int, now time.Time) int {
-	allowance := rules.LimitSeconds
-	if day == rulesDay {
-		if rules.Blocked {
-			return 0
-		}
-		allowance += rules.BonusSeconds
+type Desired struct {
+	// ParentTime: Uhr des Eltern-PCs – der Agent richtet seine Uhr daran aus.
+	ParentTime time.Time  `json:"parent_time"`
+	TimeZone   string     `json:"time_zone"` // Zeitzone des Haushalts (IANA-Name)
+	Rules      ChildRules `json:"rules"`
+	// Bonus: Zusatzzeit je Tag (JJJJ-MM-TT → Sekunden, Gesamtwert des Tages).
+	Bonus map[string]int `json:"bonus"`
+	// BlockedDay: an diesem Tag gesperrt („Jetzt sperren“), sonst "".
+	BlockedDay string `json:"blocked_day"`
+	// ShutdownAt: Ausschalt-Termin, nil = keiner. Ein schon erledigter Termin
+	// (Status.ShutdownDone) wird nicht wiederholt.
+	ShutdownAt *time.Time `json:"shutdown_at"`
+	// Peers: heutige Gesamtstände der anderen Geräte desselben Kindes
+	// (Geräte-ID → Tag → Sekunden). Pro Gerät und Tag zählt der höchste je
+	// gemeldete Stand.
+	Peers map[string]map[string]int `json:"peers"`
+	// Own: zuletzt bekannte eigene Stände dieses Geräts (Tag → Sekunden). Hat
+	// der Kinder-PC seinen Zustand verloren, zählt er davon weiter statt von 0.
+	Own map[string]int `json:"own"`
+}
+
+// Status antwortet der Agent auf jeden Request.
+type Status struct {
+	// Error: Request abgelehnt (dann ist sonst nichts gefüllt).
+	Error string `json:"error,omitempty"`
+	// Stale: Befehl verworfen, weil schon ein neuerer übernommen ist (kein
+	// Fehler – der neuere enthält alle Änderungen bis dahin).
+	Stale    bool   `json:"stale,omitempty"`
+	DeviceID string `json:"device_id"`
+	Hostname string `json:"hostname"`
+	Version  string `json:"version"`
+	// ChildIsAdmin: Kinderkonto hat Admin-Rechte – Schutz wäre umgehbar.
+	ChildIsAdmin bool   `json:"child_is_admin"`
+	Active       bool   `json:"active"`                // Kind gerade angemeldet
+	GameAppID    string `json:"game_app_id,omitempty"` // läuft gerade
+	Locked       bool   `json:"locked"`
+	// Totals: eigene Gesamtstände je Tag (letzte KeepDays Tage).
+	Totals map[string]int `json:"totals"`
+	// GamesToday: heutige Spielzeit je Steam-AppID auf diesem Gerät.
+	GamesToday   map[string]int `json:"games_today,omitempty"`
+	ShutdownAt   *time.Time     `json:"shutdown_at,omitempty"`
+	ShutdownDone *time.Time     `json:"shutdown_done,omitempty"`
+}
+
+// KeepDays: so lange bleiben Tageswerte erhalten (Agent und Eltern-App).
+const KeepDays = 31
+
+// Day: Tageskennung „JJJJ-MM-TT“ (t in der Zeitzone des Haushalts).
+func Day(t time.Time) string { return t.Format(time.DateOnly) }
+
+// PruneDays löscht Tageswerte, die älter als KeepDays sind.
+func PruneDays[V any](m map[string]V, now time.Time) {
+	cut := Day(now.AddDate(0, 0, -KeepDays))
+	maps.DeleteFunc(m, func(day string, _ V) bool { return day < cut })
+}
+
+// NewID: zufällige Kennung (n Byte, URL-sicher kodiert).
+func NewID(n int) string {
+	b := make([]byte, n)
+	rand.Read(b) // liefert laut Doku nie einen Fehler
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// Remaining ist DIE Zeitregel: erlaubte Restzeit in Sekunden für heute.
+// bonus und blocked gelten für heute, used = heute genutzt (alle Geräte des
+// Kindes). now muss in der Zeitzone des Haushalts sein. Agent und Eltern-App
+// rechnen beide damit – so zeigen sie immer dasselbe an.
+func Remaining(r ChildRules, bonus int, blocked bool, used int, now time.Time) int {
+	if blocked {
+		return 0
 	}
-	rem := max(allowance-used, 0)
-	if w := WindowRemaining(rules.From, rules.Until, now); w >= 0 {
+	rem := max(r.LimitSeconds+bonus-used, 0)
+	if w := WindowRemaining(r.From, r.Until, now); w >= 0 {
 		rem = min(rem, w)
 	}
 	return rem

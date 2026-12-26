@@ -7,13 +7,26 @@ import (
 	"path/filepath"
 )
 
-// WriteFileSync schreibt atomar und stromausfallsicher (Rechte 0600): temporäre
+// WriteFile legt fehlende Ordner an (0700 bzw. 0755 bei öffentlichen Dateien)
+// und schreibt atomar und stromausfallsicher mit den Rechten mode: temporäre
 // Datei, fsync, rename, fsync des Ordners. Sonst kann nach einem Stromausfall
 // eine leere Datei übrig bleiben.
-func WriteFileSync(path string, b []byte) error {
+func WriteFile(path string, b []byte, mode os.FileMode) error {
+	dirMode := os.FileMode(0o700)
+	if mode&0o044 != 0 {
+		dirMode = 0o755
+	}
+	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	os.Remove(tmp) // Rest eines abgebrochenen Laufs (sonst gälten dessen Rechte)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_EXCL, mode)
 	if err != nil {
+		return err
+	}
+	if err := f.Chmod(mode); err != nil { // umask ausgleichen
+		f.Close()
 		return err
 	}
 	if _, err := f.Write(b); err != nil {
@@ -47,14 +60,11 @@ func ReadJSON(path string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// WriteJSON legt den Ordner an (0700) und schreibt v mit WriteFileSync.
+// WriteJSON schreibt v nur für den Besitzer lesbar (0600) mit WriteFile.
 func WriteJSON(path string, v any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return WriteFileSync(path, b)
+	return WriteFile(path, b, 0o600)
 }

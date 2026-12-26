@@ -8,6 +8,9 @@ ExecStart=/usr/local/bin/hearthguard-agent run
 Restart=always
 RestartSec=5
 StateDirectory=hearthguard
+StateDirectoryMode=0700
+RuntimeDirectory=hearthguard
+RuntimeDirectoryMode=0700
 
 [Install]
 WantedBy=multi-user.target

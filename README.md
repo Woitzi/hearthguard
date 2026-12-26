@@ -1,57 +1,67 @@
 # Hearthguard
 
-Kinderschutz für Linux: Ein Eltern-Server verwaltet mehrere Kinder-PCs –
-Tageslimit, erlaubte Uhrzeiten, „+30 Minuten“, „Jetzt sperren“, Ausschalten per Timer.
-Der Schutz wirkt auch, wenn der Eltern-PC aus ist: Jeder Agent kennt die letzten Regeln.
+Kinderschutz für Linux: Vom Eltern-PC aus mehrere Kinder-PCs verwalten – Tageslimit,
+erlaubte Uhrzeiten, „+30 Minuten“, „Jetzt sperren“, Ausschalten per Timer.
+Gesteuert wird per **SSH**; der Schutz wirkt auch, wenn der Eltern-PC aus ist.
 Zuerst für Bazzite, dann für Fedora und alle systemd-Distributionen.
 Konzept und Fahrplan: [KONZEPT.md](KONZEPT.md).
 
-> Stand: Stufe 0 (Machbarkeit). Noch nicht für den Alltag gedacht.
+> Stand: Schritt A (Steuerung per SSH, Kommandozeile). Die Qt-Desktop-App folgt.
 
 ## Bauen
 
 ```sh
-go build -o dist/ ./cmd/...
+go build -o dist/ ./cmd/hearthguard ./cmd/hearthguard-agent
 go test ./...
 ```
 
-## Server (Eltern)
-
-```sh
-./dist/hearthguard-server -listen :8950 -data ./data
-```
-
-Beim ersten Start steht das Eltern-Passwort in `data/startpasswort.txt` (nur für den
-Besitzer lesbar; wird gelöscht, sobald Sie es in der Oberfläche ändern). Danach im Browser
-`http://<server>:8950` öffnen. Passwort vergessen: Server stoppen, dann
-`hearthguard-server -data ./data -reset-password`.
-Tageslimit und Sperrzeiten richten sich nach der Zeitzone des Haushalts: Standard ist die
-Systemzeitzone des Servers, sonst `-tz Europe/Berlin`. Die Agenten übernehmen sie vom Server.
-Für HTTPS `-tls-cert`/`-tls-key` angeben oder einen Reverse-Proxy (z. B. Caddy) mit `-secure-cookies` nutzen.
-
-## Agent (Kinder-PC, als root)
+## Kinder-PC einrichten (einmalig, mit sudo)
 
 Das Kind braucht ein **eigenes Konto ohne Administrator-Rechte** (nicht in `wheel`/`sudo`),
-sonst kann es Hearthguard abschalten.
+sonst kann es Hearthguard abschalten. Auf dem Eltern-PC zeigt `hearthguard einrichten` den
+passenden Befehl samt Schlüssel. Dann `hearthguard-agent` auf den Kinder-PC kopieren und:
 
 ```sh
-sudo install -m 0755 dist/hearthguard-agent /usr/local/bin/          # auf Bazzite/Atomic beschreibbar (/var/usrlocal)
-sudo install -m 0644 packaging/hearthguard-agent.service /etc/systemd/system/
-sudo hearthguard-agent pair -server http://<server>:8950 -code ABCD-EFGH -user <kinderkonto>
-sudo systemctl enable --now hearthguard-agent
+sudo ./hearthguard-agent setup -user <kinderkonto> -key 'ssh-ed25519 AAAA… eltern@pc'
 ```
 
-Testen ohne Eingriffe: `hearthguard-agent run -dry-run -config … -state …` (läuft auch ohne root).
+Das richtet ein:
+
+| Was | Wo |
+|---|---|
+| Programm | `/usr/local/bin/hearthguard-agent` (auf Bazzite/Atomic beschreibbar) |
+| Dienst | `/etc/systemd/system/hearthguard-agent.service`, gestartet |
+| Konto und Geräte-ID | `/etc/hearthguard/agent.json` |
+| Eltern-Schlüssel, **nur** für Hearthguard-Befehle | `/root/.ssh/authorized_keys`: `command="/usr/local/bin/hearthguard-agent ssh",restrict …` |
+| root nur mit erzwungenem Befehl | `/etc/ssh/sshd_config.d/00-hearthguard.conf` |
+| SSH-Dienst an, Firewall offen | `systemctl enable --now sshd`, `firewall-cmd --add-service=ssh` |
+
+Mehrfach ausführen ist harmlos (Geräte-ID bleibt gleich).
+
+## Eltern-PC
+
+```sh
+hearthguard kind-neu Mia 90              # Kind mit 90 Minuten am Tag
+hearthguard regeln Mia 90 08:00 20:00    # plus erlaubtes Zeitfenster
+hearthguard geraet-neu kinder-pc Mia     # eingerichteten PC zuordnen (Name oder IP)
+hearthguard status                       # alles abgleichen und anzeigen
+hearthguard zeit Mia +30 | sperren Mia | freigeben Mia
+hearthguard aus kinder-pc 15 | aus-abbrechen kinder-pc
+```
+
+Daten: `~/.config/hearthguard/household.json`. Tageswechsel und Sperrzeiten richten sich nach
+der Zeitzone des Eltern-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Kinder-PCs übernehmen sie.
 
 ## Was der Agent tut
 
 | Ereignis | Wirkung |
 |---|---|
 | 5 / 1 Minute vor Ende | Desktop-Hinweis |
-| Zeit aufgebraucht, Sperrzeit oder „Jetzt sperren“ | Konto wird gesperrt (Ablaufdatum, wirkt auch gegen Auto-Login) und abgemeldet |
-| Eltern geben Bonus oder „Wieder freigeben“ | Konto wird wieder entsperrt |
-| „Ausschalten“ | Hinweise 5/1 Minute vorher, dann `systemctl poweroff` |
-| Server nicht erreichbar | arbeitet mit den letzten Regeln weiter (Limit, Restzeit, Sperrzeit, Ausschalt-Timer), meldet Zeit später nach |
-| Zustandsdatei kaputt | sperrt vorsichtshalber, bis der Server wieder antwortet |
+| Zeit aufgebraucht, Sperrzeit oder „sperren“ | Konto wird gesperrt (Ablaufdatum, wirkt auch gegen Auto-Login) und abgemeldet – bei „sperren“ sofort |
+| „zeit +30“ oder „freigeben“ | Konto wird sofort wieder entsperrt |
+| „aus“ | Hinweise 5/1 Minute vorher, dann `systemctl poweroff` |
+| Eltern-PC aus | arbeitet mit den letzten Regeln weiter (Limit, Sperrzeit, Ausschalt-Termin) |
+| Zustandsdatei kaputt | sperrt vorsichtshalber, bis neue Regeln kommen |
 
 Spiele werden über Steams Startprozess (`reaper SteamLaunch AppId=…`) erkannt.
+Testen ohne Eingriffe: `hearthguard-agent run -dry-run -config … -state … -socket …` (auch ohne root).

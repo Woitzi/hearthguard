@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -32,8 +33,12 @@ type LinuxSystem struct {
 	DryRun bool
 }
 
-func run(name string, args ...string) error {
-	out, err := exec.Command(name, args...).CombinedOutput()
+// RunCommand führt ein Systemprogramm aus (höchstens eine Minute); der Fehler
+// enthält dessen Ausgabe.
+func RunCommand(name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
@@ -86,7 +91,7 @@ func (s LinuxSystem) Logout(username string) error {
 		log.Printf("[Probelauf] würde %s abmelden", username)
 		return nil
 	}
-	return run("loginctl", "terminate-user", username)
+	return RunCommand("loginctl", "terminate-user", username)
 }
 
 // SetLocked sperrt das Konto über das Ablaufdatum. Dadurch scheitert auch die
@@ -100,7 +105,7 @@ func (s LinuxSystem) SetLocked(username string, locked bool) error {
 		log.Printf("[Probelauf] würde Konto %s %s", username, map[bool]string{true: "sperren", false: "entsperren"}[locked])
 		return nil
 	}
-	return run("usermod", "--expiredate", exp, username)
+	return RunCommand("usermod", "--expiredate", exp, username)
 }
 
 func (LinuxSystem) BootClock() (string, time.Duration) {
@@ -122,7 +127,7 @@ func (s LinuxSystem) Poweroff() error {
 		log.Printf("[Probelauf] würde den PC ausschalten")
 		return nil
 	}
-	return run("systemctl", "poweroff")
+	return RunCommand("systemctl", "poweroff")
 }
 
 // IsAdmin prüft, ob das Konto Administrator ist (Gruppe wheel/sudo/admin).

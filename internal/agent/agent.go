@@ -1,6 +1,7 @@
 // Package agent läuft auf dem Kinder-PC: zählt Zeit, erkennt Spiele, setzt Regeln durch.
-// Er arbeitet auch, wenn der Haupt-PC (Server) aus ist: Regeln und gezählte Zeit
-// liegen lokal, die Zeit wird nachgemeldet, sobald der Server wieder da ist.
+// Die Eltern-App schickt Regeln per SSH (siehe Serve/Forward). Sie gelten lokal
+// weiter, wenn der Eltern-PC aus ist; die gezählte Zeit holt die App beim
+// nächsten Kontakt ab.
 package agent
 
 import (
@@ -9,107 +10,64 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"maps"
-	"net/http"
 	"os"
 	"os/user"
 	"strconv"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/Woitzi/hearthguard/internal/fsutil"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
+// Version des Agenten (wird der Eltern-App gemeldet).
+const Version = "0.2.0"
+
 const (
-	reportTimeout = 3 * time.Second // Heimnetz: länger warten bringt nichts
-	maxBackoff    = time.Minute     // Server aus: höchstens einmal pro Minute versuchen
-	saveEvery     = time.Minute     // reine Zählerstände höchstens so oft schreiben
+	saveEvery = time.Minute // reine Zählerstände höchstens so oft schreiben
 	// Ein Ausschalt-Termin, der länger vorbei ist (PC war aus), verfällt.
 	shutdownGrace = 10 * time.Minute
 )
 
-// Config steht in /etc/hearthguard/agent.json (nur root lesbar, enthält den Token).
+// Config steht in /etc/hearthguard/agent.json (legt „setup“ an).
 type Config struct {
-	Server   string `json:"server"`
 	DeviceID string `json:"device_id"`
-	Token    string `json:"token"`
 	User     string `json:"user"`
 }
 
 // State überlebt Neustarts (/var/lib/hearthguard/state.json), damit
-// Stecker ziehen oder Netz trennen keine neue Zeit bringt.
+// Stecker ziehen oder Netz trennen keine neue Zeit bringt. Regeln kommen von
+// der Eltern-App und gelten weiter, wenn deren PC aus ist.
 type State struct {
-	DeviceID     string         `json:"device_id"` // Zustand gehört zu dieser Kopplung
-	Synced       bool           `json:"synced"`    // schon einmal Regeln bekommen
-	TimeZone     string         `json:"time_zone"` // Zeitzone des Haushalts
-	RulesDay     string         `json:"rules_day"` // Tag, für den Rules gelten
-	Rules        protocol.Rules `json:"rules"`
-	ServerUsed   int            `json:"server_used"` // Nutzung an RulesDay laut Server (alle Geräte)
-	Totals       map[string]int `json:"totals"`      // auf diesem Gerät gezählt: Tag → Sekunden
-	Acked        map[string]int `json:"acked"`       // davon vom Server bestätigt
-	Locked       bool           `json:"locked"`
-	ShutdownAt   *time.Time     `json:"shutdown_at,omitempty"`
-	ShutdownDone *time.Time     `json:"shutdown_done,omitempty"` // erledigt → nicht wiederholen
-	// Uhr: Zeitpunkt der letzten Server-Antwort samt Bootkennung und Laufzeit
+	DeviceID   string                    `json:"device_id"`  // Zustand gehört zu diesem Gerät
+	Configured bool                      `json:"configured"` // schon einmal Regeln bekommen
+	TimeZone   string                    `json:"time_zone"`  // Zeitzone des Haushalts
+	Rules      protocol.ChildRules       `json:"rules"`
+	Bonus      map[string]int            `json:"bonus"`       // Tag → Zusatzsekunden
+	BlockedDay string                    `json:"blocked_day"` // an diesem Tag gesperrt
+	Peers      map[string]map[string]int `json:"peers"`       // andere Geräte des Kindes: Gerät → Tag → Sekunden
+	Totals     map[string]int            `json:"totals"`      // auf diesem Gerät gezählt: Tag → Sekunden
+	Games      map[string]map[string]int `json:"games"`       // Tag → Steam-AppID → Sekunden
+	Locked     bool                      `json:"locked"`
+	// Ausschalt-Termin; ShutdownDone = zuletzt erledigter (nicht wiederholen)
+	ShutdownAt   *time.Time `json:"shutdown_at,omitempty"`
+	ShutdownDone *time.Time `json:"shutdown_done,omitempty"`
+	// Uhr: Zeitpunkt der letzten Eltern-Nachricht samt Bootkennung und Laufzeit
 	// seit dem Start. Im selben Systemlauf wird die Zeit daraus fortgeschrieben –
-	// Verstellen der PC-Uhr bringt dann nichts. Nach einem Neustart ohne Server
-	// gilt die PC-Uhr + ClockOffset, aber nie früher als LastKnown.
+	// Verstellen der PC-Uhr bringt dann nichts. Nach einem Neustart gilt die
+	// PC-Uhr + ClockOffset, aber nie früher als LastKnown.
 	SyncTime    time.Time     `json:"sync_time"`
 	SyncBoot    string        `json:"sync_boot"`
 	SyncUptime  time.Duration `json:"sync_uptime"`
-	ClockOffset time.Duration `json:"clock_offset"` // Serverzeit − PC-Uhr (ganze Sekunden)
+	ClockOffset time.Duration `json:"clock_offset"` // Eltern-Uhr − PC-Uhr (ganze Sekunden)
 	LastKnown   time.Time     `json:"last_known"`
+	LastSeq     int64         `json:"last_seq"` // Nummer des zuletzt übernommenen Befehls
 }
 
-var httpClient = &http.Client{Timeout: 10 * time.Second}
-
-func postJSON(ctx context.Context, url string, hdr map[string]string, in, out any) error {
-	b, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	for k, v := range hdr {
-		req.Header.Set(k, v)
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
-		return &HTTPError{Status: resp.StatusCode, Msg: strings.TrimSpace(string(msg))}
-	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(out)
-}
-
-type HTTPError struct {
-	Status int
-	Msg    string
-}
-
-func (e *HTTPError) Error() string { return fmt.Sprintf("Server: %d %s", e.Status, e.Msg) }
-
-// Pair koppelt dieses Gerät mit dem Code aus der Eltern-Oberfläche.
-func Pair(ctx context.Context, server, code, username string) (*Config, error) {
-	host, _ := os.Hostname()
-	var resp protocol.PairResponse
-	server = strings.TrimRight(server, "/")
-	if err := postJSON(ctx, server+"/api/v1/pair", nil, protocol.PairRequest{Code: code, Hostname: host}, &resp); err != nil {
-		return nil, err
-	}
-	return &Config{Server: server, DeviceID: resp.DeviceID, Token: resp.Token, User: username}, nil
-}
-
-// Agent ist die Hauptschleife.
+// Agent ist die Hauptschleife. Tick (Zeitgeber) und Handle (Befehle der
+// Eltern-App) dürfen gleichzeitig kommen – mu schützt den Zustand.
 type Agent struct {
 	Cfg       Config
 	StatePath string
@@ -117,22 +75,25 @@ type Agent struct {
 	Interval  time.Duration
 	Now       func() time.Time
 
+	mu       sync.Mutex
 	user     *user.User
 	uid      uint32
+	hostname string
+	childAdm bool
 	loc      *time.Location
 	st       State
 	lastTick time.Time
 	carry    time.Duration // angefangene Sekunde aus dem letzten Tick
 	lastBoot string        // Systemlauf und Laufzeit beim letzten Tick
 	lastUp   time.Duration
+	active   bool
+	game     string
 	lockSure bool            // Kontosperre wurde in diesem Lauf schon gesetzt/geprüft
 	gamePID  int             // Prozessnummer des zuletzt gefundenen Spiels
 	warned   map[string]bool // schon gezeigte Warnungen (Schlüssel enthält das Ereignis)
 	warnDay  string
-	fails    int       // Fehlversuche in Folge beim Melden
-	nextTry  time.Time // nächster Meldeversuch
-	saved    []byte    // zuletzt geschriebener Zustand
-	savedKey []byte    // … ohne reine Zählerstände
+	saved    []byte // zuletzt geschriebener Zustand
+	savedKey []byte // … ohne reine Zählerstände
 	savedAt  time.Time
 }
 
@@ -152,25 +113,21 @@ func (a *Agent) Init() error {
 	if a.Interval == 0 {
 		a.Interval = 15 * time.Second
 	}
-	if IsAdmin(u) {
+	if a.childAdm = IsAdmin(u); a.childAdm {
 		log.Printf("WARNUNG: %s ist Administrator – das Kind könnte Hearthguard abschalten!", u.Username)
 	}
+	a.hostname, _ = os.Hostname()
 	if err := fsutil.ReadJSON(a.StatePath, &a.st); err != nil && !errors.Is(err, os.ErrNotExist) {
 		// Kaputter Zustand darf nicht „keine Regeln“ bedeuten: lieber sperren,
-		// bis der Server wieder antwortet (Limit 0 gilt auch für Folgetage).
-		log.Printf("Zustand nicht lesbar – sperre vorsichtshalber bis zur nächsten Server-Antwort: %v", err)
-		a.st = State{DeviceID: a.Cfg.DeviceID, Synced: true}
+		// bis die Eltern-App neue Regeln schickt (Limit 0 gilt auch für Folgetage).
+		log.Printf("Zustand nicht lesbar – sperre vorsichtshalber bis zu neuen Regeln: %v", err)
+		a.st = State{DeviceID: a.Cfg.DeviceID, Configured: true}
 	}
 	if a.st.DeviceID != a.Cfg.DeviceID {
-		// neu gekoppelt: alter Zustand gehört zu einem anderen Gerät beim Server
+		// neu eingerichtet: alter Zustand gehört zu einem anderen Gerät
 		a.st = State{DeviceID: a.Cfg.DeviceID}
 	}
-	if a.st.Totals == nil {
-		a.st.Totals = map[string]int{}
-	}
-	if a.st.Acked == nil {
-		a.st.Acked = map[string]int{}
-	}
+	a.st.ensureMaps()
 	a.setZone(a.st.TimeZone)
 	a.warned = map[string]bool{}
 	a.lastTick = a.Now()
@@ -190,7 +147,20 @@ func (a *Agent) setZone(name string) {
 	}
 }
 
-// clock: Serverzeit in der Zeitzone des Haushalts (siehe State.SyncTime).
+func (st *State) ensureMaps() {
+	for _, m := range []*map[string]int{&st.Bonus, &st.Totals} {
+		if *m == nil {
+			*m = map[string]int{}
+		}
+	}
+	for _, m := range []*map[string]map[string]int{&st.Peers, &st.Games} {
+		if *m == nil {
+			*m = map[string]map[string]int{}
+		}
+	}
+}
+
+// clock: Eltern-Zeit in der Zeitzone des Haushalts (siehe State.SyncTime).
 func (a *Agent) clock(now time.Time) time.Time {
 	t := now.Add(a.st.ClockOffset)
 	if boot, up := a.Sys.BootClock(); boot != "" && boot == a.st.SyncBoot {
@@ -206,23 +176,32 @@ func (a *Agent) clock(now time.Time) time.Time {
 func (a *Agent) Run(ctx context.Context) {
 	t := time.NewTicker(a.Interval)
 	defer t.Stop()
-	a.Tick(ctx)
+	a.Tick()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			a.Tick(ctx)
+			a.Tick()
 		}
 	}
 }
 
-// Tick: einmal messen, melden, durchsetzen, speichern.
-func (a *Agent) Tick(ctx context.Context) {
+// Tick: einmal messen, durchsetzen, speichern.
+func (a *Agent) Tick() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	now := a.Now()
-	// Gezählt wird höchstens zwei Intervalle – nach Ruhezustand o. Ä. keine
-	// Riesensprünge. Angefangene Sekunden werden mitgenommen, nicht abgeschnitten.
-	// Gemessen über die Laufzeit seit Systemstart, nicht über die verstellbare PC-Uhr.
+	a.measure(now)
+	a.enforce(now)
+	a.save(false)
+}
+
+// measure zählt die Zeit seit dem letzten Aufruf. Gezählt wird höchstens zwei
+// Intervalle – nach Ruhezustand o. Ä. keine Riesensprünge. Angefangene Sekunden
+// werden mitgenommen, nicht abgeschnitten. Gemessen über die Laufzeit seit
+// Systemstart, nicht über die verstellbare PC-Uhr.
+func (a *Agent) measure(now time.Time) {
 	boot, up := a.Sys.BootClock()
 	d := now.Sub(a.lastTick)
 	if boot != "" && boot == a.lastBoot {
@@ -235,83 +214,112 @@ func (a *Agent) Tick(ctx context.Context) {
 
 	local := a.clock(now)
 	a.st.LastKnown = local
-	active := a.Sys.SessionActive(a.uid)
-	game := ""
-	if active {
-		a.st.Totals[local.Format(time.DateOnly)] += elapsed
-		game, a.gamePID = a.Sys.RunningGame(a.uid, a.gamePID)
-	}
-	if !now.Before(a.nextTry) {
-		a.report(ctx, now, active, game)
-	}
-	a.enforce(active, now)
-	a.save(now)
-}
-
-// report meldet an den Server. Ist er nicht erreichbar, wird seltener versucht
-// (15 s, 30 s, 60 s …) – die Regeln gelten lokal weiter.
-func (a *Agent) report(ctx context.Context, now time.Time, active bool, game string) {
-	// nur Tage mit unbestätigtem Stand senden (hält den Bericht klein)
-	sent := map[string]int{}
-	for day, total := range a.st.Totals {
-		if total != a.st.Acked[day] {
-			sent[day] = total
-		}
-	}
-	rep := protocol.Report{
-		Totals: sent, SessionActive: active, GameAppID: game, ShutdownDone: a.st.ShutdownDone,
-	}
-	var reply protocol.Reply
-	rctx, cancel := context.WithTimeout(ctx, reportTimeout)
-	err := postJSON(rctx, a.Cfg.Server+"/api/v1/report", map[string]string{
-		"Authorization": "Bearer " + a.Cfg.Token,
-		"X-Device-ID":   a.Cfg.DeviceID,
-	}, rep, &reply)
-	cancel()
-	if err != nil {
-		a.fails++
-		a.nextTry = now.Add(min(a.Interval<<min(a.fails-1, 6), maxBackoff))
-		var he *HTTPError
-		if errors.As(err, &he) && he.Status == http.StatusUnauthorized {
-			log.Printf("Server kennt dieses Gerät nicht mehr – bitte neu koppeln.")
-		} else if a.fails == 1 {
-			log.Printf("Server nicht erreichbar, nutze letzte Regeln: %v", err)
-		}
+	a.active = a.Sys.SessionActive(a.uid)
+	a.game = ""
+	if !a.active {
 		return
 	}
-	if a.fails > 0 {
-		log.Printf("Server wieder erreichbar.")
-	}
-	a.fails, a.nextTry = 0, time.Time{}
-	maps.Copy(a.st.Acked, sent)
-	a.st.Synced = true
-	a.st.RulesDay, a.st.Rules, a.st.ServerUsed = reply.Day, reply.Rules, reply.UsedSeconds
-	a.st.ClockOffset = reply.ServerTime.Sub(now).Round(time.Second)
-	a.st.SyncTime, a.st.LastKnown = reply.ServerTime, reply.ServerTime
-	a.st.SyncBoot, a.st.SyncUptime = a.Sys.BootClock()
-	if reply.TimeZone != a.st.TimeZone {
-		a.st.TimeZone = reply.TimeZone
-		a.setZone(reply.TimeZone)
-	}
-	a.st.ShutdownAt = reply.ShutdownAt
-	if reply.ShutdownAt != nil && a.st.ShutdownDone != nil && reply.ShutdownAt.Equal(*a.st.ShutdownDone) {
-		a.st.ShutdownAt = nil // schon erledigt, Server hat die Bestätigung noch nicht verarbeitet
+	day := protocol.Day(local)
+	a.st.Totals[day] += elapsed
+	a.game, a.gamePID = a.Sys.RunningGame(a.uid, a.gamePID)
+	if a.game != "" {
+		if a.st.Games[day] == nil {
+			a.st.Games[day] = map[string]int{}
+		}
+		a.st.Games[day][a.game] += elapsed
 	}
 }
 
-// remaining rechnet mit derselben Regel wie der Server – auch offline.
-func (a *Agent) remaining(local time.Time) int {
-	today := local.Format(time.DateOnly)
-	used := a.st.Totals[today] - a.st.Acked[today] // noch nicht beim Server
-	if a.st.RulesDay == today {
-		used += a.st.ServerUsed
+// Handle übernimmt einen Befehl der Eltern-App, setzt ihn sofort durch und
+// antwortet mit dem aktuellen Stand. Ohne Desired/Release nur Stand abfragen.
+func (a *Agent) Handle(req protocol.Request) protocol.Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.Now()
+	if req.DeviceID != "" && req.DeviceID != a.Cfg.DeviceID {
+		return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: "Befehl gilt einem anderen Gerät"}
 	}
-	return protocol.Remaining(a.st.Rules, a.st.RulesDay, today, used, local)
+	a.measure(now) // Zeit bis jetzt nach der alten Regel zählen
+	stale := req.Seq != 0 && req.Seq < a.st.LastSeq
+	if !stale && req.Seq != 0 {
+		a.st.LastSeq = req.Seq
+	}
+	switch d := req.Desired; {
+	case stale:
+		// verspätet angekommen – ein neuerer Befehl gilt schon
+	case req.Release:
+		log.Printf("Von der Eltern-App entfernt – Regeln gelöscht.")
+		a.st.Configured, a.st.Rules, a.st.Bonus, a.st.BlockedDay = false, protocol.ChildRules{}, map[string]int{}, ""
+		a.st.Peers, a.st.ShutdownAt = map[string]map[string]int{}, nil
+	case d != nil:
+		a.apply(d, now)
+	}
+	a.enforce(now)
+	a.save(req.Release) // Regeländerungen schreibt save ohnehin sofort
+	st := a.status(now)
+	st.Stale = stale
+	return st
+}
+
+func (a *Agent) apply(d *protocol.Desired, now time.Time) {
+	a.st.ClockOffset = d.ParentTime.Sub(now).Round(time.Second)
+	a.st.SyncTime, a.st.LastKnown = d.ParentTime, d.ParentTime
+	a.st.SyncBoot, a.st.SyncUptime = a.Sys.BootClock()
+	if d.TimeZone != "" && d.TimeZone != a.st.TimeZone {
+		a.st.TimeZone = d.TimeZone
+		a.setZone(d.TimeZone)
+	}
+	a.st.Configured, a.st.Rules, a.st.BlockedDay = true, d.Rules, d.BlockedDay
+	a.st.Bonus = maps.Clone(d.Bonus)
+	a.st.ensureMaps()
+	// Geräteliste ersetzen; je Gerät und Tag zählt der höchste je gemeldete Stand.
+	peers := map[string]map[string]int{}
+	for dev, days := range d.Peers {
+		if dev == a.Cfg.DeviceID {
+			continue
+		}
+		peers[dev] = map[string]int{}
+		for day, sec := range days {
+			peers[dev][day] = max(a.st.Peers[dev][day], min(max(sec, 0), 86400))
+		}
+	}
+	a.st.Peers = peers
+	for day, sec := range d.Own {
+		a.st.Totals[day] = max(a.st.Totals[day], min(max(sec, 0), 86400))
+	}
+	a.st.ShutdownAt = d.ShutdownAt
+	if d.ShutdownAt != nil && a.st.ShutdownDone != nil && d.ShutdownAt.Equal(*a.st.ShutdownDone) {
+		a.st.ShutdownAt = nil // schon erledigt
+	}
+}
+
+func (a *Agent) status(now time.Time) protocol.Status {
+	return protocol.Status{
+		DeviceID: a.Cfg.DeviceID, Hostname: a.hostname, Version: Version, ChildIsAdmin: a.childAdm,
+		Active: a.active, GameAppID: a.game, Locked: a.st.Locked,
+		Totals: maps.Clone(a.st.Totals), GamesToday: maps.Clone(a.st.Games[protocol.Day(a.clock(now))]),
+		ShutdownAt: a.st.ShutdownAt, ShutdownDone: a.st.ShutdownDone,
+	}
+}
+
+// used: heute genutzte Sekunden des Kindes auf allen seinen Geräten.
+func (a *Agent) used(day string) int {
+	used := a.st.Totals[day]
+	for _, days := range a.st.Peers {
+		used += days[day]
+	}
+	return used
+}
+
+// remaining rechnet mit derselben Regel wie die Eltern-App – auch offline.
+func (a *Agent) remaining(local time.Time) int {
+	today := protocol.Day(local)
+	return protocol.Remaining(a.st.Rules, a.st.Bonus[today], a.st.BlockedDay == today, a.used(today), local)
 }
 
 func (a *Agent) notify(title, body string) {
 	log.Printf("Hinweis an %s: %s – %s", a.Cfg.User, title, body)
-	a.Sys.Notify(a.user, title, body)
+	go a.Sys.Notify(a.user, title, body) // darf hängen (D-Bus), ohne den Agenten aufzuhalten
 }
 
 // warnOnce zeigt eine Warnung pro Schlüssel nur einmal. Der Schlüssel enthält
@@ -343,15 +351,17 @@ func (a *Agent) logout() {
 	}
 }
 
-func (a *Agent) enforce(active bool, now time.Time) {
-	if !a.st.Synced {
-		return // nie mit dem Server gesprochen → keine Regeln bekannt
-	}
+func (a *Agent) enforce(now time.Time) {
+	active := a.active
 	local := a.clock(now)
-	if day := local.Format(time.DateOnly); day != a.warnDay {
+	if day := protocol.Day(local); day != a.warnDay {
 		a.warnDay = day
 		clear(a.warned)
 		a.pruneDays(local)
+	}
+	if !a.st.Configured {
+		a.setLocked(false) // ohne Regeln (neu oder entfernt) nie gesperrt
+		return
 	}
 	rem := a.remaining(local)
 	// Ende der erlaubten Zeit als Uhrzeit – bleibt beim Spielen gleich und
@@ -373,10 +383,10 @@ func (a *Agent) enforce(active bool, now time.Time) {
 			a.warnOnce("time5@"+end, "Noch 5 Minuten", "Deine Bildschirmzeit ist bald um.")
 		}
 	}
-	a.handleShutdown(active, now)
+	a.handleShutdown(now)
 }
 
-func (a *Agent) handleShutdown(active bool, now time.Time) {
+func (a *Agent) handleShutdown(now time.Time) {
 	at := a.st.ShutdownAt
 	if at == nil {
 		return
@@ -389,11 +399,11 @@ func (a *Agent) handleShutdown(active bool, now time.Time) {
 		a.st.ShutdownDone, a.st.ShutdownAt = at, nil
 	case left <= 0:
 		a.notify("Ausschalten", "Der PC wird jetzt ausgeschaltet.")
-		if active {
+		if a.active {
 			a.logout()
 		}
 		a.st.ShutdownDone, a.st.ShutdownAt = at, nil
-		a.save(time.Time{}) // vor dem Ausschalten sicher speichern
+		a.save(true) // vor dem Ausschalten sicher speichern
 		if err := a.Sys.Poweroff(); err != nil {
 			log.Printf("Ausschalten: %v", err)
 		}
@@ -406,8 +416,9 @@ func (a *Agent) handleShutdown(active bool, now time.Time) {
 
 // save schreibt den Zustand nur, wenn er sich geändert hat. Ändern sich nur
 // Zählerstände, höchstens einmal pro Minute (schont die SSD; im schlimmsten
-// Fall geht nach Stromausfall eine Minute Zählung verloren). now = 0: sofort.
-func (a *Agent) save(now time.Time) {
+// Fall geht nach Stromausfall eine Minute Zählung verloren). force: sofort.
+func (a *Agent) save(force bool) {
+	now := a.Now()
 	full, err := json.Marshal(&a.st)
 	if err != nil {
 		log.Printf("Zustand: %v", err)
@@ -417,12 +428,12 @@ func (a *Agent) save(now time.Time) {
 		return
 	}
 	keyState := a.st
-	// Zähler und Uhr-Anker ändern sich bei jedem Bericht – sie allein lösen kein
+	// Zähler und Uhr-Anker ändern sich bei jedem Befehl – sie allein lösen kein
 	// sofortiges Schreiben aus (ein älterer Anker ist genauso gültig).
-	keyState.Totals, keyState.Acked, keyState.ServerUsed, keyState.LastKnown = nil, nil, 0, time.Time{}
+	keyState.Totals, keyState.Games, keyState.LastKnown = nil, nil, time.Time{}
 	keyState.SyncTime, keyState.SyncUptime, keyState.ClockOffset = time.Time{}, 0, 0
 	key, _ := json.Marshal(&keyState)
-	if !now.IsZero() && bytes.Equal(key, a.savedKey) && now.Sub(a.savedAt) < saveEvery {
+	if !force && bytes.Equal(key, a.savedKey) && now.Sub(a.savedAt) < saveEvery {
 		return
 	}
 	if err := fsutil.WriteJSON(a.StatePath, &a.st); err != nil {
@@ -433,16 +444,18 @@ func (a *Agent) save(now time.Time) {
 }
 
 // RemainingNow: aktuelle Restzeit in Sekunden (für Tests und Diagnose).
-func (a *Agent) RemainingNow() int { return a.remaining(a.clock(a.Now())) }
-
-// pruneDays vergisst Tageswerte, die älter als 31 Tage sind (auch unbestätigte –
-// so lange wird ein Server nicht aus sein).
-func (a *Agent) pruneDays(local time.Time) {
-	cut := local.AddDate(0, 0, -31).Format(time.DateOnly)
-	old := func(day string, _ int) bool { return day < cut }
-	maps.DeleteFunc(a.st.Totals, old)
-	maps.DeleteFunc(a.st.Acked, old)
+func (a *Agent) RemainingNow() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.remaining(a.clock(a.Now()))
 }
 
-// Unsent: noch nicht vom Server bestätigte Sekunden an einem Tag (für Tests und Diagnose).
-func (a *Agent) Unsent(day string) int { return a.st.Totals[day] - a.st.Acked[day] }
+// pruneDays vergisst alte Tageswerte.
+func (a *Agent) pruneDays(local time.Time) {
+	protocol.PruneDays(a.st.Totals, local)
+	protocol.PruneDays(a.st.Bonus, local)
+	protocol.PruneDays(a.st.Games, local)
+	for _, days := range a.st.Peers {
+		protocol.PruneDays(days, local)
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestSteamAppID(t *testing.T) {
@@ -46,27 +45,5 @@ func TestRunningSteamGame(t *testing.T) {
 	}
 	if got, pid := RunningSteamGame(root, uid, 999); got != "1091500" || pid != 200 {
 		t.Fatalf("veralteter Hinweis: %q/%d", got, pid)
-	}
-}
-
-func TestSaveOnlyOncePerMinuteForCounters(t *testing.T) {
-	a := &Agent{StatePath: t.TempDir() + "/state.json"}
-	a.st.Totals, a.st.Acked = map[string]int{}, map[string]int{}
-	start := time.Now()
-	a.save(start)
-	first := a.savedAt
-	for i := 1; i <= 3; i++ { // drei Berichte: Zähler und Uhr-Anker ändern sich
-		a.st.Totals["2026-12-26"] += 15
-		a.st.SyncTime = start.Add(time.Duration(i) * 15 * time.Second)
-		a.st.ClockOffset = time.Duration(i) * time.Second
-		a.save(start.Add(time.Duration(i) * 15 * time.Second))
-	}
-	if a.savedAt != first {
-		t.Fatal("reine Zähleränderung sofort geschrieben")
-	}
-	a.st.Locked = true // wichtige Änderung → sofort
-	a.save(start.Add(50 * time.Second))
-	if a.savedAt == first {
-		t.Fatal("Sperre nicht sofort geschrieben")
 	}
 }
