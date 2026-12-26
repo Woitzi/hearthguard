@@ -2,6 +2,7 @@ package parent
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,5 +74,23 @@ func TestExecRequests(t *testing.T) {
 	}
 	if err := h.RevokeExec(ctx, mia, "gibtsnicht"); err == nil {
 		t.Fatal("unbekannte Freigabe ohne Fehler")
+	}
+}
+
+func TestPick(t *testing.T) {
+	items := []string{"abcd1111ffff", "abcd2222ffff", "beef3333ffff"}
+	keys := func(s string) []string { return []string{s} }
+	nf := errors.New("nicht da")
+	if s, err := pick(items, "BEEF", keys, nf); err != nil || s != "beef3333ffff" {
+		t.Fatalf("eindeutiger Anfang: %q %v", s, err)
+	}
+	if _, err := pick(items, "abcd", keys, nf); err == nil || err == nf {
+		t.Fatalf("mehrdeutig nicht erkannt: %v", err)
+	}
+	if s, err := pick(items, "abcd2222ffff", keys, nf); err != nil || s != "abcd2222ffff" {
+		t.Fatalf("voller Schlüssel: %q %v", s, err)
+	}
+	if _, err := pick(items, "", keys, nf); err != nf {
+		t.Fatalf("leer: %v", err)
 	}
 }

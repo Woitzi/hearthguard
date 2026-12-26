@@ -38,8 +38,10 @@ anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Kin
 Speicher auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
 
 **Programmstart-Sperre (abgeriegelt):** Das Kind startet nur, was ein Admin installiert hat. Startet
-es etwas Selbstheruntergeladenes (AppImage, Spiel von itch.io, Programm vom USB-Stick), wird das
-gesperrt und erscheint als Anfrage – in der App mit **Erlauben**/**Ablehnen**, oder per Kommandozeile
+es etwas Selbstheruntergeladenes (Spiel von itch.io, Programm vom USB-Stick), wird das
+gesperrt und erscheint als Anfrage. Steam-Spiele laufen normal (auch auf zweiter Platte oder SD-Karte),
+Heroic/Lutris nur mit ihren eigenen Wine-Versionen; AppImages lassen sich nicht freigeben (nur entpackt).
+Jede Anfrage erscheint in der App mit **Erlauben**/**Ablehnen**, oder per Kommandozeile
 (auch übers Handy per SSH auf den Eltern-PC):
 
 ```

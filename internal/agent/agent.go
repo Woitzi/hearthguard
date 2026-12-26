@@ -563,11 +563,14 @@ func (a *Agent) ExecPolicy() *ExecPolicy { return a.exec }
 func (a *Agent) SetExecError(err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.execErr = ""
+	msg := ""
 	if err != nil {
-		a.execErr = err.Error()
-		log.Printf("Programmstart-Sperre: %v", err)
+		msg = err.Error()
 	}
+	if msg != "" && msg != a.execErr { // nur Änderungen protokollieren (kommt alle 2 s)
+		log.Printf("Programmstart-Sperre: %s", msg)
+	}
+	a.execErr = msg
 }
 
 func (a *Agent) execErrorIfOn() string {

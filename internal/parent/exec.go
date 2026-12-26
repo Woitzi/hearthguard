@@ -1,6 +1,7 @@
 package parent
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -93,17 +94,37 @@ func (h *Household) findRequest(ctx context.Context, childID, id string) (ExecRe
 
 var errNoRequest = errors.New("keine offene Anfrage mit dieser Kennung")
 
+// pick findet den Eintrag zu einer Kennung: die volle Prüfsumme bzw. der
+// volle Schlüssel – oder ein Anfang davon, aber nur wenn er eindeutig ist
+// (die kurze Kennung könnte zwei Dateien treffen).
+func pick[T any](items []T, id string, keys func(T) []string, notFound error) (T, error) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	var hits []T
+	for _, it := range items {
+		ks := keys(it)
+		if slices.Contains(ks, id) && len(id) > 8 { // voller Schlüssel: sofort
+			return it, nil
+		}
+		if id != "" && slices.ContainsFunc(ks, func(k string) bool { return k != "" && strings.HasPrefix(k, id) }) {
+			hits = append(hits, it)
+		}
+	}
+	var zero T
+	switch len(hits) {
+	case 0:
+		return zero, notFound
+	case 1:
+		return hits[0], nil
+	}
+	return zero, errors.New("Kennung nicht eindeutig – bitte die volle Prüfsumme angeben")
+}
+
 func (h *Household) findKnownRequest(childID, id string) (ExecRequest, error) {
 	for _, v := range h.Children() {
 		if v.ID != childID {
 			continue
 		}
-		for _, r := range v.Requests {
-			if r.ID == strings.ToLower(strings.TrimSpace(id)) {
-				return r, nil
-			}
-		}
-		return ExecRequest{}, errNoRequest
+		return pick(v.Requests, id, func(r ExecRequest) []string { return []string{r.Key(), r.ID, r.SHA256} }, errNoRequest)
 	}
 	return ExecRequest{}, ErrNotFound
 }
@@ -152,22 +173,18 @@ func (h *Household) DismissExec(ctx context.Context, childID, id string) error {
 
 // RevokeExec nimmt eine Freigabe zurück (Kennung oder Prüfsumme).
 func (h *Household) RevokeExec(ctx context.Context, childID, id string) error {
-	id = strings.ToLower(strings.TrimSpace(id))
-	found := false
+	var pickErr error
 	err := h.withChild(ctx, childID, func(c *Child) {
-		c.Rules.AllowedExec = slices.DeleteFunc(c.Rules.AllowedExec, func(sum string) bool {
-			if sum == id || shortID(sum) == id {
-				found = true
-				delete(c.ExecNames, sum)
-				return true
-			}
-			return false
-		})
+		sum, err := pick(c.Rules.AllowedExec, id, func(s string) []string { return []string{s} },
+			errors.New("keine Freigabe mit dieser Kennung"))
+		if err != nil {
+			pickErr = err
+			return
+		}
+		c.Rules.AllowedExec = slices.DeleteFunc(c.Rules.AllowedExec, func(s string) bool { return s == sum })
+		delete(c.ExecNames, sum)
 	})
-	if err == nil && !found {
-		return errors.New("keine Freigabe mit dieser Kennung")
-	}
-	return err
+	return cmp.Or(err, pickErr)
 }
 
 // RequestAge: „vor 5 Min“, „heute 14:03“ usw. für Anzeigen.

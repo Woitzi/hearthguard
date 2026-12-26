@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ const (
 	fanClassContent   = 0x4
 	fanUnlimitedQueue = 0x10
 	fanUnlimitedMarks = 0x20
+	fanReportTID      = 0x100 // Thread statt Prozess melden (für /proc/<tid>/syscall)
 	fanMarkAdd        = 0x1
 	fanMarkFilesystem = 0x100
 	fanOpenExecPerm   = 0x40000
@@ -48,19 +50,23 @@ var pseudoFS = map[string]bool{
 const decideTimeout = 10 * time.Second
 
 // RunExecGuard schaltet die Programmstart-Sperre im Kernel ein und
-// beantwortet die Anfragen, bis ein schwerer Fehler auftritt. ready (darf nil
-// sein) läuft, sobald die Sperre steht. Bei jedem Ende wird die Überwachung
+// beantwortet die Anfragen, bis ein schwerer Fehler auftritt. status (darf
+// nil sein) bekommt nach jedem Abgleich der Einhängungen nil oder die Liste
+// nicht überwachter Dateisysteme. Bei jedem Ende wird die Überwachung
 // geschlossen – der Kernel gibt dann alle wartenden Starts frei.
-func RunExecGuard(p *ExecPolicy, ready func()) error {
+func RunExecGuard(p *ExecPolicy, status func(error)) error {
 	if unsafe.Sizeof(uintptr(0)) != 8 {
 		return errors.New("Programmstart-Sperre nur auf 64-Bit-Systemen")
 	}
-	r, _, e := syscall.Syscall(syscall.SYS_FANOTIFY_INIT, fanClassContent|fanCloexec|fanUnlimitedQueue|fanUnlimitedMarks,
+	r, _, e := syscall.Syscall(syscall.SYS_FANOTIFY_INIT, fanClassContent|fanCloexec|fanUnlimitedQueue|fanUnlimitedMarks|fanReportTID,
 		uintptr(syscall.O_RDONLY|syscall.O_CLOEXEC|oLargefile), 0)
 	if e != 0 {
 		return fmt.Errorf("fanotify nicht verfügbar: %w", e)
 	}
-	g := &guard{fd: int(r), p: p, marked: map[string]bool{}, failed: map[string]bool{}}
+	if status == nil {
+		status = func(error) {}
+	}
+	g := &guard{fd: int(r), p: p, status: status, marked: map[string]bool{}, failed: map[string]bool{}}
 	defer syscall.Close(g.fd)
 	if err := g.markAll(); err != nil {
 		return err
@@ -68,9 +74,6 @@ func RunExecGuard(p *ExecPolicy, ready func()) error {
 	stop := make(chan struct{})
 	defer close(stop)
 	go g.watchMounts(stop)
-	if ready != nil {
-		ready()
-	}
 	buf := make([]byte, 64<<10)
 	for {
 		n, err := syscall.Read(g.fd, buf)
@@ -105,6 +108,7 @@ func RunExecGuard(p *ExecPolicy, ready func()) error {
 type guard struct {
 	fd     int
 	p      *ExecPolicy
+	status func(error)
 	mu     sync.Mutex
 	marked map[string]bool // Einhängungen (mountinfo-ID + Gerät), schon markiert
 	failed map[string]bool // Fehler schon gemeldet (nur einmal ins Protokoll)
@@ -200,7 +204,12 @@ func (g *guard) watchMounts(stop <-chan struct{}) {
 	}
 }
 
-// markAll markiert jedes (neue) Dateisystem aus /proc/self/mountinfo.
+// markAll markiert jedes (neue) Dateisystem aus /proc/self/mountinfo und
+// meldet, was nicht überwacht ist. Eingesteckte Datenträger merkt sich die
+// Sperre am Gerät; selbst eingehängte FUSE-Dateisysteme des Kindes (sshfs,
+// AppImage …) werden nicht überwacht, sondern auf noexec gestellt: Ihr
+// Programm könnte das Öffnen für den Agenten endlos hinauszögern und so alle
+// Starts am PC anhalten.
 func (g *guard) markAll() error {
 	f, err := os.Open("/proc/self/mountinfo")
 	if err != nil {
@@ -210,6 +219,16 @@ func (g *guard) markAll() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	seen := map[string]bool{}
+	media := map[uint64]bool{}
+	var problems []string
+	defer func() {
+		g.p.SetMedia(media)
+		if len(problems) > 0 {
+			g.status(errors.New("nicht überwacht: " + strings.Join(problems, ", ")))
+		} else {
+			g.status(nil)
+		}
+	}()
 	defer func() { // ausgehängt: vergessen (die Nummern werden wiederverwendet)
 		for k := range g.marked {
 			if !seen[k] {
@@ -237,10 +256,43 @@ func (g *guard) markAll() error {
 		}
 		key := fields[0] + "/" + fields[2] // Einhängung + Gerät
 		seen[key] = true
+		mount, fstype := unescapeMount(fields[4]), fields[sep+1]
+		if within(mount, "/run/media") || within(mount, "/media") {
+			media[devOf(fields[2])] = true
+			var st syscall.Stat_t // btrfs: eigene Gerätenummer je Teilvolumen
+			if !strings.HasPrefix(fstype, "fuse") && syscall.Stat(mount, &st) == nil {
+				media[uint64(st.Dev)] = true
+			}
+		}
 		if g.marked[key] {
 			continue
 		}
-		mount := unescapeMount(fields[4])
+		if owner, ok := fuseOwner(fields[sep+1:]); ok && owner != 0 {
+			if !g.p.childUID(owner) || !g.p.Active() {
+				continue // fremd oder Sperre aus: nicht anfassen, später erneut prüfen
+			}
+			if g.p.Audit() { // Prüfmodus ändert nichts
+				if !g.failed[key] {
+					g.failed[key] = true
+					log.Printf("PRÜFMODUS: würde %s (%s) auf noexec stellen", mount, fstype)
+				}
+				continue
+			}
+			flags := uintptr(syscall.MS_REMOUNT | syscall.MS_BIND | syscall.MS_NOEXEC | syscall.MS_NOSUID | syscall.MS_NODEV)
+			if slices.Contains(strings.Split(fields[5], ","), "ro") {
+				flags |= syscall.MS_RDONLY
+			}
+			if err := syscall.Mount("", mount, "", flags, ""); err != nil {
+				problems = append(problems, mount)
+				if !g.failed[key] {
+					g.failed[key] = true
+					log.Printf("Programmstart-Sperre: %s (%s) nicht auf noexec: %v", mount, fstype, err)
+				}
+				continue
+			}
+			g.marked[key] = true
+			continue
+		}
 		path, err := syscall.BytePtrFromString(mount)
 		if err != nil {
 			continue
@@ -251,12 +303,38 @@ func (g *guard) markAll() error {
 		switch {
 		case e == 0:
 			g.marked[key] = true
-		case !g.failed[key]: // beim nächsten Durchgang erneut versuchen
-			g.failed[key] = true
-			log.Printf("Programmstart-Sperre: %s (%s) nicht überwacht: %v", mount, fields[sep+1], e)
+		default: // beim nächsten Durchgang erneut versuchen
+			problems = append(problems, mount)
+			if !g.failed[key] {
+				g.failed[key] = true
+				log.Printf("Programmstart-Sperre: %s (%s) nicht überwacht: %v", mount, fstype, e)
+			}
 		}
 	}
 	return sc.Err()
+}
+
+// fuseOwner: Konto, das ein FUSE-Dateisystem eingehängt hat (user_id= in
+// den Optionen hinter dem „-“ in mountinfo: Typ, Quelle, Optionen).
+func fuseOwner(tail []string) (uint32, bool) {
+	if len(tail) < 3 || !strings.HasPrefix(tail[0], "fuse") {
+		return 0, false
+	}
+	for _, o := range strings.Split(tail[2], ",") {
+		if v, ok := strings.CutPrefix(o, "user_id="); ok {
+			n, err := strconv.ParseUint(v, 10, 32)
+			return uint32(n), err == nil
+		}
+	}
+	return 0, false
+}
+
+// devOf: „Major:Minor“ aus mountinfo als Gerätenummer wie in stat.
+func devOf(mm string) uint64 {
+	a, b, _ := strings.Cut(mm, ":")
+	major, _ := strconv.ParseUint(a, 10, 32)
+	minor, _ := strconv.ParseUint(b, 10, 32)
+	return (major&0xfff)<<8 | (major&^0xfff)<<32 | minor&0xff | (minor&^0xff)<<12
 }
 
 // unescapeMount: mountinfo schreibt Leerzeichen usw. als \040 (oktal).

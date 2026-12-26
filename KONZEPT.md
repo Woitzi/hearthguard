@@ -81,7 +81,7 @@ Bazzite/Fedora Atomic: `/usr` ist ohnehin schreibgeschützt; Agent liegt in `/us
   - Startet ein anderes Konto als das Kind das Programm, ist es sofort erlaubt.
   - Gehört die Datei nicht dem Kind, ist es erlaubt.
   - Gehört die Datei dem Kind, ist es gesperrt, außer die Datei ist freigegeben oder es greift die Steam-Ausnahme.
-  - FUSE-Dateisysteme des Kindes sind immer gesperrt.
+  - FUSE-Dateisysteme, die das Kind selbst einhängt (sshfs, AppImages), stellt der Agent auf `noexec`, statt sie zu überwachen. Deren Programm könnte die Prüfung sonst endlos aufhalten und damit jeden Programmstart am PC. AppImages lassen sich deshalb nicht freigeben, nur entpackt (`--appimage-extract`) als einzelne Datei.
 - **Freigabe durch die Eltern:**
   - Der Kinder-PC meldet jeden gesperrten Start („Mia wollte *Spiel.AppImage* starten“), und die App zeigt ihn an.
   - Mit „Erlauben“ wird genau diese Datei freigegeben (Prüfsumme). Eine neue Version braucht eine neue Freigabe, und eine umbenannte oder ausgetauschte Datei bleibt gesperrt.
@@ -144,6 +144,8 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 - **Programmstart-Sperre (2c):** dicht für heruntergeladene Programme, AppImages, USB-Sticks und selbst installierte Flatpaks. Offen bleiben (nur mit Fachwissen):
   - Skripte über vorhandene Interpreter (`python3 spiel.py`) und per `pip --user` installierte Python-Erweiterungen.
   - Eigener Code als Bibliothek, die ein erlaubtes Programm mitlädt (`LD_PRELOAD`, `dlopen`). Der Kernel meldet nur Programmstarts, nicht das Nachladen von Bibliotheken.
+  - Programme aus dem Arbeitsspeicher (`memfd_create` + `fexecve`, z. B. mit einer Zeile Python). Sie liegen in keinem überwachten Dateisystem. Die Kernel-Einstellung `vm.memfd_noexec=2` würde das verbieten, gilt aber für den ganzen PC; sie bleibt dem Admin überlassen.
+  - Wine unter anderem Namen, in einem eigenen Namensraum eingehängt. Erkannt wird Wine am Dateinamen, Lader dagegen auch am Inhalt.
   - Eigene Dateisysteme in eigenen Namensräumen (`unshare` + `mount`). Diese sieht der Agent nicht. Abhilfe wäre, Namensräume für das Kind zu verbieten, das würde aber Flatpak und Steam zerstören.
   - Neu eingehängte Datenträger: Sie werden sofort überwacht, ein Start in derselben Millisekunde rutscht aber durch.
   - Tricks über Steam selbst: Die Steam-Dateien im Home-Ordner gehören dem Kind, also auch das Startskript und die Startoptionen eines echten Steam-Spiels.

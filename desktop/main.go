@@ -684,7 +684,7 @@ func (a *app) requestsBox(c parent.ChildView) *qt.QGroupBox {
 			parent.RequestAge(r.At.Local(), now), strings.Join(r.Devices, ", ")))
 		text.SetToolTip(plain(r.Path))
 		row.AddWidget2(text.QWidget, 1)
-		key, name := r.ID, r.Name
+		key, name := r.Key(), r.Name // voller Schlüssel – die kurze Kennung könnte zwei treffen
 		allow := button("dialog-ok-apply", "Erlauben", "genau diese Datei auf allen PCs von "+c.Name+" erlauben", func() {
 			if a.confirm("„" + name + "“ für " + c.Name + " erlauben?\n\nNur erlauben, wenn Sie wissen, was das Programm ist. " +
 				"Die Freigabe gilt für genau diese Datei – eine neue Version fragt erneut.") {
@@ -727,7 +727,7 @@ func (a *app) approvalsDialog(id string) {
 			name.SetText(cmp.Or(ap.Name, ap.SHA256))
 			name.SetToolTip("Prüfsumme " + ap.SHA256)
 			row.AddWidget2(name.QWidget, 1)
-			key, label := ap.ID, cmp.Or(ap.Name, ap.ID)
+			key, label := ap.SHA256, cmp.Or(ap.Name, ap.ID)
 			row.AddWidget(button("edit-delete", "Entziehen", "", func() {
 				if a.confirm("Freigabe für „" + label + "“ zurücknehmen?") {
 					dlg.Accept()

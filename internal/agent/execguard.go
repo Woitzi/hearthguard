@@ -10,6 +10,7 @@ package agent
 // werden sofort durchgewinkt; stürzt der Agent ab, gibt der Kernel alles frei.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"debug/elf"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,7 +37,6 @@ const (
 	reasonOwn    = "selbst heruntergeladen oder kopiert"
 	reasonWine   = "Windows-Programm (Wine) außerhalb von Steam, Heroic oder Lutris"
 	reasonLoader = "Programmlader direkt aufgerufen (Umgehungsversuch)"
-	reasonFUSE   = "liegt in einem selbst eingehängten Dateisystem – nicht freigebbar"
 )
 
 const fuseMagic = 0x65735546
@@ -52,8 +53,9 @@ type ExecPolicy struct {
 	home    string   // echter Pfad (Verknüpfungen aufgelöst: /home → /var/home)
 	steam   []string // Steam-Ordner des Kindes (normal und als Flatpak)
 	allowed map[string]bool
-	subuids [][2]uint32 // Bereiche der „Container-Konten“ des Kindes (/etc/subuid)
-	audit   bool        // nur protokollieren (Prüfmodus)
+	subuids [][2]uint32     // Bereiche der „Container-Konten“ des Kindes (/etc/subuid)
+	audit   bool            // nur protokollieren (Prüfmodus)
+	media   map[uint64]bool // Geräte eingesteckter Datenträger (/run/media, /media)
 
 	// Report bekommt jeden gesperrten Start – im Hintergrund, nie blockierend.
 	Report func(protocol.Blocked)
@@ -65,7 +67,8 @@ type ExecPolicy struct {
 
 // lastExec: erlaubter Programmstart, dessen Lader (PT_INTERP) gleich folgen darf.
 type lastExec struct {
-	loader [2]uint64 // erwarteter Lader (Gerät, Inode); {0,0} = beliebiger (nicht ermittelbar)
+	target [2]uint64 // Datei, die der laufende execve-Aufruf startet (Gerät, Inode)
+	loader [2]uint64 // erwarteter Lader; {0,0} = nicht ermittelbar (dann bindet target allein)
 	at     time.Time
 }
 
@@ -93,6 +96,16 @@ func (p *ExecPolicy) Set(on bool, uid uint32, home string, allowed []string) {
 	p.steam = []string{filepath.Join(real, ".local/share/Steam"), filepath.Join(real, ".var/app/com.valvesoftware.Steam")}
 }
 
+// SetMedia: Geräte eingesteckter Datenträger (kommt von der Einhängungs-Liste).
+func (p *ExecPolicy) SetMedia(m map[uint64]bool) { p.mu.Lock(); p.media = m; p.mu.Unlock() }
+
+// childUID: Konto des Kindes oder eines seiner „Container-Konten“?
+func (p *ExecPolicy) childUID(u uint32) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return u == p.uid || inRanges(u, p.subuids)
+}
+
 // SetAudit: nur protokollieren, nichts sperren (Prüfmodus).
 func (p *ExecPolicy) SetAudit(on bool) { p.mu.Lock(); p.audit = on; p.mu.Unlock() }
 
@@ -109,10 +122,7 @@ func (p *ExecPolicy) Active() bool {
 // (loginuid – erbt jeder Prozess der Sitzung, nicht änderbar) und über seine
 // „Container-Konten“ (subuid, z. B. podman oder unshare).
 func (p *ExecPolicy) isChild(pid int) bool {
-	p.mu.RLock()
-	uid, subs := p.uid, p.subuids
-	p.mu.RUnlock()
-	if u, ok := uidOf(p.procRoot, pid); ok && (u == uid || inRanges(u, subs)) {
+	if u, ok := uidOf(p.procRoot, pid); ok && p.childUID(u) {
 		return true
 	}
 	b, err := os.ReadFile(filepath.Join(p.procRoot, strconv.Itoa(pid), "loginuid"))
@@ -120,7 +130,9 @@ func (p *ExecPolicy) isChild(pid int) bool {
 		return false
 	}
 	l, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 32)
-	return err == nil && uint32(l) == uid
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return err == nil && uint32(l) == p.uid
 }
 
 func inRanges(u uint32, r [][2]uint32) bool {
@@ -153,7 +165,7 @@ func subIDs(file, name string, uid uint32) [][2]uint32 {
 // kommt die Anfrage für die Eltern mit.
 func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.Blocked) {
 	p.mu.RLock()
-	on, steam, allowed := p.on, p.steam, p.allowed
+	on, steam, allowed, media := p.on, p.steam, p.allowed, p.media
 	p.mu.RUnlock()
 	if !on {
 		return true, nil
@@ -163,12 +175,16 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 	if syscall.Fstat(int(f.Fd()), &st) != nil || syscall.Fstatfs(int(f.Fd()), &sfs) != nil {
 		return true, nil // Datei nicht prüfbar: lieber nicht den PC lahmlegen
 	}
-	// allow merkt sich einen erlaubten Start samt dem Lader, den er braucht.
+	interp, soname := elfInfo(f)
+	// allow merkt sich einen erlaubten Start samt dem Lader, den er braucht –
+	// gebunden an den laufenden execve-Aufruf (ein gescheiterter Start, z. B.
+	// mit zu langen Argumenten, öffnet sonst dem nächsten die Tür).
 	allow := func() (bool, *protocol.Blocked) {
-		if interp := interpreter(f); interp != "" {
-			p.setLast(pid, loaderID(p.procRoot, pid, interp), true)
+		target, ok := execTarget(p.procRoot, pid)
+		if interp != "" && ok {
+			p.setLast(pid, lastExec{target: target, loader: idInRoot(filepath.Join(p.procRoot, strconv.Itoa(pid), "root"), interp)}, true)
 		} else {
-			p.setLast(pid, [2]uint64{}, false)
+			p.setLast(pid, lastExec{}, false)
 		}
 		return true, nil
 	}
@@ -181,17 +197,21 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 			}
 			b.SHA256 = sum
 		}
-		p.setLast(pid, [2]uint64{}, false)
+		p.setLast(pid, lastExec{}, false)
 		return false, b
 	}
 
-	if isLoader(path) {
+	// Lader am Namen erkennen – oder am Inhalt (auch umbenannt oder unter
+	// anderem Namen eingehängt): kein eigener Lader, aber Lader-SONAME.
+	if isLoader(path) || interp == "" && loaderName.MatchString(soname) {
 		// Normaler Start: erst das Programm, gleich danach genau der Lader, den
 		// es in sich nennt (derselbe Prozess). Kommt ein Lader allein, ruft
 		// jemand ihn direkt mit einem eigenen Programm auf – das sähe die
 		// Sperre sonst nie.
 		prev, ok := p.takeLast(pid)
-		if ok && time.Since(prev.at) < 2*time.Second && (prev.loader == [2]uint64{} || prev.loader == [2]uint64{uint64(st.Dev), st.Ino}) {
+		cur, curOK := execTarget(p.procRoot, pid)
+		if ok && curOK && cur == prev.target && time.Since(prev.at) < 2*time.Second &&
+			(prev.loader == [2]uint64{} || prev.loader == [2]uint64{uint64(st.Dev), st.Ino}) {
 			return true, nil
 		}
 		if p.context(pid, steam).steam {
@@ -202,9 +222,13 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 
 	// Vertrauenswürdig ist nur, was root gehört und sonst niemand ändern kann
 	// (auch keine „Container-Konten“ des Kindes) – und nicht auf einem
-	// eingesteckten Datenträger liegt (dort kann „root“ woanders vergeben sein).
+	// eingesteckten Datenträger liegt (dort kann „root“ woanders vergeben
+	// sein; erkannt am Gerät, der Pfad allein ließe sich umhängen) oder in
+	// einem FUSE-Dateisystem (Besitzer frei erfunden). Selbst eingehängte
+	// FUSE-Dateisysteme des Kindes sind gar nicht überwacht, sondern noexec
+	// (siehe markAll) – das Lesen daraus könnte den Agenten aufhalten.
 	fuse := int64(sfs.Type) == fuseMagic
-	removable := within(path, "/run/media") || within(path, "/media")
+	removable := media[uint64(st.Dev)] || within(path, "/run/media") || within(path, "/media")
 	trusted := st.Uid == 0 && st.Mode&0o002 == 0 && (st.Mode&0o020 == 0 || st.Gid == 0) && !fuse && !removable
 	if trusted {
 		if isWine(path) && !p.context(pid, steam).launcher {
@@ -212,23 +236,89 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 		}
 		return allow() // vom Admin installiert
 	}
-	if fuse {
-		return blocked(reasonFUSE, false) // Lesen könnte hängen – nicht hashen
-	}
 	inSteam := strings.Contains(path, "/steamapps/") || slices.ContainsFunc(steam, func(d string) bool { return within(path, d) })
-	if c := p.context(pid, steam); c.steam && inSteam && !removable ||
+	if c := p.context(pid, steam); c.steam && inSteam || // auch Bibliotheken auf zweiter Platte/SD-Karte
 		slices.ContainsFunc(c.dirs, func(d string) bool { return within(path, d) }) {
 		return allow() // von Steam gestartet bzw. Wine von Heroic/Lutris
 	}
 	return blocked(reasonOwn, true)
 }
 
-// loaderID: Gerät und Inode des Laders interp, so wie Prozess pid ihn sieht
-// (in einer Flatpak-Sandbox liegt er woanders als auf dem System). Pfade
-// werden innerhalb der Prozess-Wurzel aufgelöst (openat2 RESOLVE_IN_ROOT).
-// {0,0} = nicht ermittelbar – dann gilt jeder Lader (wie früher).
-func loaderID(procRoot string, pid int, interp string) [2]uint64 {
-	root, err := syscall.Open(filepath.Join(procRoot, strconv.Itoa(pid), "root"), oPath|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+// execTarget: Datei, die Thread tid gerade per execve/execveat startet –
+// gelesen aus /proc/<tid>/syscall (er wartet ja im Aufruf auf uns) und
+// seinem Speicher. ok=false: nicht ermittelbar.
+func execTarget(procRoot string, tid int) ([2]uint64, bool) {
+	dir := filepath.Join(procRoot, strconv.Itoa(tid))
+	b, err := os.ReadFile(filepath.Join(dir, "syscall"))
+	f := strings.Fields(string(b))
+	if err != nil || len(f) < 6 {
+		return [2]uint64{}, false
+	}
+	arg := func(i int) uint64 {
+		v, _ := strconv.ParseUint(strings.TrimPrefix(f[1+i], "0x"), 16, 64)
+		return v
+	}
+	nr, _ := strconv.Atoi(f[0])
+	dirfd, ptr, flags := int64(atFdcwd), uint64(0), uint64(0)
+	switch nr {
+	case sysExecve:
+		ptr = arg(0)
+	case sysExecveat:
+		dirfd, ptr, flags = int64(int32(arg(0))), arg(1), arg(4)
+	default:
+		return [2]uint64{}, false
+	}
+	name, ok := readCString(filepath.Join(dir, "mem"), ptr)
+	var id [2]uint64
+	switch {
+	case !ok:
+		return [2]uint64{}, false
+	case name == "" && flags&atEmptyPath != 0: // fexecve
+		id = statID(filepath.Join(dir, "fd", strconv.FormatInt(dirfd, 10)))
+	case strings.HasPrefix(name, "/"):
+		id = idInRoot(filepath.Join(dir, "root"), name)
+	case dirfd == atFdcwd:
+		id = statID(filepath.Join(dir, "cwd", name))
+	default:
+		id = statID(filepath.Join(dir, "fd", strconv.FormatInt(dirfd, 10), name))
+	}
+	return id, id != [2]uint64{}
+}
+
+// readCString liest eine nullterminierte Zeichenkette (max. 4 KiB) aus dem
+// Speicher eines Prozesses.
+func readCString(mem string, addr uint64) (string, bool) {
+	f, err := os.Open(mem)
+	if err != nil || addr == 0 || addr > 1<<62 {
+		if f != nil {
+			f.Close()
+		}
+		return "", false
+	}
+	defer f.Close()
+	buf := make([]byte, 4096)
+	n, _ := f.ReadAt(buf, int64(addr))
+	i := bytes.IndexByte(buf[:n], 0)
+	if i < 0 {
+		return "", false
+	}
+	return string(buf[:i]), true
+}
+
+func statID(path string) [2]uint64 {
+	var st syscall.Stat_t
+	if syscall.Stat(path, &st) != nil {
+		return [2]uint64{}
+	}
+	return [2]uint64{uint64(st.Dev), st.Ino}
+}
+
+// idInRoot: Gerät und Inode von name, so wie ein Prozess mit der Wurzel
+// rootDir (/proc/<pid>/root) ihn sieht – in einer Flatpak-Sandbox liegt der
+// Lader woanders als auf dem System (openat2 RESOLVE_IN_ROOT). {0,0} = nicht
+// ermittelbar.
+func idInRoot(rootDir, interp string) [2]uint64 {
+	root, err := syscall.Open(rootDir, oPath|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return [2]uint64{}
 	}
@@ -255,16 +345,33 @@ const (
 	sysOpenat2    = 437      // gleich auf amd64 und arm64
 	resolveInRoot = 0x10     // RESOLVE_IN_ROOT
 	oPath         = 0x200000 // O_PATH (fehlt im Paket syscall)
+	atFdcwd       = -100
+	atEmptyPath   = 0x1000
 )
 
-// interpreter: Lader, den ein ELF-Programm braucht ("" = keiner, z. B.
-// Skript oder statisches Programm).
-func interpreter(f *os.File) string {
+// Systemaufruf-Nummern von execve/execveat (je Architektur verschieden).
+var sysExecve, sysExecveat = func() (int, int) {
+	if runtime.GOARCH == "arm64" {
+		return 221, 281
+	}
+	return 59, 322 // amd64
+}()
+
+// elfInfo: Lader, den ein ELF-Programm braucht ("" = keiner, z. B. Skript
+// oder statisches Programm), und sein SONAME (bei Bibliotheken und Ladern).
+func elfInfo(f *os.File) (interp, soname string) {
 	e, err := elf.NewFile(f)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer e.Close()
+	if s, err := e.DynString(elf.DT_SONAME); err == nil && len(s) > 0 {
+		soname = s[0]
+	}
+	return interpreter(e), soname
+}
+
+func interpreter(e *elf.File) string {
 	for _, prog := range e.Progs {
 		if prog.Type == elf.PT_INTERP && prog.Filesz < 4096 {
 			b := make([]byte, prog.Filesz)
@@ -278,7 +385,7 @@ func interpreter(f *os.File) string {
 }
 
 // setLast merkt sich, welcher Lader für pid gleich folgen darf (ok=false: keiner).
-func (p *ExecPolicy) setLast(pid int, loader [2]uint64, ok bool) {
+func (p *ExecPolicy) setLast(pid int, e lastExec, ok bool) {
 	p.lastMu.Lock()
 	defer p.lastMu.Unlock()
 	now := time.Now()
@@ -293,7 +400,8 @@ func (p *ExecPolicy) setLast(pid int, loader [2]uint64, ok bool) {
 		delete(p.last, pid)
 		return
 	}
-	p.last[pid] = lastExec{loader, now}
+	e.at = now
+	p.last[pid] = e
 }
 
 // takeLast liefert den erwarteten Lader und verbraucht ihn (gilt nur einmal).
@@ -305,7 +413,7 @@ func (p *ExecPolicy) takeLast(pid int) (lastExec, bool) {
 	return prev, ok
 }
 
-var loaderName = regexp.MustCompile(`^(ld-linux.*\.so(\.[0-9]+)*|ld-musl-.*\.so\.1|ld\.so(\.[0-9]+)*|ld64\.so\.[0-9]+)$`)
+var loaderName = regexp.MustCompile(`^(ld-linux.*\.so(\.[0-9]+)*|ld-musl-.*\.so\.1|ld\.so(\.[0-9]+)*|ld64\.so\.[0-9]+|ld-[0-9.]+\.so)$`)
 
 func isLoader(path string) bool { return loaderName.MatchString(filepath.Base(path)) }
 

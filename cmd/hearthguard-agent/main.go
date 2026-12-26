@@ -131,7 +131,7 @@ func runAgent(args []string) {
 	if !*dryRun {
 		go func() { // Programmstart-Sperre; wirkt nur, solange abgeriegelt
 			for {
-				a.SetExecError(agent.RunExecGuard(a.ExecPolicy(), func() { a.SetExecError(nil) }))
+				a.SetExecError(agent.RunExecGuard(a.ExecPolicy(), a.SetExecError))
 				time.Sleep(time.Minute)
 			}
 		}()

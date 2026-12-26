@@ -3,9 +3,12 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
+	"unsafe"
 )
 
 // fakeProc legt einen Prozess im nachgebauten /proc an.
@@ -16,6 +19,18 @@ func fakeProc(t *testing.T, proc string, pid, parent int, exe, cmdline string) {
 	os.Symlink(exe, filepath.Join(dir, "exe"))
 	os.WriteFile(filepath.Join(dir, "cmdline"), []byte(cmdline), 0o644)
 	os.WriteFile(filepath.Join(dir, "stat"), []byte(strconv.Itoa(pid)+" (x y) S "+strconv.Itoa(parent)+" 1 1\n"), 0o644)
+}
+
+// inExec: Prozess pid steckt gerade in execve(path) – nachgebaut wie im
+// echten /proc (syscall, Speicher, Wurzel).
+func inExec(t *testing.T, proc string, pid int, path string) {
+	t.Helper()
+	dir := filepath.Join(proc, strconv.Itoa(pid))
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "syscall"), []byte(strconv.Itoa(sysExecve)+" 0x100 0x0 0x0 0x0 0x0 0x0 0x0 0x0\n"), 0o644)
+	mem := make([]byte, 0x100, 0x200)
+	os.WriteFile(filepath.Join(dir, "mem"), append(append(mem, path...), 0), 0o644)
+	os.Symlink("/", filepath.Join(dir, "root"))
 }
 
 func TestExecDecide(t *testing.T) {
@@ -77,12 +92,26 @@ func TestExecDecide(t *testing.T) {
 		if ok, reason, _ := run(11, "/usr/bin/true", "/usr/lib64/ld-linux-x86-64.so.2"); ok || reason != reasonLoader {
 			t.Fatalf("Lader allein: %v %q", ok, reason)
 		}
+		// Prozess 12 steckt in execve("/usr/bin/true"): erst das Programm,
+		// dann sein Lader – erlaubt, aber nur einmal
+		ld, _ := filepath.EvalSymlinks("/lib64/ld-linux-x86-64.so.2")
+		inExec(t, proc, 12, "/usr/bin/true")
 		run(12, "/usr/bin/true", "/usr/bin/true")
-		if ok, _, _ := run(12, "/usr/bin/true", "/usr/lib64/ld-linux-x86-64.so.2"); !ok {
+		if ok, _, _ := run(12, ld, ld); !ok {
 			t.Fatal("Lader nach Programmstart gesperrt")
 		}
-		if ok, _, _ := run(12, "/usr/bin/true", "/usr/lib64/ld-linux-x86-64.so.2"); ok {
+		if ok, _, _ := run(12, ld, ld); ok {
 			t.Fatal("zweiter Lader ohne Programm erlaubt")
+		}
+		// Start gescheitert (z. B. zu lange Argumente), danach der Lader direkt
+		run(12, "/usr/bin/true", "/usr/bin/true")
+		inExec(t, proc, 12, ld)
+		if ok, _, _ := run(12, ld, ld); ok {
+			t.Fatal("Lader nach gescheitertem Start erlaubt")
+		}
+		// Lader umbenannt: am Inhalt erkannt
+		if ok, reason, _ := run(11, ld, "/tmp/harmlos"); ok || reason != reasonLoader {
+			t.Fatalf("umbenannter Lader: %v %q", ok, reason)
 		}
 		// Wine: nur über Steam & Co.
 		if ok, reason, _ := run(10, "/usr/bin/true", "/usr/bin/wine"); ok || reason != reasonWine {
@@ -155,7 +184,7 @@ func TestLoaderIDAndRemovable(t *testing.T) {
 		t.Skip("kein x86-64-Lader")
 	}
 	st := want.Sys().(*syscall.Stat_t)
-	if got := loaderID("/proc", os.Getpid(), "/lib64/ld-linux-x86-64.so.2"); got != [2]uint64{uint64(st.Dev), st.Ino} {
+	if got := idInRoot("/proc/self/root", "/lib64/ld-linux-x86-64.so.2"); got != [2]uint64{uint64(st.Dev), st.Ino} {
 		t.Fatalf("Lader %v, erwartet %d/%d", got, st.Dev, st.Ino)
 	}
 	if uid := uint32(os.Getuid()); uid != 0 {
@@ -167,4 +196,32 @@ func TestLoaderIDAndRemovable(t *testing.T) {
 			t.Fatal("root-Datei auf USB-Stick erlaubt")
 		}
 	}
+}
+
+func TestMountHelpers(t *testing.T) {
+	if u, ok := fuseOwner([]string{"fuse.sshfs", "host:/x", "rw,user_id=1001,group_id=1001"}); !ok || u != 1001 {
+		t.Fatalf("sshfs: %d %v", u, ok)
+	}
+	if _, ok := fuseOwner([]string{"ext4", "/dev/sda1", "rw"}); ok {
+		t.Fatal("ext4 als FUSE erkannt")
+	}
+	var st syscall.Stat_t
+	if syscall.Stat("/", &st) == nil {
+		b, _ := os.ReadFile("/proc/self/mountinfo")
+		for line := range strings.Lines(string(b)) {
+			f := strings.Fields(line)
+			if len(f) > 4 && f[4] == "/" && devOf(f[2]) == uint64(st.Dev) {
+				return
+			}
+		}
+		t.Log("Gerätenummer von / nicht in mountinfo (btrfs/overlay?) – ok")
+	}
+}
+
+func TestReadCString(t *testing.T) {
+	b := []byte("/usr/bin/true\x00rest")
+	if s, ok := readCString("/proc/self/mem", uint64(uintptr(unsafe.Pointer(&b[0])))); !ok || s != "/usr/bin/true" {
+		t.Fatalf("%q %v", s, ok)
+	}
+	runtime.KeepAlive(b)
 }
