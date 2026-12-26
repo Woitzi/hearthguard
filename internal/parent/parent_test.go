@@ -94,6 +94,19 @@ func TestTwoDevicesOneChild(t *testing.T) {
 			t.Fatal(host, err)
 		}
 	}
+	// Schritt C: beide kennen Schlüssel des Kindes und Adresse des anderen
+	h.mu.Lock()
+	key := h.d.Children[0].Key
+	h.mu.Unlock()
+	for ag, other := range map[*agent.Agent]string{a1: "pc-b", a2: "pc-a"} {
+		pkt, hosts := ag.ReportForTest(protocol.PeerPort)
+		if len(key) != 32 || len(hosts) == 0 || hosts[0] != other+":47474" { // dahinter die gemeldeten IPs
+			t.Fatalf("Abgleich nicht eingerichtet: %d Byte Schlüssel, Ziele %v", len(key), hosts)
+		}
+		if _, err := protocol.OpenReport(key, pkt); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := h.AddDevice(ctx, "-oProxyCommand=boese", mia); err == nil {
 		t.Fatal("Adresse mit - am Anfang angenommen")
 	}
@@ -330,5 +343,34 @@ func TestWrongDeviceAndLostState(t *testing.T) {
 	h.Unblock(ctx, mia)
 	if r := a1b.RemainingNow(); r != 10*60 {
 		t.Fatalf("nach Zustandsverlust Rest %d, erwartet 600 (50 Min schon genutzt)", r)
+	}
+}
+
+// oldAgent spielt einen Agenten vor 0.3.0: Befehle mit Abgleich-Feldern
+// lehnt er ab wie der alte strenge JSON-Leser.
+type oldAgent struct{ Transport }
+
+func (o oldAgent) Call(ctx context.Context, host string, req protocol.Request) (protocol.Status, error) {
+	if req.Desired != nil && (req.Desired.GroupKey != nil || req.Desired.PeerHosts != nil) {
+		return protocol.Status{}, errors.New(`ungültiger Befehl: json: unknown field "group_key"`)
+	}
+	return o.Transport.Call(ctx, host, req)
+}
+
+func TestOldAgentStillGetsRules(t *testing.T) {
+	ctx := context.Background()
+	clk := agenttest.NewClock(at("15:00"))
+	a1, _ := newAgent(t, "alt", clk)
+	h, err := Open(filepath.Join(t.TempDir(), "household.json"), time.Local, oldAgent{newNet(t, map[string]*agent.Agent{"pc": a1})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Now = clk.Now
+	mia, _ := h.AddChild("Mia", 30)
+	if err := h.AddDevice(ctx, "pc", mia); err != nil {
+		t.Fatal(err)
+	}
+	if r := a1.RemainingNow(); r != 1800 {
+		t.Fatalf("alter Agent hat die Regeln nicht bekommen: Rest %d", r)
 	}
 }

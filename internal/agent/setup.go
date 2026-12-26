@@ -139,6 +139,7 @@ func Setup(o SetupOptions) error {
 	}
 	if _, err := exec.LookPath("firewall-cmd"); err == nil {
 		steps = append(steps, step{false, []string{"firewall-cmd", "--permanent", "--add-service=ssh"}},
+			step{false, []string{"firewall-cmd", "--permanent", fmt.Sprintf("--add-port=%d/udp", protocol.PeerPort)}},
 			step{false, []string{"firewall-cmd", "--reload"}})
 	}
 	for _, s := range steps {

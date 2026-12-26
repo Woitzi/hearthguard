@@ -152,10 +152,17 @@ func TestSocket(t *testing.T) {
 		t.Fatal("Sperre über Socket nicht sofort gesetzt")
 	}
 	out.Reset()
-	agent.Forward(strings.NewReader(`{"rm -rf":1}`), &out, sock)
-	json.Unmarshal(out.Bytes(), &st)
-	if !strings.Contains(st.Error, "ungültiger Befehl") {
-		t.Fatalf("unbekanntes Feld angenommen: %s", out.String())
+	// unbekannte Felder (neuere Eltern-App) werden ignoriert, kaputtes JSON nicht
+	agent.Forward(strings.NewReader(`{"neu_in_spaeterer_version":1}`), &out, sock)
+	st = protocol.Status{}
+	if json.Unmarshal(out.Bytes(), &st); st.Error != "" || st.DeviceID != "dev" {
+		t.Fatalf("unbekanntes Feld nicht ignoriert: %s", out.String())
+	}
+	out.Reset()
+	agent.Forward(strings.NewReader(`{"desired":`), &out, sock)
+	st = protocol.Status{}
+	if json.Unmarshal(out.Bytes(), &st); !strings.Contains(st.Error, "ungültiger Befehl") {
+		t.Fatalf("kaputter Befehl angenommen: %s", out.String())
 	}
 	if err := agent.Forward(strings.NewReader(strings.Repeat(" ", 70<<10)), &out, sock); err == nil {
 		t.Fatal("zu großer Befehl angenommen")

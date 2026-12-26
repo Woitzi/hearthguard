@@ -23,7 +23,7 @@ import (
 )
 
 // Version des Agenten (wird der Eltern-App gemeldet).
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 const (
 	saveEvery = time.Minute // reine Zählerstände höchstens so oft schreiben
@@ -45,11 +45,14 @@ type State struct {
 	Configured bool                      `json:"configured"` // schon einmal Regeln bekommen
 	TimeZone   string                    `json:"time_zone"`  // Zeitzone des Haushalts
 	Rules      protocol.ChildRules       `json:"rules"`
-	Bonus      map[string]int            `json:"bonus"`       // Tag → Zusatzsekunden
-	BlockedDay string                    `json:"blocked_day"` // an diesem Tag gesperrt
-	Peers      map[string]map[string]int `json:"peers"`       // andere Geräte des Kindes: Gerät → Tag → Sekunden
-	Totals     map[string]int            `json:"totals"`      // auf diesem Gerät gezählt: Tag → Sekunden
-	Games      map[string]map[string]int `json:"games"`       // Tag → Steam-AppID → Sekunden
+	Bonus      map[string]int            `json:"bonus"`                // Tag → Zusatzsekunden
+	BlockedDay string                    `json:"blocked_day"`          // an diesem Tag gesperrt
+	Peers      map[string]map[string]int `json:"peers"`                // andere Geräte des Kindes: Gerät → Tag → Sekunden
+	GroupKey   []byte                    `json:"group_key,omitempty"`  // Schlüssel für den Abgleich (peers.go)
+	PeerHosts  map[string][]string       `json:"peer_hosts,omitempty"` // Gerät → Adressen laut Eltern-App
+	PeerHeard  map[string]PeerAddr       `json:"peer_heard,omitempty"` // Gerät → zuletzt gehörte Adresse
+	Totals     map[string]int            `json:"totals"`               // auf diesem Gerät gezählt: Tag → Sekunden
+	Games      map[string]map[string]int `json:"games"`                // Tag → Steam-AppID → Sekunden
 	Locked     bool                      `json:"locked"`
 	// Ausschalt-Termin; ShutdownDone = zuletzt erledigter (nicht wiederholen)
 	ShutdownAt   *time.Time `json:"shutdown_at,omitempty"`
@@ -75,26 +78,28 @@ type Agent struct {
 	Interval  time.Duration
 	Now       func() time.Time
 
-	mu       sync.Mutex
-	user     *user.User
-	uid      uint32
-	hostname string
-	childAdm bool
-	loc      *time.Location
-	st       State
-	lastTick time.Time
-	carry    time.Duration // angefangene Sekunde aus dem letzten Tick
-	lastBoot string        // Systemlauf und Laufzeit beim letzten Tick
-	lastUp   time.Duration
-	active   bool
-	game     string
-	lockSure bool            // Kontosperre wurde in diesem Lauf schon gesetzt/geprüft
-	gamePID  int             // Prozessnummer des zuletzt gefundenen Spiels
-	warned   map[string]bool // schon gezeigte Warnungen (Schlüssel enthält das Ereignis)
-	warnDay  string
-	saved    []byte // zuletzt geschriebener Zustand
-	savedKey []byte // … ohne reine Zählerstände
-	savedAt  time.Time
+	mu        sync.Mutex
+	user      *user.User
+	uid       uint32
+	hostname  string
+	childAdm  bool
+	loc       *time.Location
+	st        State
+	lastTick  time.Time
+	carry     time.Duration // angefangene Sekunde aus dem letzten Tick
+	lastBoot  string        // Systemlauf und Laufzeit beim letzten Tick
+	lastUp    time.Duration
+	active    bool
+	game      string
+	lockSure  bool            // Kontosperre wurde in diesem Lauf schon gesetzt/geprüft
+	gamePID   int             // Prozessnummer des zuletzt gefundenen Spiels
+	warned    map[string]bool // schon gezeigte Warnungen (Schlüssel enthält das Ereignis)
+	warnDay   string
+	saved     []byte // zuletzt geschriebener Zustand
+	savedKey  []byte // … ohne reine Zählerstände
+	savedAt   time.Time
+	peerErr   string    // Abgleich mit den anderen PCs gestört (siehe RunPeers)
+	peerSince time.Time // seit wann der aktuelle Schlüssel gilt (dieser Lauf)
 }
 
 func (a *Agent) Init() error {
@@ -157,6 +162,12 @@ func (st *State) ensureMaps() {
 		if *m == nil {
 			*m = map[string]map[string]int{}
 		}
+	}
+	if st.PeerHosts == nil {
+		st.PeerHosts = map[string][]string{}
+	}
+	if st.PeerHeard == nil {
+		st.PeerHeard = map[string]PeerAddr{}
 	}
 }
 
@@ -251,6 +262,7 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 		log.Printf("Von der Eltern-App entfernt – Regeln gelöscht.")
 		a.st.Configured, a.st.Rules, a.st.Bonus, a.st.BlockedDay = false, protocol.ChildRules{}, map[string]int{}, ""
 		a.st.Peers, a.st.ShutdownAt = map[string]map[string]int{}, nil
+		a.st.GroupKey, a.st.PeerHosts, a.st.PeerHeard = nil, map[string][]string{}, map[string]PeerAddr{}
 	case d != nil:
 		a.apply(d, now)
 	}
@@ -284,6 +296,12 @@ func (a *Agent) apply(d *protocol.Desired, now time.Time) {
 		}
 	}
 	a.st.Peers = peers
+	if !bytes.Equal(a.st.GroupKey, d.GroupKey) || a.peerSince.IsZero() {
+		a.peerSince = a.clock(now) // (neuer) Schlüssel: Abgleich beginnt jetzt
+	}
+	a.st.GroupKey, a.st.PeerHosts = d.GroupKey, maps.Clone(d.PeerHosts)
+	a.st.ensureMaps()
+	maps.DeleteFunc(a.st.PeerHeard, func(dev string, _ PeerAddr) bool { _, ok := peers[dev]; return !ok })
 	for day, sec := range d.Own {
 		a.st.Totals[day] = max(a.st.Totals[day], min(max(sec, 0), 86400))
 	}
@@ -296,7 +314,8 @@ func (a *Agent) apply(d *protocol.Desired, now time.Time) {
 func (a *Agent) status(now time.Time) protocol.Status {
 	return protocol.Status{
 		DeviceID: a.Cfg.DeviceID, Hostname: a.hostname, Version: Version, ChildIsAdmin: a.childAdm,
-		Active: a.active, GameAppID: a.game, Locked: a.st.Locked,
+		Active: a.active, GameAppID: a.game, Locked: a.st.Locked, PeerError: a.peerErr,
+		PeerSince: a.peerSince, PeerSeen: a.peerSeen(), Addrs: localAddrs(),
 		Totals: maps.Clone(a.st.Totals), GamesToday: maps.Clone(a.st.Games[protocol.Day(a.clock(now))]),
 		ShutdownAt: a.st.ShutdownAt, ShutdownDone: a.st.ShutdownDone,
 	}
@@ -430,7 +449,7 @@ func (a *Agent) save(force bool) {
 	keyState := a.st
 	// Zähler und Uhr-Anker ändern sich bei jedem Befehl – sie allein lösen kein
 	// sofortiges Schreiben aus (ein älterer Anker ist genauso gültig).
-	keyState.Totals, keyState.Games, keyState.LastKnown = nil, nil, time.Time{}
+	keyState.Totals, keyState.Games, keyState.Peers, keyState.PeerHeard, keyState.LastKnown = nil, nil, nil, nil, time.Time{}
 	keyState.SyncTime, keyState.SyncUptime, keyState.ClockOffset = time.Time{}, 0, 0
 	key, _ := json.Marshal(&keyState)
 	if !force && bytes.Equal(key, a.savedKey) && now.Sub(a.savedAt) < saveEvery {

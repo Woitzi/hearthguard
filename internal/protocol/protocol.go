@@ -54,6 +54,11 @@ type Desired struct {
 	// Own: zuletzt bekannte eigene Stände dieses Geräts (Tag → Sekunden). Hat
 	// der Kinder-PC seinen Zustand verloren, zählt er davon weiter statt von 0.
 	Own map[string]int `json:"own"`
+	// GroupKey: Schlüssel des Kindes für den direkten Abgleich zwischen seinen
+	// PCs (siehe PeerReport); PeerHosts: Adressen der anderen Geräte (SSH-Ziel
+	// der Eltern-App und die IPs, die das Gerät selbst gemeldet hat).
+	GroupKey  []byte              `json:"group_key,omitempty"`
+	PeerHosts map[string][]string `json:"peer_hosts,omitempty"`
 }
 
 // Status antwortet der Agent auf jeden Request.
@@ -66,6 +71,14 @@ type Status struct {
 	DeviceID string `json:"device_id"`
 	Hostname string `json:"hostname"`
 	Version  string `json:"version"`
+	// PeerError: direkter Abgleich mit den anderen PCs des Kindes gestört.
+	PeerError string `json:"peer_error,omitempty"`
+	// PeerSince: seit wann der Abgleich läuft; PeerSeen: wann zuletzt ein
+	// gültiger Bericht je Gerät kam (Uhr der Eltern-App).
+	PeerSince time.Time            `json:"peer_since,omitzero"`
+	PeerSeen  map[string]time.Time `json:"peer_seen,omitempty"`
+	// Addrs: eigene IPv4-Adressen im Heimnetz (für den Abgleich der anderen).
+	Addrs []string `json:"addrs,omitempty"`
 	// ChildIsAdmin: Kinderkonto hat Admin-Rechte – Schutz wäre umgehbar.
 	ChildIsAdmin bool   `json:"child_is_admin"`
 	Active       bool   `json:"active"`                // Kind gerade angemeldet

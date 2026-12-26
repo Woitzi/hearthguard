@@ -14,6 +14,7 @@ import (
 
 	"github.com/Woitzi/hearthguard/internal/agent"
 	"github.com/Woitzi/hearthguard/internal/fsutil"
+	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
 const usage = `Hearthguard-Agent ` + agent.Version + `
@@ -75,6 +76,7 @@ func runAgent(args []string) {
 	socket := fs.String("socket", agent.SocketPath(), "Steuer-Socket")
 	dryRun := fs.Bool("dry-run", false, "Probelauf: nur protokollieren, nichts abmelden/sperren/ausschalten")
 	interval := fs.Duration("interval", 15*time.Second, "Prüfabstand")
+	peerPort := fs.Int("peer-port", protocol.PeerPort, "UDP-Port für den Abgleich mit den anderen PCs des Kindes (0 = aus)")
 	fs.Parse(args)
 
 	var cfg agent.Config
@@ -95,6 +97,10 @@ func runAgent(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go a.Serve(ctx, ln)
+	if *peerPort != 0 {
+		// ohne Abgleich läuft der Schutz weiter (Eltern-App verteilt die Stände)
+		go a.RunPeers(ctx, *peerPort, 2*a.Interval) // Interval erst nach Init gültig
+	}
 	log.Printf("Hearthguard-Agent %s läuft für %s, Socket %s%s", agent.Version, cfg.User, *socket, map[bool]string{true: " – PROBELAUF"}[*dryRun])
 	a.Run(ctx)
 }

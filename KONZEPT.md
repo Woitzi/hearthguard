@@ -53,7 +53,7 @@ Eltern-PC: Hearthguard-App (Qt)              Kinder-PC 1..n
 - **Sicherheit (wichtig, weil der Agent root ist):** Der Eltern-Schlüssel steht in `/root/.ssh/authorized_keys` mit `command="… ssh",restrict` – er kann **nur** Hearthguard-Befehle schicken, keine Shell. `PermitRootLogin forced-commands-only`. Der Agent nimmt nur bekannte JSON-Felder an; der Socket ist nur für root.
 - **Befehle sind Gesamtstände** (Regeln, Zusatzzeit je Tag, Sperrtag, Stände der anderen Geräte) – doppelt gesendet schadet nicht.
 - **Uhrzeit** vom Eltern-PC, im laufenden System über die Laufzeit seit Start fortgeschrieben.
-- **Mehrere PCs pro Kind:** jeder Agent kennt die Stände der anderen Geräte und rechnet mit der Summe. Bisher verteilt die Eltern-App sie; **Schritt C:** Agenten gleichen sich direkt ab (signiert mit einem gemeinsamen Schlüssel je Kind), damit es auch bei ausgeschaltetem Eltern-PC stimmt.
+- **Mehrere PCs pro Kind:** jeder Agent kennt die Stände der anderen Geräte und rechnet mit der Summe. Die Eltern-App verteilt sie beim Abgleich, und die Agenten gleichen sich zusätzlich alle 30 Sekunden direkt ab (UDP 47474, an die bekannten Adressen und per Rundruf, signiert mit einem Schlüssel je Kind) – so stimmt es auch bei ausgeschaltetem Eltern-PC. Pro Gerät und Tag zählt immer der höchste gemeldete Stand; alte oder wiederholte Nachrichten schaden daher nicht.
 - **Sprache:** Go **[fest]**; Qt über miqt.
 
 ## Umsetzung der Kernfunktionen
@@ -112,7 +112,9 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 - **Zeitfenster über Mitternacht** (z. B. 18–02 Uhr): Die Zeit nach 0 Uhr zählt zum neuen Tag, das Tageslimit beginnt also um Mitternacht neu.
 - **Uhr verstellen:** Im laufenden System bringt es nichts (Agent rechnet mit der Laufzeit seit Systemstart). Wer aber bei ausgeschaltetem Haupt-PC die **BIOS-Uhr** vorstellt und neu startet, bekommt einen neuen Tag → BIOS-Passwort setzen (steht schon unter Systemschutz).
 - **Einrichten per SSH:** Beim ersten Verbinden merkt sich die App den Schlüssel des Kinder-PCs ohne Rückfrage (wie `ssh -o StrictHostKeyChecking=accept-new`) und schickt dann das Admin-Passwort. Adresse also genau prüfen; später würde ein anderer PC unter derselben Adresse abgelehnt.
-- **Zwei PCs, Eltern-PC aus:** Bis Schritt C kennt jeder Kinder-PC die Zeit des anderen nur vom letzten Abgleich durch die Eltern-App.
+- **Zwei PCs, Netz getrennt:** Die PCs eines Kindes gleichen sich direkt ab (UDP-Port 47474 im Heimnetz, signiert). Ist ein PC vom Netz getrennt, zählt er für sich weiter und holt den Stand der anderen nach, sobald er wieder verbunden ist – bis dahin kann das Kind auf beiden PCs zusammen mehr als das Limit nutzen.
+- **Zwei PCs nacheinander, Eltern-PC aus:** Ist PC A schon aus, wenn PC B startet, erfährt B nichts von A – der Abgleich braucht zwei gleichzeitig laufende PCs (oder den Eltern-PC). Erst beim nächsten gemeinsamen Lauf wird nachgezählt.
+- **Abgleich und Stromausfall:** Gehörte Stände der anderen PCs werden wie die eigenen höchstens einmal pro Minute gespeichert (schont die SSD) – bei Stecker ziehen geht höchstens eine Minute verloren.
 - **Gaming Mode:** Hinweise („noch 5 Minuten“) dort noch nicht getestet.
 
 ## Abgrenzung / vorhandene Werkzeuge
@@ -122,7 +124,7 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 
 ## Stufenplan **[Vorschlag]**
 0. **Machbarkeit (nur Bazzite, ein PC):** Agent erkennt laufendes Steam-Spiel im Gaming Mode, zählt Zeit, beendet nach Limit; Anzeige im Gaming Mode testen.
-1. **Grundversion:** A) Steuerung per SSH + Einrichtungsbefehl ✔ · B) Qt-App mit Kontrollleisten-Symbol ✔ · C) Abgleich zwischen den PCs eines Kindes · D) Flatpak.
+1. **Grundversion:** A) Steuerung per SSH + Einrichtungsbefehl ✔ · B) Qt-App mit Kontrollleisten-Symbol ✔ · C) Abgleich zwischen den PCs eines Kindes ✔ · D) Flatpak.
 2. **Abriegeln:** Einrichtungs-Assistent (Kinderkonto, polkit, Flatpak-Sperre, GRUB-Passwort), Ausführsperre per fanotify.
 3. **Altersfreigaben:** USK/PEGI-Abfrage, Positivliste, Freigabe-Anfragen.
 4. **Ausbau:** Webfilter (DNS), Handy-Ansicht, Pakete für Fedora/Debian/Arch, öffentliches Repo.

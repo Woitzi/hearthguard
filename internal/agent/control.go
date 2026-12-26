@@ -73,8 +73,9 @@ func (a *Agent) serveConn(conn net.Conn) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(connTimeout))
 	var req protocol.Request
+	// Unbekannte Felder ignorieren: eine neuere Eltern-App darf mehr schicken,
+	// als dieser Agent kennt.
 	dec := json.NewDecoder(io.LimitReader(conn, maxRequest))
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		json.NewEncoder(conn).Encode(protocol.Status{Error: "ungültiger Befehl: " + err.Error()})
 		return

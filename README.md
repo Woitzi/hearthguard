@@ -6,7 +6,7 @@ Gesteuert wird per **SSH**; der Schutz wirkt auch, wenn der Eltern-PC aus ist.
 Zuerst für Bazzite, dann für Fedora und alle systemd-Distributionen.
 Konzept und Fahrplan: [KONZEPT.md](KONZEPT.md).
 
-> Stand: Schritt B – Eltern-App (Qt) und Kommandozeile, Steuerung per SSH.
+> Stand: Schritt C – Eltern-App (Qt) und Kommandozeile, Steuerung per SSH; die PCs eines Kindes gleichen ihre Zeit direkt ab (UDP 47474), auch wenn der Eltern-PC aus ist.
 
 ## Bauen
 

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,13 +32,19 @@ type Child struct {
 	// Bonus: Zusatzsekunden je Tag; BlockedDay: an diesem Tag gesperrt.
 	Bonus      map[string]int `json:"bonus"`
 	BlockedDay string         `json:"blocked_day,omitempty"`
+	// Key: Schlüssel für den direkten Abgleich zwischen den PCs des Kindes
+	// (wird beim ersten Abgleich angelegt; household.json ist nur für den
+	// Eltern-Benutzer lesbar).
+	Key []byte `json:"key,omitempty"`
 }
 
 type Device struct {
-	ID      string `json:"id"`   // Geräte-ID des Agenten (vom ersten Kontakt)
-	Name    string `json:"name"` // Anzeigename
-	Host    string `json:"host"` // SSH-Ziel: Name oder IP (Konto ist immer root)
-	ChildID string `json:"child_id"`
+	ID      string   `json:"id"`   // Geräte-ID des Agenten (vom ersten Kontakt)
+	Name    string   `json:"name"` // Anzeigename
+	Host    string   `json:"host"` // SSH-Ziel: Name oder IP (Konto ist immer root)
+	ChildID string   `json:"child_id"`
+	Version string   `json:"version,omitempty"` // zuletzt gemeldete Agent-Version
+	Addrs   []string `json:"addrs,omitempty"`   // vom Gerät gemeldete IPs (für den Abgleich)
 	// Totals: zuletzt abgeholte Gesamtstände je Tag – für Verlauf und für die
 	// anderen Geräte desselben Kindes, wenn dieses gerade nicht erreichbar ist.
 	Totals map[string]int            `json:"totals"`
@@ -114,7 +121,9 @@ type DeviceView struct {
 	Device
 	Status *protocol.Status // letzter Stand (nil = in diesem Programmlauf noch nicht erreicht)
 	Err    string           // letzter Fehler
-	Game   string           // Name des gerade laufenden Spiels ("" = keins)
+	// PeerWarning: beide Geräte erreichbar, aber dieses hört das andere nicht
+	PeerWarning string
+	Game        string // Name des gerade laufenden Spiels ("" = keins)
 }
 
 func (h *Household) Children() []ChildView {
@@ -127,7 +136,9 @@ func (h *Household) Children() []ChildView {
 		v := ChildView{Child: *c, Blocked: c.BlockedDay == day, Games: map[string]int{},
 			LimitToday: c.Rules.LimitSeconds + c.Bonus[day]}
 		v.Bonus = maps.Clone(c.Bonus)
-		for _, d := range h.devicesOf(c.ID) {
+		v.Key = nil // geheim – bleibt im Kern
+		devs := h.devicesOf(c.ID)
+		for _, d := range devs {
 			v.UsedToday += d.Totals[day]
 			for app, sec := range d.Games[day] {
 				v.Games[h.gameName(app)] += sec
@@ -144,6 +155,7 @@ func (h *Household) Children() []ChildView {
 				if st.GameAppID != "" {
 					dv.Game = h.gameName(st.GameAppID)
 				}
+				dv.PeerWarning = h.peerWarning(d, devs, now)
 			}
 			v.Devices = append(v.Devices, dv)
 		}
@@ -152,6 +164,33 @@ func (h *Household) Children() []ChildView {
 		out = append(out, v)
 	}
 	return out
+}
+
+// peerWarning: Sind d und ein anderes Gerät des Kindes gerade erreichbar,
+// muss d von ihm seit ein paar Minuten Berichte bekommen – sonst ist der
+// direkte Abgleich gestört (Firewall, getrenntes WLAN, alter Agent).
+func (h *Household) peerWarning(d *Device, devs []*Device, now time.Time) string {
+	st := h.live[d.ID].status
+	if st == nil || h.live[d.ID].err != "" {
+		return ""
+	}
+	var deaf []string
+	for _, o := range devs {
+		if o == d || h.live[o.ID].status == nil || h.live[o.ID].err != "" {
+			continue
+		}
+		last := st.PeerSeen[o.ID]
+		if st.PeerSince.After(last) {
+			last = st.PeerSince
+		}
+		if !last.IsZero() && now.Sub(last) > 3*time.Minute {
+			deaf = append(deaf, o.Name)
+		}
+	}
+	if len(deaf) == 0 {
+		return ""
+	}
+	return "hört nichts von " + strings.Join(deaf, ", ") + " – Firewall (UDP 47474) oder Netz prüfen"
 }
 
 func (h *Household) child(id string) *Child {
@@ -292,12 +331,15 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 		}
 		if d := h.device(st.DeviceID); d != nil {
 			// neu zugeordnet oder neue Adresse
-			oldChild, d.Host, d.ChildID = d.ChildID, host, childID
+			oldChild, d.Host, d.ChildID, d.Version = d.ChildID, host, childID, st.Version
+			if c := h.child(oldChild); c != nil && oldChild != childID {
+				c.Key = nil // neuer Schlüssel für das bisherige Kind
+			}
 			return nil
 		}
 		// gleiche Namen (jeder Bazzite-PC heißt „bazzite“) klärt FindDevice über die Adresse
 		h.d.Devices = append(h.d.Devices, &Device{ID: st.DeviceID, Name: cleanName(cmp.Or(st.Hostname, host)),
-			Host: host, ChildID: childID, Totals: map[string]int{}, Games: map[string]map[string]int{}})
+			Host: host, ChildID: childID, Version: st.Version, Totals: map[string]int{}, Games: map[string]map[string]int{}})
 		return nil
 	})
 	if err != nil {
@@ -333,6 +375,9 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 			return ErrNotFound
 		}
 		removed, seq = h.d.Devices[i], h.nextSeq(h.Now())
+		if c := h.child(removed.ChildID); c != nil {
+			c.Key = nil // neuer Schlüssel: das entfernte Gerät kennt den alten
+		}
 		h.d.Devices = slices.Delete(h.d.Devices, i, i+1)
 		return nil
 	})
@@ -431,6 +476,10 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 		protocol.PruneDays(c.Bonus, now)
 		seq := h.nextSeq(now)
 		devs := h.devicesOf(childID)
+		if len(c.Key) == 0 {
+			c.Key = make([]byte, 32)
+			rand.Read(c.Key)
+		}
 		for _, d := range devs {
 			if only != nil && !slices.Contains(only, d.ID) {
 				continue
@@ -440,12 +489,14 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 			}
 			want := protocol.Desired{ParentTime: now, TimeZone: h.Loc.String(), Rules: c.Rules,
 				Bonus: maps.Clone(c.Bonus), BlockedDay: c.BlockedDay, ShutdownAt: d.ShutdownAt,
-				Peers: map[string]map[string]int{}, Own: map[string]int{day: d.Totals[day]}}
+				Peers: map[string]map[string]int{}, Own: map[string]int{day: d.Totals[day]},
+				GroupKey: c.Key, PeerHosts: map[string][]string{}}
 			peers := map[string]int{}
 			for _, o := range devs {
 				if o != d {
 					peers[o.ID] = o.Totals[day]
 					want.Peers[o.ID] = map[string]int{day: o.Totals[day]}
+					want.PeerHosts[o.ID] = append([]string{o.Host}, o.Addrs...)
 				}
 			}
 			jobs = append(jobs, job{d.ID, d.Host, d.Name, protocol.Request{Seq: seq, DeviceID: d.ID, Desired: &want}, peers})
@@ -460,7 +511,16 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 	errs := make([]error, len(jobs))
 	var wg sync.WaitGroup
 	for i, j := range jobs {
-		wg.Go(func() { results[i], errs[i] = h.call(ctx, j.host, j.req) })
+		wg.Go(func() {
+			results[i], errs[i] = h.call(ctx, j.host, j.req)
+			if errs[i] != nil && strings.Contains(errs[i].Error(), "unknown field") {
+				// Agent vor Version 0.3.0 kennt den Abgleich nicht: ohne ihn schicken
+				d := *j.req.Desired
+				d.GroupKey, d.PeerHosts = nil, nil
+				j.req.Desired = &d
+				results[i], errs[i] = h.call(ctx, j.host, j.req)
+			}
+		})
 	}
 	wg.Wait()
 
@@ -483,7 +543,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 				continue
 			}
 			h.live[d.ID] = live{status: &st}
-			d.LastSeen = now
+			d.LastSeen, d.Version, d.Addrs = now, st.Version, st.Addrs
 			for day, sec := range st.Totals { // Stände sinken nie (Zustand verloren ≠ neue Zeit)
 				d.Totals[day] = max(d.Totals[day], sec)
 			}

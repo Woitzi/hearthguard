@@ -110,6 +110,10 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	}
 	if d.Status != nil && d.Status.ChildIsAdmin {
 		s.Warning = "Das Kinderkonto hat Administrator-Rechte – damit kann Hearthguard abgeschaltet werden."
+	} else if d.Status != nil && d.Status.PeerError != "" {
+		s.Warning = "Abgleich mit den anderen PCs des Kindes gestört: " + d.Status.PeerError
+	} else if d.PeerWarning != "" {
+		s.Warning = "Abgleich gestört: " + d.PeerWarning
 	}
 	if d.ShutdownAt != nil {
 		s.Shutdown = "Geht aus um " + d.ShutdownAt.In(loc).Format("15:04")
