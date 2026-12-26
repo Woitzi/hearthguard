@@ -69,12 +69,13 @@ func TestExecDecide(t *testing.T) {
 	if ok, _, _ := run(10, own, own); !ok {
 		t.Fatal("ohne Abriegeln gesperrt")
 	}
-	p.Set(true, uid, home, nil)
+	p.SetChild(uid, "", home)
+	p.Set(true, nil)
 	ok, reason, sum := run(10, own, own)
 	if ok || reason != reasonOwn || len(sum) != 64 {
 		t.Fatalf("eigene Datei: %v %q %q", ok, reason, sum)
 	}
-	p.Set(true, uid, home, []string{sum})
+	p.Set(true, []string{sum})
 	if ok, _, _ := run(10, own, own); !ok {
 		t.Fatal("freigegebene Datei gesperrt")
 	}
@@ -189,7 +190,8 @@ func TestLoaderIDAndRemovable(t *testing.T) {
 	}
 	if uid := uint32(os.Getuid()); uid != 0 {
 		p := NewExecPolicy(t.TempDir())
-		p.Set(true, uid, t.TempDir(), nil)
+		p.SetChild(uid, "", t.TempDir())
+		p.Set(true, nil)
 		f, _ := os.Open("/usr/bin/true") // gehört root – aber angeblich vom USB-Stick
 		defer f.Close()
 		if ok, b := p.decide(10, f, "/run/media/mia/STICK/spiel"); ok || b == nil {

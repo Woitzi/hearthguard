@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/protocol"
@@ -138,7 +137,7 @@ func Layout(children []parent.ChildView) string {
 			b.WriteString(d.ID + ",")
 		}
 		for _, r := range c.Requests { // jede Anfrage hat eigene Knöpfe
-			b.WriteString("r" + r.ID + ",")
+			b.WriteString("r" + r.Key() + ",")
 		}
 		b.WriteString(")")
 	}
@@ -194,14 +193,9 @@ func Notices(prev, cur []parent.ChildView) []Notice {
 			out = append(out, Notice{"Zeit ist um", c.Name + " hat die Bildschirmzeit für heute aufgebraucht."})
 		}
 		for _, r := range c.Requests {
-			if ok && !slices.ContainsFunc(p.Requests, func(x parent.ExecRequest) bool { return x.ID == r.ID }) {
+			if ok && !slices.ContainsFunc(p.Requests, func(x parent.ExecRequest) bool { return x.Key() == r.Key() }) {
 				// Dateiname kommt vom Kind: Benachrichtigungen deuten HTML
-				name := html.EscapeString(strings.Map(func(r rune) rune {
-					if !unicode.IsPrint(r) {
-						return '\uFFFD'
-					}
-					return r
-				}, r.Name))
+				name := html.EscapeString(r.Name) // schon gesäubert (parent), nur noch HTML
 				out = append(out, Notice{"Programm gesperrt", c.Name + " wollte „" + name + "“ starten – " +
 					"in Hearthguard erlauben oder ablehnen."})
 			}

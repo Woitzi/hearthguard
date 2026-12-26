@@ -17,7 +17,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/user"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -46,6 +45,7 @@ const fuseMagic = 0x65735546
 // gleichzeitig passieren.
 type ExecPolicy struct {
 	procRoot string // "/proc" (Tests: Nachbau)
+	hostNS   string // Einhängungs-Namensraum des Systems (Prozess 1)
 
 	mu      sync.RWMutex
 	on      bool
@@ -73,27 +73,32 @@ type lastExec struct {
 }
 
 func NewExecPolicy(procRoot string) *ExecPolicy {
-	return &ExecPolicy{procRoot: procRoot, last: map[int]lastExec{}}
+	hostNS, _ := os.Readlink(filepath.Join(procRoot, "1/ns/mnt")) // ändert sich nie
+	return &ExecPolicy{procRoot: procRoot, hostNS: hostNS, last: map[int]lastExec{}}
 }
 
-// Set: Sperre an/aus, Kinderkonto und Freigaben (SHA-256).
-func (p *ExecPolicy) Set(on bool, uid uint32, home string, allowed []string) {
+// SetChild: Kinderkonto (einmal beim Start – ändert sich nicht).
+func (p *ExecPolicy) SetChild(uid uint32, name, home string) {
 	real, err := filepath.EvalSymlinks(home)
 	if err != nil {
 		real = home
 	}
+	subs := subIDs("/etc/subuid", name, uid)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.uid, p.home, p.subuids = uid, real, subs
+	p.steam = []string{filepath.Join(real, ".local/share/Steam"), filepath.Join(real, ".var/app/com.valvesoftware.Steam")}
+}
+
+// Set: Sperre an/aus, Kinderkonto und Freigaben (SHA-256).
+func (p *ExecPolicy) Set(on bool, allowed []string) {
 	m := map[string]bool{}
 	for _, h := range allowed {
 		m[strings.ToLower(h)] = true
 	}
-	var subs [][2]uint32
-	if u, err := user.LookupId(strconv.FormatUint(uint64(uid), 10)); err == nil {
-		subs = subIDs("/etc/subuid", u.Username, uid)
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.on, p.uid, p.home, p.allowed, p.subuids = on, uid, real, m, subs
-	p.steam = []string{filepath.Join(real, ".local/share/Steam"), filepath.Join(real, ".var/app/com.valvesoftware.Steam")}
+	p.on, p.allowed = on, m
 }
 
 // SetMedia: Geräte eingesteckter Datenträger (kommt von der Einhängungs-Liste).
@@ -122,7 +127,10 @@ func (p *ExecPolicy) Active() bool {
 // (loginuid – erbt jeder Prozess der Sitzung, nicht änderbar) und über seine
 // „Container-Konten“ (subuid, z. B. podman oder unshare).
 func (p *ExecPolicy) isChild(pid int) bool {
-	if u, ok := uidOf(p.procRoot, pid); ok && p.childUID(u) {
+	p.mu.RLock()
+	uid, subs := p.uid, p.subuids
+	p.mu.RUnlock()
+	if u, ok := uidOf(p.procRoot, pid); ok && (u == uid || inRanges(u, subs)) {
 		return true
 	}
 	b, err := os.ReadFile(filepath.Join(p.procRoot, strconv.Itoa(pid), "loginuid"))
@@ -130,9 +138,7 @@ func (p *ExecPolicy) isChild(pid int) bool {
 		return false
 	}
 	l, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 32)
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return err == nil && uint32(l) == p.uid
+	return err == nil && uint32(l) == uid
 }
 
 func inRanges(u uint32, r [][2]uint32) bool {
@@ -190,8 +196,8 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 	// gebunden an den laufenden execve-Aufruf (ein gescheiterter Start, z. B.
 	// mit zu langen Argumenten, öffnet sonst dem nächsten die Tür).
 	allow := func() (bool, *protocol.Blocked) {
-		target, _ := execTarget(p.procRoot, pid) // {0,0} = unbekannt, muss dann beim Lader auch unbekannt sein
 		if interp != "" {
+			target, _ := execTarget(p.procRoot, pid) // {0,0} = unbekannt, muss dann beim Lader auch unbekannt sein
 			p.setLast(pid, lastExec{target: target, loader: idInRoot(filepath.Join(p.procRoot, strconv.Itoa(pid), "root"), interp)}, true)
 		} else {
 			p.setLast(pid, lastExec{}, false)
@@ -220,8 +226,7 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 		// jemand ihn direkt mit einem eigenen Programm auf – das sähe die
 		// Sperre sonst nie.
 		prev, ok := p.takeLast(pid)
-		cur, _ := execTarget(p.procRoot, pid)
-		if ok && cur == prev.target && time.Since(prev.at) < 2*time.Second &&
+		if ok && time.Since(prev.at) < 2*time.Second && prev.target == first(execTarget(p.procRoot, pid)) &&
 			(prev.loader == [2]uint64{} || prev.loader == [2]uint64{uint64(st.Dev), st.Ino}) {
 			return true, nil
 		}
@@ -441,6 +446,8 @@ func isWine(path string) bool {
 	return false
 }
 
+func first[A, B any](a A, _ B) A { return a }
+
 // within: liegt path in dir (oder ist es)?
 func within(path, dir string) bool {
 	return dir != "" && (path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/"))
@@ -478,24 +485,28 @@ func (p *ExecPolicy) context(pid int, steam []string) execContext {
 		}
 		return out
 	}
-	hostNS, _ := os.Readlink(filepath.Join(p.procRoot, "1/ns/mnt"))
 	for i, cur := 0, pid; i < 64 && cur > 1; i++ {
 		dir := filepath.Join(p.procRoot, strconv.Itoa(cur))
 		exe, _ := os.Readlink(filepath.Join(dir, "exe"))
 		cmd, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
 		args := strings.Split(strings.TrimRight(string(cmd), "\x00"), "\x00")
-		switch base := filepath.Base(exe); {
+		base := filepath.Base(exe)
+		appID := ""
+		if base == "reaper" {
+			appID = steamAppID(cmd)
+		}
+		switch {
 		// reaper: Steams Spielstarter (eigene Programme kann das Kind so nicht
 		// nennen – sie liefen ja erst nach einer Freigabe)
-		case base == "reaper" && steamAppID(cmd) != "":
-			if n, err := strconv.ParseUint(steamAppID(cmd), 10, 64); err == nil && n < 1<<31 {
+		case base == "reaper" && appID != "":
+			if n, err := strconv.ParseUint(appID, 10, 64); err == nil && n < 1<<31 {
 				return execContext{steam: true, launcher: true}
 			}
 			return execContext{} // Nicht-Steam-Spiel: braucht eine Freigabe
 		case base == "steam" && slices.ContainsFunc(steam, func(d string) bool { return within(exe, d) }), steamBootstrap(base, args):
 			return execContext{steam: true, launcher: true}
 		}
-		if ns, _ := os.Readlink(filepath.Join(dir, "ns/mnt")); ns != "" && ns != hostNS {
+		if ns, _ := os.Readlink(filepath.Join(dir, "ns/mnt")); ns != "" && ns != p.hostNS {
 			switch app := systemSandboxApp(p.procRoot, strconv.Itoa(cur)); {
 			case app == steamFlatpak:
 				return execContext{steam: true, launcher: true}
@@ -515,21 +526,13 @@ func steamBootstrap(base string, args []string) bool {
 		return false
 	}
 	real, err := filepath.EvalSymlinks(args[1])
-	return err == nil && strings.HasPrefix(real, "/usr/") && strings.Contains(filepath.Base(real), "steam") && rootFile(real, real)
+	return err == nil && strings.HasPrefix(real, "/usr/") && strings.Contains(filepath.Base(real), "steam") && rootOwned(real)
 }
 
-// rootFile: path ist want (nach Auflösen) und gehört root.
-func rootFile(path, want string) bool {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || real != want {
-		return false
-	}
-	fi, err := os.Stat(real)
-	if err != nil {
-		return false
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && st.Uid == 0
+// rootOwned: Datei gehört root.
+func rootOwned(path string) bool {
+	var st syscall.Stat_t
+	return syscall.Stat(path, &st) == nil && st.Uid == 0
 }
 
 // systemSandboxApp: App-ID eines Prozesses in einer systemweit installierten

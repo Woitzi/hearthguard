@@ -150,6 +150,9 @@ func (a *Agent) Init() error {
 	a.lastTick = a.Now()
 	a.lastBoot, a.lastUp = a.Sys.BootClock()
 	a.exec = NewExecPolicy("/proc")
+	if a.user != nil {
+		a.exec.SetChild(a.uid, a.user.Username, a.user.HomeDir)
+	}
 	a.exec.Report = a.recordBlocked
 	a.applyLockdown()
 	return nil
@@ -399,10 +402,10 @@ func (a *Agent) lockedDown() bool { return a.Cfg.Lockdown && a.st.Configured }
 // (beim Start immer einmal).
 func (a *Agent) applyLockdown() {
 	on := a.lockedDown()
-	a.exec.Set(on, a.uid, a.user.HomeDir, a.st.Rules.AllowedExec)
+	a.exec.Set(on, a.st.Rules.AllowedExec)
 	// freigegebene Programme sind keine offenen Anfragen mehr
 	a.st.Blocked = slices.DeleteFunc(a.st.Blocked, func(b protocol.Blocked) bool {
-		return b.SHA256 != "" && slices.Contains(a.st.Rules.AllowedExec, b.SHA256)
+		return b.CanAllow() && slices.Contains(a.st.Rules.AllowedExec, b.SHA256)
 	})
 	if a.lockApplied != nil && *a.lockApplied == on {
 		return
@@ -528,7 +531,17 @@ func (a *Agent) save(force bool) {
 	// sofortiges Schreiben aus (ein älterer Anker ist genauso gültig).
 	keyState.Totals, keyState.Games, keyState.Peers, keyState.PeerHeard, keyState.LastKnown = nil, nil, nil, nil, time.Time{}
 	keyState.SyncTime, keyState.SyncUptime, keyState.ClockOffset = time.Time{}, 0, 0
-	key, _ := json.Marshal(&keyState)
+	// gesperrte Starts: nur eine neue Anfrage zählt, nicht Zähler/Zeit/Reihenfolge
+	blocked := make([]string, 0, len(a.st.Blocked))
+	for _, b := range a.st.Blocked {
+		blocked = append(blocked, b.Key())
+	}
+	slices.Sort(blocked)
+	keyState.Blocked = nil
+	key, _ := json.Marshal(struct {
+		S *State
+		B []string
+	}{&keyState, blocked})
 	if !force && bytes.Equal(key, a.savedKey) && now.Sub(a.savedAt) < saveEvery {
 		return
 	}
@@ -596,7 +609,7 @@ func (a *Agent) recordBlocked(b protocol.Blocked) {
 		a.st.Blocked = a.st.Blocked[:30]
 	}
 	msg := b.Name + " darf nicht gestartet werden – deine Eltern wurden gefragt."
-	if b.SHA256 == "" {
+	if !b.CanAllow() {
 		msg = b.Name + " darf nicht gestartet werden."
 	}
 	a.warnOnce("exec:"+b.Key(), "Programm gesperrt", msg)

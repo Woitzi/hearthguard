@@ -6,7 +6,9 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"maps"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // ChildRules: dauerhafte Regeln eines Kindes (gelten jeden Tag).
@@ -28,6 +30,24 @@ type Blocked struct {
 	Reason string    `json:"reason"` // warum gesperrt (für die Eltern)
 	At     time.Time `json:"at"`     // letzter Versuch
 	Count  int       `json:"count"`  // Versuche
+}
+
+// CanAllow: Lässt sich der Start freigeben? (Ohne Prüfsumme nicht.)
+func (b Blocked) CanAllow() bool { return b.SHA256 != "" }
+
+// Clean: Texte vom Kinder-PC (Dateinamen!) ohne Steuerzeichen – sonst könnte
+// ein präparierter Name Terminal oder Anzeige der Eltern verstellen.
+func (b Blocked) Clean() Blocked {
+	safe := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if !unicode.IsPrint(r) {
+				return '\uFFFD'
+			}
+			return r
+		}, s)
+	}
+	b.Name, b.Path, b.Reason = safe(b.Name), safe(b.Path), safe(b.Reason)
+	return b
 }
 
 // Key: Kennung einer Anfrage (Prüfsumme, sonst Pfad).

@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata"
-	"unicode"
 
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/view"
@@ -296,22 +295,11 @@ func printRequests(h *parent.Household) {
 			if !r.CanAllow() {
 				hint = "nur ablehnen"
 			}
-			fmt.Printf("  [%s] %s – %s, %d×, %s auf %s (%s)\n      %s\n", r.ID, safe(r.Name), safe(r.Reason), r.Count,
-				parent.RequestAge(r.At.In(h.Loc), now.In(h.Loc)), safe(strings.Join(r.Devices, ", ")), hint, safe(r.Path))
+			fmt.Printf("  [%s] %s – %s, %d×, %s auf %s (%s)\n      %s\n", r.ID, r.Name, r.Reason, r.Count,
+				parent.RequestAge(r.At.In(h.Loc), now.In(h.Loc)), strings.Join(r.Devices, ", "), hint, r.Path)
 		}
 		for _, ap := range c.Approvals {
-			fmt.Printf("  freigegeben [%s] %s\n", ap.ID, safe(cmp.Or(ap.Name, ap.SHA256)))
+			fmt.Printf("  freigegeben [%s] %s\n", ap.ID, cmp.Or(ap.Name, ap.SHA256))
 		}
 	}
-}
-
-// safe: Text vom Kinder-PC (Dateinamen!) ohne Steuerzeichen – sonst könnte
-// ein präparierter Name das Terminal der Eltern verstellen.
-func safe(s string) string {
-	return strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) {
-			return '\uFFFD'
-		}
-		return r
-	}, s)
 }

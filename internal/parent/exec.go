@@ -24,9 +24,6 @@ type ExecRequest struct {
 	Devices []string // auf welchen PCs versucht
 }
 
-// CanAllow: Lässt sich der Start freigeben? (Ohne Prüfsumme nicht.)
-func (r ExecRequest) CanAllow() bool { return r.SHA256 != "" }
-
 // ExecApproval: ein freigegebenes Programm.
 type ExecApproval struct {
 	ID, SHA256, Name string
@@ -50,6 +47,7 @@ func (h *Household) requests(c *Child, devs []*Device) []ExecRequest {
 			continue
 		}
 		for _, b := range st.Blocked {
+			b = b.Clean() // hier kommen Texte vom Kinder-PC herein: einmal säubern
 			key := b.Key()
 			if slices.Contains(c.Dismissed, key) || slices.Contains(c.Rules.AllowedExec, b.SHA256) {
 				continue

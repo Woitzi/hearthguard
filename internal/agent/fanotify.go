@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -238,16 +239,9 @@ func (g *guard) markAll() error {
 		}
 	}()
 	defer func() { // ausgehängt: vergessen (die Nummern werden wiederverwendet)
-		for k := range g.marked {
-			if !seen[k] {
-				delete(g.marked, k)
-			}
-		}
-		for k := range g.failed {
-			if !seen[k] {
-				delete(g.failed, k)
-			}
-		}
+		gone := func(k string, _ bool) bool { return !seen[k] }
+		maps.DeleteFunc(g.marked, gone)
+		maps.DeleteFunc(g.failed, gone)
 	}()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
@@ -278,18 +272,12 @@ func (g *guard) markAll() error {
 				continue // fremd oder Sperre aus: nicht anfassen, später erneut prüfen
 			}
 			if g.p.Audit() { // Prüfmodus ändert nichts
-				if !g.failed[key] {
-					g.failed[key] = true
-					log.Printf("PRÜFMODUS: würde %s (%s) auf noexec stellen", mount, fstype)
-				}
+				g.logOnce(key, "PRÜFMODUS: würde %s (%s) auf noexec stellen", mount, fstype)
 				continue
 			}
 			if err := noexecMount(mount, fields[0]); err != nil {
 				problems = append(problems, mount)
-				if !g.failed[key] {
-					g.failed[key] = true
-					log.Printf("Programmstart-Sperre: %s (%s) nicht auf noexec: %v", mount, fstype, err)
-				}
+				g.logOnce(key, "Programmstart-Sperre: %s (%s) nicht auf noexec: %v", mount, fstype, err)
 			}
 			continue
 		}
@@ -300,18 +288,14 @@ func (g *guard) markAll() error {
 		if err != nil {
 			continue
 		}
-		dirfd := -100 // AT_FDCWD
+		dirfd := atFdcwd
 		_, _, e := syscall.Syscall6(syscall.SYS_FANOTIFY_MARK, uintptr(g.fd), fanMarkAdd|fanMarkFilesystem,
 			fanOpenExecPerm, uintptr(dirfd), uintptr(unsafe.Pointer(path)), 0)
-		switch {
-		case e == 0:
+		if e == 0 {
 			g.marked[key] = true
-		default: // beim nächsten Durchgang erneut versuchen
+		} else { // beim nächsten Durchgang erneut versuchen
 			problems = append(problems, mount)
-			if !g.failed[key] {
-				g.failed[key] = true
-				log.Printf("Programmstart-Sperre: %s (%s) nicht überwacht: %v", mount, fstype, e)
-			}
+			g.logOnce(key, "Programmstart-Sperre: %s (%s) nicht überwacht: %v", mount, fstype, e)
 		}
 	}
 	return sc.Err()
@@ -369,6 +353,14 @@ const (
 	mountAttrNoexec   = 0x8
 	resolveNoSymlinks = 0x4
 )
+
+// logOnce: Fehler je Einhängung nur einmal ins Protokoll (Abgleich alle 2 s).
+func (g *guard) logOnce(key, format string, args ...any) {
+	if !g.failed[key] {
+		g.failed[key] = true
+		log.Printf(format, args...)
+	}
+}
 
 // fuseOwner: Konto, das ein FUSE-Dateisystem eingehängt hat (user_id= in
 // den Optionen hinter dem „-“ in mountinfo: Typ, Quelle, Optionen).

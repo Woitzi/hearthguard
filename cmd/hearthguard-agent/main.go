@@ -161,7 +161,8 @@ func checkExec(args []string) {
 	}
 	uid, _ := strconv.ParseUint(u.Uid, 10, 32)
 	p := agent.NewExecPolicy("/proc")
-	p.Set(true, uint32(uid), u.HomeDir, nil)
+	p.SetChild(uint32(uid), u.Username, u.HomeDir)
+	p.Set(true, nil)
 	p.SetAudit(!*enforce)
 	p.Report = func(b protocol.Blocked) {
 		if *enforce {
