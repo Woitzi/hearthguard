@@ -1,4 +1,4 @@
-# Hearthguard
+<h1 align="center"><img src="docs/wortmarke.png" alt="Hearthguard" width="640"></h1>
 
 [![Lizenz: GPL-3.0](https://img.shields.io/badge/Lizenz-GPL--3.0-blue)](LICENSE)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/woitzi)
