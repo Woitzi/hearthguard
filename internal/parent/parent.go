@@ -36,12 +36,17 @@ type Child struct {
 	// (wird beim ersten Abgleich angelegt; household.json ist nur für den
 	// Eltern-Benutzer lesbar).
 	Key []byte `json:"key,omitempty"`
+	// ExecNames: Namen der freigegebenen Programme (Prüfsumme → Dateiname);
+	// Dismissed: abgelehnte Anfragen (Schlüssel), werden nicht mehr gezeigt.
+	ExecNames map[string]string `json:"exec_names,omitempty"`
+	Dismissed []string          `json:"dismissed,omitempty"`
 }
 
 type Device struct {
-	ID      string   `json:"id"`   // Geräte-ID des Agenten (vom ersten Kontakt)
-	Name    string   `json:"name"` // Anzeigename
-	Host    string   `json:"host"` // SSH-Ziel: Name oder IP (Konto ist immer root)
+	ID      string   `json:"id"`              // Geräte-ID des Agenten (vom ersten Kontakt)
+	Name    string   `json:"name"`            // Anzeigename
+	Host    string   `json:"host"`            // SSH-Ziel: Name oder IP (Konto ist immer root)
+	Admin   string   `json:"admin,omitempty"` // Admin-Konto auf dem PC (für die Konsole)
 	ChildID string   `json:"child_id"`
 	Version string   `json:"version,omitempty"` // zuletzt gemeldete Agent-Version
 	Addrs   []string `json:"addrs,omitempty"`   // vom Gerät gemeldete IPs (für den Abgleich)
@@ -118,6 +123,10 @@ type ChildView struct {
 	OutsideWindow bool
 	Devices       []DeviceView
 	Games         map[string]int // heute: Spielname → Sekunden
+	// Requests: gesperrte Programmstarts, über die die Eltern entscheiden
+	// sollen (neueste zuerst); Approvals: freigegebene Programme.
+	Requests  []ExecRequest
+	Approvals []ExecApproval
 }
 
 type DeviceView struct {
@@ -140,6 +149,9 @@ func (h *Household) Children() []ChildView {
 			LimitToday: c.Rules.LimitSeconds + c.Bonus[day]}
 		v.Bonus = maps.Clone(c.Bonus)
 		v.Key = nil // geheim – bleibt im Kern
+		v.Rules.AllowedExec = slices.Clone(c.Rules.AllowedExec)
+		v.ExecNames, v.Dismissed = maps.Clone(c.ExecNames), slices.Clone(c.Dismissed)
+		v.Approvals = approvals(c)
 		devs := h.devicesOf(c.ID)
 		for _, d := range devs {
 			v.UsedToday += d.Totals[day]
@@ -163,6 +175,7 @@ func (h *Household) Children() []ChildView {
 			}
 			v.Devices = append(v.Devices, dv)
 		}
+		v.Requests = h.requests(c, devs)
 		v.Remaining = protocol.Remaining(c.Rules, c.Bonus[day], v.Blocked, v.UsedToday, now)
 		v.OutsideWindow = protocol.WindowRemaining(c.Rules.From, c.Rules.Until, now) == 0
 		out = append(out, v)
@@ -249,7 +262,7 @@ func (h *Household) SetRules(ctx context.Context, childID string, limitMin int, 
 		return errors.New("Zeitfenster: beide Uhrzeiten als HH:MM angeben oder beide leer lassen")
 	}
 	return h.withChild(ctx, childID, func(c *Child) {
-		c.Rules = protocol.ChildRules{LimitSeconds: limitMin * 60, From: from, Until: until}
+		c.Rules.LimitSeconds, c.Rules.From, c.Rules.Until = limitMin*60, from, until
 	})
 }
 

@@ -4,11 +4,13 @@ package view
 
 import (
 	"fmt"
+	"html"
 	"maps"
 	"math"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/protocol"
@@ -112,6 +114,8 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	}
 	if d.Status != nil && d.Status.ChildIsAdmin {
 		s.Warning = "Das Kinderkonto hat Administrator-Rechte – damit kann Hearthguard abgeschaltet werden."
+	} else if d.Status != nil && d.Status.ExecError != "" {
+		s.Warning = "Programmstart-Sperre läuft nicht: " + d.Status.ExecError
 	} else if d.Status != nil && d.Status.PeerError != "" {
 		s.Warning = "Abgleich mit den anderen PCs des Kindes gestört: " + d.Status.PeerError
 	} else if d.PeerWarning != "" {
@@ -132,6 +136,9 @@ func Layout(children []parent.ChildView) string {
 		b.WriteString(c.ID + "(")
 		for _, d := range c.Devices {
 			b.WriteString(d.ID + ",")
+		}
+		for _, r := range c.Requests { // jede Anfrage hat eigene Knöpfe
+			b.WriteString("r" + r.ID + ",")
 		}
 		b.WriteString(")")
 	}
@@ -182,8 +189,22 @@ func Notices(prev, cur []parent.ChildView) []Notice {
 	}
 	var out []Notice
 	for _, c := range cur {
-		if p, ok := before[c.ID]; ok && p.Remaining > 0 && c.Remaining == 0 && !c.Blocked && !c.OutsideWindow {
+		p, ok := before[c.ID]
+		if ok && p.Remaining > 0 && c.Remaining == 0 && !c.Blocked && !c.OutsideWindow {
 			out = append(out, Notice{"Zeit ist um", c.Name + " hat die Bildschirmzeit für heute aufgebraucht."})
+		}
+		for _, r := range c.Requests {
+			if ok && !slices.ContainsFunc(p.Requests, func(x parent.ExecRequest) bool { return x.ID == r.ID }) {
+				// Dateiname kommt vom Kind: Benachrichtigungen deuten HTML
+				name := html.EscapeString(strings.Map(func(r rune) rune {
+					if !unicode.IsPrint(r) {
+						return '\uFFFD'
+					}
+					return r
+				}, r.Name))
+				out = append(out, Notice{"Programm gesperrt", c.Name + " wollte „" + name + "“ starten – " +
+					"in Hearthguard erlauben oder ablehnen."})
+			}
 		}
 		for _, d := range c.Devices {
 			if p, ok := devBefore[d.ID]; ok && p.Err == "" && p.Status != nil && d.Err != "" {

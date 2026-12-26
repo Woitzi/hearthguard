@@ -3,14 +3,17 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
+	"unicode"
 
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/view"
@@ -29,6 +32,12 @@ const usage = `Hearthguard – Eltern-Programm
   hearthguard aus-abbrechen GERÄT
   hearthguard geraet-weg GERÄT [erzwingen]  Gerät freigeben und entfernen
   hearthguard kind-weg KIND
+  hearthguard anfragen                    gesperrte Programmstarts und Freigaben zeigen
+  hearthguard erlauben KIND KENNUNG       Programm freigeben (Kennung aus „anfragen“)
+  hearthguard ablehnen KIND KENNUNG       Anfrage verwerfen (bleibt gesperrt)
+  hearthguard entziehen KIND KENNUNG      Freigabe zurücknehmen
+  hearthguard konsole GERÄT [ADMIN]       SSH-Konsole zum Admin-Konto des Kinder-PCs
+                                          (ADMIN einmal angeben, wird gemerkt)
   hearthguard einrichten                  Befehl für einen neuen Kinder-PC zeigen
 
 KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
@@ -182,6 +191,49 @@ func run(cmdline []string) error {
 		})
 	case "aus-abbrechen":
 		return withDevice(func(id string) error { return h.CancelShutdown(ctx, id) })
+	case "anfragen":
+		syncErr := h.SyncAll(ctx)
+		printRequests(h)
+		if syncErr != nil {
+			fmt.Println("\nNicht erreichbar (dortige Anfragen fehlen):\n ", strings.ReplaceAll(syncErr.Error(), "\n", "\n  "))
+		}
+		return nil
+	case "erlauben", "ablehnen", "entziehen":
+		return withChild(func(id string) error {
+			key, err := a.at(2)
+			if err != nil {
+				return err
+			}
+			switch cmd {
+			case "erlauben":
+				err = h.AllowExec(ctx, id, key)
+			case "ablehnen":
+				err = h.DismissExec(ctx, id, key)
+			default:
+				err = h.RevokeExec(ctx, id, key)
+			}
+			if err == nil {
+				fmt.Println("Erledigt.")
+			}
+			return err
+		})
+	case "konsole":
+		return withDevice(func(id string) error {
+			if admin, err := a.at(2); err == nil {
+				if err := h.SetAdmin(id, admin); err != nil {
+					return err
+				}
+			}
+			argv, err := h.ConsoleCommand(id)
+			if errors.Is(err, parent.ErrNoAdmin) {
+				return errors.New("Admin-Konto unbekannt – einmal angeben: hearthguard konsole GERÄT ADMINKONTO")
+			} else if err != nil {
+				return err
+			}
+			cmd := exec.Command(argv[0], argv[1:]...)
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			return cmd.Run()
+		})
 	case "geraet-weg":
 		return withDevice(func(id string) error {
 			force, _ := a.at(2)
@@ -206,6 +258,9 @@ func printStatus(h *parent.Household) {
 		if s.Games != "" {
 			fmt.Println("  " + s.Games)
 		}
+		if n := len(c.Requests); n > 0 {
+			fmt.Printf("  %d gesperrte Programmstarts warten auf Entscheidung – „hearthguard anfragen“\n", n)
+		}
 		for _, d := range c.Devices {
 			ds := view.Device(d, h.Loc)
 			line := fmt.Sprintf("  %s (%s): %s", d.Name, d.Host, ds.Line)
@@ -226,4 +281,37 @@ func printStatus(h *parent.Household) {
 			}
 		}
 	}
+}
+
+// printRequests zeigt je Kind die gesperrten Programmstarts und Freigaben.
+func printRequests(h *parent.Household) {
+	now := h.Now()
+	for _, c := range h.Children() {
+		fmt.Printf("%s:\n", c.Name)
+		if len(c.Requests) == 0 {
+			fmt.Println("  keine offenen Anfragen")
+		}
+		for _, r := range c.Requests {
+			hint := "erlauben/ablehnen"
+			if !r.CanAllow() {
+				hint = "nur ablehnen"
+			}
+			fmt.Printf("  [%s] %s – %s, %d×, %s auf %s (%s)\n      %s\n", r.ID, safe(r.Name), safe(r.Reason), r.Count,
+				parent.RequestAge(r.At.In(h.Loc), now.In(h.Loc)), safe(strings.Join(r.Devices, ", ")), hint, safe(r.Path))
+		}
+		for _, ap := range c.Approvals {
+			fmt.Printf("  freigegeben [%s] %s\n", ap.ID, safe(cmp.Or(ap.Name, ap.SHA256)))
+		}
+	}
+}
+
+// safe: Text vom Kinder-PC (Dateinamen!) ohne Steuerzeichen – sonst könnte
+// ein präparierter Name das Terminal der Eltern verstellen.
+func safe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return '\uFFFD'
+		}
+		return r
+	}, s)
 }

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"errors"
@@ -11,9 +12,11 @@ import (
 	"fmt"
 	"html"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 
@@ -121,7 +124,7 @@ func (a *app) build() {
 	a.win = qt.NewQMainWindow2()
 	a.win.SetWindowTitle(title)
 	a.win.SetWindowIcon(icon)
-	a.win.Resize(720, 640)
+	a.win.Resize(800, 680)
 
 	tb := a.win.AddToolBarWithTitle("Aktionen")
 	tb.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
@@ -389,6 +392,8 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 	k.block = button("", "", "", func() { a.toggleBlock(id) })
 	buttons.AddWidget(k.block.QWidget)
 	buttons.AddWidget(button("configure", "Regeln …", "Tageslimit und erlaubte Uhrzeiten", func() { a.rulesDialog(id) }).QWidget)
+	buttons.AddWidget(button("application-x-executable", "Programme …",
+		"freigegebene Programme ansehen und Freigaben zurücknehmen", func() { a.approvalsDialog(id) }).QWidget)
 	k.remove = button("edit-delete", "Entfernen", "Kind entfernen (erst alle Geräte entfernen)", func() {
 		if a.confirm("Kind „" + name + "“ entfernen?") {
 			a.do("Kind entfernen", func(context.Context) error { return a.h.RemoveChild(id) }, nil)
@@ -397,6 +402,9 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 	buttons.AddStretch()
 	buttons.AddWidget(k.remove.QWidget)
 	lay.AddLayout(buttons.QLayout)
+	if len(c.Requests) > 0 {
+		lay.AddWidget(a.requestsBox(c).QWidget)
+	}
 
 	if len(c.Devices) == 0 {
 		lay.AddWidget(qt.NewQLabel3("<i>Noch kein Gerät – über „Gerät hinzufügen“ zuordnen.</i>").QWidget)
@@ -436,7 +444,9 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 	})
 	rm := button("edit-delete", "Entfernen", "Gerät entfernen (der Kinder-PC wird dabei freigegeben)",
 		func() { a.removeDevice(id, name) })
-	for _, w := range []*qt.QWidget{r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.cancelBtn.QWidget, rm.QWidget} {
+	console := button("utilities-terminal", "Konsole", "Terminal mit SSH zum Admin-Konto dieses PCs öffnen "+
+		"(z. B. um dort etwas zu installieren)", func() { a.openConsole(id, name) })
+	for _, w := range []*qt.QWidget{r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.cancelBtn.QWidget, console.QWidget, rm.QWidget} {
 		top.AddWidget(w)
 	}
 	lay.AddWidget(r.line.QWidget)
@@ -571,6 +581,36 @@ func (a *app) toggleBlock(id string) {
 	}
 }
 
+// openConsole öffnet ein Terminal mit SSH zum Admin-Konto des Kinder-PCs.
+// Das Admin-Konto wird beim ersten Mal erfragt und gemerkt.
+func (a *app) openConsole(id, name string) {
+	argv, err := a.h.ConsoleCommand(id)
+	if errors.Is(err, parent.ErrNoAdmin) {
+		var ok bool
+		admin := qt.QInputDialog_GetText4(a.win.QWidget, title, "Admin-Konto auf "+name+
+			" (dasselbe wie beim Einrichten):", qt.QLineEdit__Normal, "", &ok)
+		if !ok || strings.TrimSpace(admin) == "" {
+			return
+		}
+		if err = a.h.SetAdmin(id, admin); err == nil {
+			argv, err = a.h.ConsoleCommand(id)
+		}
+	}
+	if err == nil {
+		argv, err = parent.TerminalCommand(nil, argv)
+	}
+	if err == nil {
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // eigenständiges Fenster
+		if err = cmd.Start(); err == nil {
+			go cmd.Wait()
+			a.status("Konsole zu "+name+" geöffnet – Passwort im Terminal eingeben", 8000)
+			return
+		}
+	}
+	qt.QMessageBox_Warning(a.win.QWidget, title, plain("Konsole öffnen: "+err.Error()))
+}
+
 func (a *app) removeDevice(id, name string) {
 	if !a.confirm(name + " entfernen? Der Kinder-PC wird dabei freigegeben (keine Regeln mehr).") {
 		return
@@ -629,6 +669,74 @@ func (a *app) addChildDialog() {
 	}
 	n, m := name.Text(), limit.Value()
 	a.do("Kind anlegen", func(context.Context) error { _, err := a.h.AddChild(n, m); return err }, nil)
+}
+
+// requestsBox: gesperrte Programmstarts des Kindes mit Erlauben/Ablehnen.
+func (a *app) requestsBox(c parent.ChildView) *qt.QGroupBox {
+	box := qt.NewQGroupBox3("Gesperrte Programme – " + c.Name + " fragt")
+	box.SetStyleSheet("QGroupBox { font-weight: normal; }")
+	lay := qt.NewQVBoxLayout(box.QWidget)
+	id, now := c.ID, time.Now()
+	for _, r := range c.Requests {
+		row := qt.NewQHBoxLayout2()
+		text := plainLabel()
+		text.SetText(fmt.Sprintf("%s – %s · %d× · %s auf %s", r.Name, r.Reason, r.Count,
+			parent.RequestAge(r.At.Local(), now), strings.Join(r.Devices, ", ")))
+		text.SetToolTip(plain(r.Path))
+		row.AddWidget2(text.QWidget, 1)
+		key, name := r.ID, r.Name
+		allow := button("dialog-ok-apply", "Erlauben", "genau diese Datei auf allen PCs von "+c.Name+" erlauben", func() {
+			if a.confirm("„" + name + "“ für " + c.Name + " erlauben?\n\nNur erlauben, wenn Sie wissen, was das Programm ist. " +
+				"Die Freigabe gilt für genau diese Datei – eine neue Version fragt erneut.") {
+				a.do("Programm erlauben", func(ctx context.Context) error { return a.h.AllowExec(ctx, id, key) }, nil)
+			}
+		})
+		allow.SetEnabled(r.CanAllow())
+		if !r.CanAllow() {
+			allow.SetToolTip("lässt sich nicht freigeben")
+		}
+		deny := button("dialog-cancel", "Ablehnen", "bleibt gesperrt, Anfrage verschwindet", func() {
+			a.do("Anfrage ablehnen", func(ctx context.Context) error { return a.h.DismissExec(ctx, id, key) }, nil)
+		})
+		row.AddWidget(allow.QWidget)
+		row.AddWidget(deny.QWidget)
+		lay.AddLayout(row.QLayout)
+	}
+	return box
+}
+
+// approvalsDialog: freigegebene Programme eines Kindes, mit „Entziehen“.
+func (a *app) approvalsDialog(id string) {
+	c, ok := a.child(id)
+	if !ok {
+		return
+	}
+	a.dialog("Freigegebene Programme – "+c.Name, qt.QDialogButtonBox__Close, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
+		dlg.Resize(520, 200)
+		intro := qt.NewQLabel3("Abgeriegelt darf " + html.EscapeString(c.Name) + " nur vom Admin installierte Programme starten. " +
+			"Hier stehen die Ausnahmen, die Sie erlaubt haben. Gesperrte Starts erscheinen als Anfrage in der Übersicht " +
+			"(oder per Kommandozeile: <tt>hearthguard anfragen</tt>).")
+		intro.SetWordWrap(true)
+		lay.AddWidget(intro.QWidget)
+		if len(c.Approvals) == 0 {
+			lay.AddWidget(qt.NewQLabel3("<i>Noch keine Freigaben.</i>").QWidget)
+		}
+		for _, ap := range c.Approvals {
+			row := qt.NewQHBoxLayout2()
+			name := plainLabel()
+			name.SetText(cmp.Or(ap.Name, ap.SHA256))
+			name.SetToolTip("Prüfsumme " + ap.SHA256)
+			row.AddWidget2(name.QWidget, 1)
+			key, label := ap.ID, cmp.Or(ap.Name, ap.ID)
+			row.AddWidget(button("edit-delete", "Entziehen", "", func() {
+				if a.confirm("Freigabe für „" + label + "“ zurücknehmen?") {
+					dlg.Accept()
+					a.do("Freigabe entziehen", func(ctx context.Context) error { return a.h.RevokeExec(ctx, id, key) }, nil)
+				}
+			}).QWidget)
+			lay.AddLayout(row.QLayout)
+		}
+	})
 }
 
 func (a *app) rulesDialog(id string) {
@@ -780,6 +888,7 @@ func (a *app) installDialog() {
 		if err != nil {
 			return fmt.Errorf("eingerichtet, aber Zuordnen fehlgeschlagen (später über „Gerät hinzufügen“): %w", err)
 		}
+		a.h.SetAdminForHost(o.Host, o.Admin) // für die Konsole
 		mainthread.Start(func() {
 			qt.QMessageBox_Information(a.win.QWidget, title, plain("Kinder-PC eingerichtet und zugeordnet.\n\n"+out))
 		})

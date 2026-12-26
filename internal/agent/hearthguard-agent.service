@@ -7,6 +7,9 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/hearthguard-agent run
 Restart=always
 RestartSec=5
+# Hängt der Agent, startet systemd ihn neu (er meldet sich bei jedem Prüfschritt)
+WatchdogSec=120
+NotifyAccess=main
 StateDirectory=hearthguard
 StateDirectoryMode=0700
 RuntimeDirectory=hearthguard

@@ -73,7 +73,7 @@ Unter Linux darf ein normaler Benutzer ohnehin keine Systemdateien ändern. Die 
 
 Bazzite/Fedora Atomic: `/usr` ist ohnehin schreibgeschützt; Agent liegt in `/usr/local` (= `/var/usrlocal`) + Unit in `/etc/systemd/system/` → übersteht Updates und auch das Booten eines älteren Systemstands.
 
-### 2c: Programmstart-Sperre **[Vorschlag, 26.12.]**
+### 2c: Programmstart-Sperre **[fest, 26.12. – umgesetzt, echter Test steht aus]**
 **Grundregel:** Das Kind darf nur Programme starten, die es **nicht selbst verändern kann**. Gemeint sind Dateien, die nicht dem Kinderkonto gehören, also alles, was ein Admin unter `/usr`, `/opt` oder systemweit per Flatpak installiert hat. Was das Kind selbst heruntergeladen, entpackt oder auf einen USB-Stick kopiert hat, gehört ihm und wird gesperrt.
 
 - **Technik:** Der Agent (root) nutzt fanotify mit `FAN_OPEN_EXEC_PERM`. Der Kernel fragt den Agenten bei jedem Programmstart, bevor er ausgeführt wird. Beobachtet werden alle Dateisysteme, auch USB-Sticks und /tmp; neue Einhängungen erkennt der Agent sofort. Benötigt wird Kernel ≥ 5.0, das haben alle aktuellen Distributionen.
@@ -141,7 +141,16 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 - **Zwei PCs, Netz getrennt:** Die PCs eines Kindes gleichen sich direkt ab (UDP-Port 47474 im Heimnetz, signiert). Ist ein PC vom Netz getrennt, zählt er für sich weiter und holt den Stand der anderen nach, sobald er wieder verbunden ist – bis dahin kann das Kind auf beiden PCs zusammen mehr als das Limit nutzen.
 - **Zwei PCs nacheinander, Eltern-PC aus:** Ist PC A schon aus, wenn PC B startet, erfährt B nichts von A – der Abgleich braucht zwei gleichzeitig laufende PCs (oder den Eltern-PC). Erst beim nächsten gemeinsamen Lauf wird nachgezählt.
 - **Eigene WLAN-Zugänge:** Abgeriegelt darf das Kind nur WLAN-Verbindungen *für sich selbst* anlegen. Die Dialoge in KDE/GNOME schlagen aber „für alle Benutzer verfügbar“ vor – das ist gesperrt (darüber ließe sich die Firewall-Zone für alle verstellen). Das Kind muss das Häkchen also abwählen, sonst kommt „nicht berechtigt“. Auch über eine eigene Verbindung ließe sich theoretisch eine Firewall-Zone setzen, die den Abgleich blockiert – die App warnt dann („hört nichts von …“).
-- **Selbst installierte Flatpaks:** Das Beenden ist eine Hürde, keine Mauer. Wer sich auskennt, kann ein Programm ohne Flatpak-Hülle oder mit gefälschter Hülle starten und wird so nicht erkannt. Ganz dicht wird es erst mit Stufe 2c (Programmstart nur von freigegebenen Orten).
+- **Programmstart-Sperre (2c):** dicht für heruntergeladene Programme, AppImages, USB-Sticks und selbst installierte Flatpaks. Offen bleiben (nur mit Fachwissen):
+  - Skripte über vorhandene Interpreter (`python3 spiel.py`) und per `pip --user` installierte Python-Erweiterungen.
+  - Eigener Code als Bibliothek, die ein erlaubtes Programm mitlädt (`LD_PRELOAD`, `dlopen`). Der Kernel meldet nur Programmstarts, nicht das Nachladen von Bibliotheken.
+  - Eigene Dateisysteme in eigenen Namensräumen (`unshare` + `mount`). Diese sieht der Agent nicht. Abhilfe wäre, Namensräume für das Kind zu verbieten, das würde aber Flatpak und Steam zerstören.
+  - Neu eingehängte Datenträger: Sie werden sofort überwacht, ein Start in derselben Millisekunde rutscht aber durch.
+  - Tricks über Steam selbst: Die Steam-Dateien im Home-Ordner gehören dem Kind, also auch das Startskript und die Startoptionen eines echten Steam-Spiels.
+  - Gefälschte Flatpak-Hüllen für Heroic/Lutris: Sie werden über den echten App-Ordner geprüft, ein Experte könnte ihn aber nachbauen.
+- **Heroic/Lutris:** Ohne Nachfrage starten nur deren mitgelieferte Wine-Versionen. Eigene Linux-Spiele (z. B. in `~/Games`) brauchen eine Freigabe, weil das Kind dort über „Spiel hinzufügen“ alles unterbringen könnte. Windows-Spiele laufen über Wine (Altersfreigaben: Stufe 3).
+- **Datenträger:** Programme auf USB-Sticks und anderen eingesteckten Datenträgern (`/run/media`) brauchen immer eine Freigabe, auch wenn sie dort „root“ gehören. Eine freigegebene Datei, die das Kind in genau dem Moment des Starts umschreibt, könnte durchrutschen.
+- **Konsole:** öffnet ein Terminal mit `ssh ADMIN@PC` (Passwort im Terminal); der Schlüssel der Eltern-App gilt weiterhin nur für Hearthguard-Befehle.
 - **Polkit-Freigabeliste:** genaue Aktionsnamen (z. B. USB-Stick einhängen ja, interne Platten/Bootpartition nein; Neustart ja, Neustart ins BIOS/in einen alten Systemstand nein).
 - **GRUB-Passwort** bleibt nach dem Entfernen eines Geräts bestehen (am Kinder-PC mit `sudo rm /boot/grub2/user.cfg` löschen).
 - **Abgleich und Stromausfall:** Gehörte Stände der anderen PCs werden wie die eigenen höchstens einmal pro Minute gespeichert (schont die SSD) – bei Stecker ziehen geht höchstens eine Minute verloren.
@@ -155,7 +164,7 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 ## Stufenplan **[Vorschlag]**
 0. **Machbarkeit (nur Bazzite, ein PC):** Agent erkennt laufendes Steam-Spiel im Gaming Mode, zählt Zeit, beendet nach Limit; Anzeige im Gaming Mode testen.
 1. **Grundversion:** A) Steuerung per SSH + Einrichtungsbefehl ✔ · B) Qt-App mit Kontrollleisten-Symbol ✔ · C) Abgleich zwischen den PCs eines Kindes ✔ · D) Flatpak.
-2. **Abriegeln:** a) polkit-Freigabeliste fürs Kinderkonto, Admin-Rechte entziehen, Benutzer-Flatpaks beenden ✔ · b) GRUB-Passwort (Fedora/Bazzite über `/boot/grub2/user.cfg`) ✔ · c) Programmstart-Sperre per fanotify (Konzept steht, siehe oben) · Kinderkonto anlegen im Assistenten.
+2. **Abriegeln:** a) polkit-Freigabeliste fürs Kinderkonto, Admin-Rechte entziehen, Benutzer-Flatpaks beenden ✔ · b) GRUB-Passwort (Fedora/Bazzite über `/boot/grub2/user.cfg`) ✔ · c) Programmstart-Sperre per fanotify ✔ (echter Test mit `pruefe-start` steht aus) · Kinderkonto anlegen im Assistenten.
 3. **Altersfreigaben:** USK/PEGI-Abfrage, Positivliste, Freigabe-Anfragen.
 4. **Ausbau:** Webfilter (DNS), Handy-Ansicht, Pakete für Fedora/Debian/Arch, öffentliches Repo.
 

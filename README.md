@@ -37,6 +37,24 @@ Uhrzeit, Firewall und Admin-Programme gesperrt; Admin-Rechte des Kinderkontos en
 anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Kinder-PC klappt „Auslastung“ Prozessor, Grafikkarte und
 Speicher auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
 
+**Programmstart-Sperre (abgeriegelt):** Das Kind startet nur, was ein Admin installiert hat. Startet
+es etwas Selbstheruntergeladenes (AppImage, Spiel von itch.io, Programm vom USB-Stick), wird das
+gesperrt und erscheint als Anfrage – in der App mit **Erlauben**/**Ablehnen**, oder per Kommandozeile
+(auch übers Handy per SSH auf den Eltern-PC):
+
+```
+hearthguard anfragen                 # offene Anfragen mit Kennung
+hearthguard erlauben Mia abcd1234    # genau diese Datei freigeben
+hearthguard ablehnen Mia abcd1234
+hearthguard entziehen Mia abcd1234   # Freigabe zurücknehmen
+```
+
+Steam-Spiele laufen normal; Wine nur über Steam, Heroic oder Lutris. Ausprobieren ohne Einrichtung
+(nur anzeigen, endet nach 2 Minuten): `sudo hearthguard-agent pruefe-start -user KONTO`.
+
+**Konsole:** Je Kinder-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
+dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.
+
 ## Kinder-PC einrichten (einmalig, mit sudo)
 
 Das Kind braucht ein **eigenes Konto ohne Administrator-Rechte** (nicht in `wheel`/`sudo`),
