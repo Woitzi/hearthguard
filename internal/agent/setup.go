@@ -86,7 +86,7 @@ func Setup(o SetupOptions) error {
 			fmt.Fprintf(out, "Admin-Rechte von %s entfernt (Gruppen: %s) – gilt ab der nächsten Anmeldung.\n",
 				o.User, strings.Join(removed, ", "))
 		}
-		if u2, err := user.Lookup(o.User); err == nil && o.Root == "" && IsAdmin(u2) {
+		if o.Root == "" && IsAdmin(u) { // liest die Gruppen neu
 			// z. B. Hauptgruppe wheel oder Gruppe nur in /usr/lib/group
 			fmt.Fprintf(out, "WARNUNG: %s hat weiterhin Admin-Rechte – bitte von Hand prüfen (Einstellungen → Benutzer).\n", o.User)
 		}

@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -70,13 +71,9 @@ func PolkitRules(user string) (string, error) {
 	if !safeUser.MatchString(user) {
 		return "", fmt.Errorf("ungültiger Kontoname %q", user)
 	}
-	var list strings.Builder
-	for i, p := range polkitAllowed {
-		if i > 0 {
-			list.WriteString(",\n    ")
-		}
-		list.WriteString(strconv.Quote(p))
-	}
+	// JSON ist gültiges JavaScript – sicher gequotet
+	name, _ := json.Marshal(user)
+	list, _ := json.MarshalIndent(polkitAllowed, "  ", "  ")
 	return fmt.Sprintf(`// Hearthguard: Das Kinderkonto darf nur Alltägliches (WLAN, Ausschalten,
 // USB-Sticks, Ton, Energie). Alles andere – Installieren, Systemdienste,
 // Uhrzeit, Firewall, Admin-Programme – wird abgelehnt.
@@ -85,9 +82,7 @@ polkit.addRule(function(action, subject) {
   if (subject.user != %s) {
     return polkit.Result.NOT_HANDLED;
   }
-  var allowed = [
-    %s
-  ];
+  var allowed = %s;
   for (var i = 0; i < allowed.length; i++) {
     var a = allowed[i];
     if (a.charAt(a.length - 1) == "*" ? action.id.indexOf(a.slice(0, -1)) == 0 : action.id == a) {
@@ -96,25 +91,35 @@ polkit.addRule(function(action, subject) {
   }
   return polkit.Result.NO;
 });
-`, strconv.Quote(user), list.String()), nil
+`, name, list), nil
 }
 
 // adminGroups: Gruppen, die unter Fedora/Debian/Arch Admin-Rechte geben.
 var adminGroups = []string{"wheel", "sudo", "admin"}
 
-// groupMembers liest die Mitglieder einer Gruppe aus einer group-Datei.
-func groupMembers(groupFile, group string) []string {
-	f, err := os.Open(groupFile)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		parts := strings.Split(sc.Text(), ":")
-		if len(parts) == 4 && parts[0] == group && parts[3] != "" {
-			return strings.Split(parts[3], ",")
+// colonField: Feld n des Eintrags name in Dateien wie passwd, group, shadow
+// (Felder durch „:“ getrennt; erste Datei mit dem Eintrag gilt).
+func colonField(root, name string, n int, files ...string) (string, bool) {
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(root, f))
+		if err != nil {
+			continue
 		}
+		for line := range strings.Lines(string(b)) {
+			parts := strings.Split(strings.TrimRight(line, "\n"), ":")
+			if len(parts) > n && parts[0] == name {
+				return parts[n], true
+			}
+		}
+	}
+	return "", false
+}
+
+// groupMembers: Mitglieder einer Gruppe in /etc/group (nur dort ändert
+// gpasswd etwas).
+func groupMembers(root, group string) []string {
+	if m, _ := colonField(root, group, 3, "/etc/group"); m != "" {
+		return strings.Split(m, ",")
 	}
 	return nil
 }
@@ -123,26 +128,11 @@ func groupMembers(groupFile, group string) []string {
 // (Anmelde-Shell, nicht gesperrt, mit Passwort)? Ein gelöschtes oder
 // gesperrtes Konto in der Gruppenliste darf nicht als „anderer Admin“ zählen.
 func canLogin(root, name string) bool {
-	field := func(files []string, n int) (string, bool) {
-		for _, f := range files {
-			b, err := os.ReadFile(filepath.Join(root, f))
-			if err != nil {
-				continue
-			}
-			for line := range strings.Lines(string(b)) {
-				parts := strings.Split(strings.TrimRight(line, "\n"), ":")
-				if len(parts) > n && parts[0] == name {
-					return parts[n], true
-				}
-			}
-		}
-		return "", false
-	}
-	shell, ok := field([]string{"/etc/passwd", "/usr/lib/passwd"}, 6)
+	shell, ok := colonField(root, name, 6, "/etc/passwd", "/usr/lib/passwd")
 	if !ok || strings.HasSuffix(shell, "nologin") || strings.HasSuffix(shell, "/false") {
 		return false
 	}
-	if pw, ok := field([]string{"/etc/shadow"}, 1); ok && (pw == "" || pw[0] == '!' || pw[0] == '*') {
+	if pw, ok := colonField(root, name, 1, "/etc/shadow"); ok && (pw == "" || pw[0] == '!' || pw[0] == '*') {
 		return false
 	}
 	return true
@@ -151,13 +141,12 @@ func canLogin(root, name string) bool {
 // RemoveAdmin nimmt dem Kinderkonto die Admin-Gruppen – aber nur, wenn
 // danach noch ein anderes nutzbares Konto Admin ist (sonst sperrt man sich aus).
 func RemoveAdmin(root, user string, run func(string, ...string) error) (removed []string, err error) {
-	groupFile := filepath.Join(root, "/etc/group")
 	// Ein anderes Konto muss in einer DER Gruppen sein, aus denen das Kind
 	// fliegt – eine Gruppe, die hier gar keine Rechte gibt, zählt nicht.
 	var others bool
 	var mine []string
 	for _, g := range adminGroups {
-		m := groupMembers(groupFile, g)
+		m := groupMembers(root, g)
 		if slices.Contains(m, user) {
 			mine = append(mine, g)
 			others = others || slices.ContainsFunc(m, func(x string) bool { return x != user && x != "root" && canLogin(root, x) })
@@ -178,19 +167,22 @@ func RemoveAdmin(root, user string, run func(string, ...string) error) (removed 
 	return removed, nil
 }
 
-// GrubHash prüft einen Passwort-Hash im Format von grub2-mkpasswd-pbkdf2.
+// grubHash: ein Passwort-Hash im Format von grub2-mkpasswd-pbkdf2.
 var grubHash = regexp.MustCompile(`^grub\.pbkdf2\.sha512\.[0-9]+\.[0-9A-F]+\.[0-9A-F]+$`)
 
-// ReadGrubHash sucht in r die erste Zeile mit einem GRUB-Hash (davor kann
-// z. B. das sudo-Passwort stehen, falls sudo es nicht gelesen hat).
+// ReadGrubHash sucht in r den ersten GRUB-Hash – auch mitten in einer Zeile,
+// so passt direkt die Ausgabe von grub2-mkpasswd-pbkdf2 („PBKDF2 hash of
+// your password is grub.pbkdf2…“).
 func ReadGrubHash(r io.Reader) (string, error) {
 	sc := bufio.NewScanner(io.LimitReader(r, 8<<10))
 	for sc.Scan() {
-		if line := strings.TrimSpace(sc.Text()); grubHash.MatchString(line) {
-			return line, nil
+		for _, w := range strings.Fields(sc.Text()) {
+			if grubHash.MatchString(w) {
+				return w, nil
+			}
 		}
 	}
-	return "", errors.New("kein GRUB-Passwort-Hash auf der Standardeingabe")
+	return "", errors.New("kein GRUB-Passwort-Hash gefunden")
 }
 
 // grubSupportsUserCfg: Wertet der Bootloader /boot/grub2/user.cfg aus?
@@ -281,28 +273,21 @@ func realFlatpakInfo(procRoot, pid string) bool {
 	return ok
 }
 
-// hungPIDs: Prozesse, bei denen das Lesen schon einmal hing – werden nie
-// wieder angefasst (je Prozess hängt so höchstens ein Lesevorgang).
-var hungPIDs sync.Map
-
 // readWithTimeout liest .flatpak-info mit Zeitgrenze: Hängt es trotz aller
 // Vorsicht, geht die Suche bei den anderen Prozessen weiter.
-func readWithTimeout(path string, pid int) ([]byte, error) {
-	if _, hung := hungPIDs.Load(pid); hung {
-		return nil, errors.New("hing schon einmal")
-	}
+func readWithTimeout(path string) ([]byte, error) {
 	type result struct {
 		b   []byte
 		err error
 	}
 	ch := make(chan result, 1)
 	go func() { b, err := readFlatpakInfo(path); ch <- result{b, err} }()
+	t := time.NewTimer(2 * time.Second)
+	defer t.Stop()
 	select {
 	case r := <-ch:
 		return r.b, r.err
-	case <-time.After(2 * time.Second):
-		hungPIDs.Store(pid, true)
-		log.Printf("Prozess %d: .flatpak-info hängt – wird übersprungen", pid)
+	case <-t.C:
 		return nil, errors.New("Zeitüberschreitung")
 	}
 }
@@ -345,25 +330,72 @@ func ownedBy(procRoot, pid string, uid uint32) bool {
 	return false
 }
 
-// UserFlatpaks: laufende Prozesse von uid aus Benutzer-Flatpaks (PID → App).
-func UserFlatpaks(procRoot, root string, uid uint32) map[int]string {
+// nsVerdict: Ergebnis je Prozess-Namensraum (alle Prozesse einer
+// Flatpak-Sandbox teilen ihn) – .flatpak-info wird so je Sandbox nur einmal
+// gelesen. hung merkt sich Namensräume, deren Datei schon einmal hing.
+type nsVerdict struct {
+	app  string
+	user bool
+}
+
+var (
+	hungMu sync.Mutex
+	hungNS = map[string]bool{}
+)
+
+// userFlatpaks: laufende Prozesse von uid aus Benutzer-Flatpaks (PID → App).
+// Prozesse im Namensraum des Systems (fast alle) sind nie Flatpaks und
+// werden ohne weiteres Lesen übersprungen.
+func userFlatpaks(procRoot string, uid uint32) map[int]string {
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return nil
 	}
-	system := systemInstalls(root)
+	ns := func(pid string) string { l, _ := os.Readlink(filepath.Join(procRoot, pid, "ns/mnt")); return l }
+	hostNS := ns("1")
+	system := systemInstalls("")
+	seen := map[string]*nsVerdict{}
 	out := map[int]string{}
+	hungMu.Lock()
+	defer hungMu.Unlock()
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
-		if err != nil || !ownedBy(procRoot, e.Name(), uid) || !realFlatpakInfo(procRoot, e.Name()) {
-			continue
-		}
-		info, err := readWithTimeout(filepath.Join(procRoot, e.Name(), "root", ".flatpak-info"), pid)
 		if err != nil {
 			continue
 		}
-		if app, user := userFlatpak(info, system); user {
-			out[pid] = app
+		n := ns(e.Name())
+		if n == "" || n == hostNS || !ownedBy(procRoot, e.Name(), uid) {
+			continue
+		}
+		if hungNS[n] {
+			seen[n] = nil // läuft noch: weiter merken
+			continue
+		}
+		v, ok := seen[n]
+		if !ok {
+			seen[n] = nil
+			if !realFlatpakInfo(procRoot, e.Name()) {
+				continue
+			}
+			info, err := readWithTimeout(filepath.Join(procRoot, e.Name(), "root", ".flatpak-info"))
+			if err != nil {
+				if err.Error() == "Zeitüberschreitung" {
+					hungNS[n] = true
+					log.Printf("Prozess %d: .flatpak-info hängt – Sandbox wird übersprungen", pid)
+				}
+				continue
+			}
+			app, user := userFlatpak(info, system)
+			v = &nsVerdict{app, user}
+			seen[n] = v
+		}
+		if v != nil && v.user {
+			out[pid] = v.app
+		}
+	}
+	for n := range hungNS { // beendete Sandboxen vergessen
+		if _, ok := seen[n]; !ok {
+			delete(hungNS, n)
 		}
 	}
 	return out
@@ -375,7 +407,7 @@ func UserFlatpaks(procRoot, root string, uid uint32) map[int]string {
 // vergebene Prozessnummer trifft so nie einen fremden Prozess.
 func KillUserFlatpaks(procRoot string, uid uint32, dryRun bool) []string {
 	var apps []string
-	for pid, app := range UserFlatpaks(procRoot, "", uid) {
+	for pid, app := range userFlatpaks(procRoot, uid) {
 		p, err := os.FindProcess(pid) // Linux: hält ein pidfd
 		if err != nil {
 			continue

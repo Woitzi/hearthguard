@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -147,11 +148,8 @@ func IsAdmin(u *user.User) bool {
 		return false
 	}
 	for _, gid := range gids {
-		if g, err := user.LookupGroupId(gid); err == nil {
-			switch g.Name {
-			case "wheel", "sudo", "admin":
-				return true
-			}
+		if g, err := user.LookupGroupId(gid); err == nil && slices.Contains(adminGroups, g.Name) {
+			return true
 		}
 	}
 	return false

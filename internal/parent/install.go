@@ -102,10 +102,10 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 // installScript läuft auf dem Kinder-PC. Über stdin kommen zuerst das
 // Passwort und der GRUB-Hash (je eine Zeile, Hash ggf. leer), dann size Bytes
 // Programm. Das Passwort steht nie in einer Befehlszeile (printf ist in sh
-// eingebaut). sudo -v prüft zuerst NUR das Passwort – bei einem Tippfehler
-// zählt das einmal, nicht doppelt. Danach bekommt setup das (nun sicher
-// richtige) Passwort noch einmal, falls sudo es sich nicht merkt
-// (timestamp_timeout=0); setup überspringt diese Zeile und liest den Hash.
+// eingebaut); der Hash landet als Datei im privaten Arbeitsordner. sudo -v
+// prüft zuerst NUR das Passwort – bei einem Tippfehler zählt das einmal,
+// nicht doppelt. Danach bekommt sudo es noch einmal, falls es sich nichts
+// merkt (timestamp_timeout=0).
 func installScript(size int, childUser, key, flags string) string {
 	return fmt.Sprintf(`set -e
 IFS= read -r pw
@@ -115,8 +115,9 @@ trap 'rm -rf "$d"' EXIT
 head -c %d > "$d/hearthguard-agent"
 [ "$(wc -c < "$d/hearthguard-agent")" -eq %d ] || { echo "Übertragung unvollständig" >&2; exit 1; }
 chmod 755 "$d/hearthguard-agent"
+printf '%%s\n' "$gh" > "$d/grub"
 printf '%%s\n' "$pw" | sudo -S -p '' -v
-printf '%%s\n%%s\n' "$pw" "$gh" | sudo -S -p '' "$d/hearthguard-agent" setup -user %s -key %s%s
+printf '%%s\n' "$pw" | sudo -S -p '' "$d/hearthguard-agent" setup -user %s -key %s%s
 `, size, size, shellQuote(childUser), shellQuote(key), flags)
 }
 
@@ -171,7 +172,7 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 		if grubHash, err = GrubHash(o.GrubPassword); err != nil {
 			return "", err
 		}
-		flags += " -grub-passwort-stdin"
+		flags += ` -grub-passwort-datei "$d/grub"`
 	}
 	cmd := exec.CommandContext(ctx, "ssh",
 		"-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10",

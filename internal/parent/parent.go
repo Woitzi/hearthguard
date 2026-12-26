@@ -56,9 +56,12 @@ type Device struct {
 }
 
 // live: letzter Stand und letzter Fehler eines Geräts (nur im Speicher).
+// Die Auslastung kommt getrennt (nur von Poll) und lebt eigenständig.
 type live struct {
 	status *protocol.Status
 	err    string
+	load   *protocol.Load
+	noLoad bool // Agent kennt keine Auslastung – nicht weiter fragen
 }
 
 type data struct {
@@ -151,6 +154,7 @@ func (h *Household) Children() []ChildView {
 			}
 			if st := h.live[d.ID].status; st != nil {
 				cp := *st
+				cp.Load = h.live[d.ID].load
 				dv.Status = &cp
 				if st.GameAppID != "" {
 					dv.Game = h.gameName(st.GameAppID)
@@ -538,14 +542,15 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 				errs[i] = errors.New("anderes Gerät unter dieser Adresse – bitte neu hinzufügen")
 			}
 			if errs[i] != nil {
-				h.live[d.ID] = live{status: h.live[d.ID].status, err: errs[i].Error()}
+				l := h.live[d.ID]
+				l.err = errs[i].Error()
+				h.live[d.ID] = l
 				errs[i] = fmt.Errorf("%s: %w", j.name, errs[i])
 				continue
 			}
-			if st.Load == nil && h.live[d.ID].status != nil {
-				st.Load = h.live[d.ID].status.Load // Abgleich fragt keine Auslastung ab
-			}
-			h.live[d.ID] = live{status: &st}
+			l := h.live[d.ID]
+			l.status, l.err = &st, ""
+			h.live[d.ID] = l
 			d.LastSeen, d.Version, d.Addrs = now, st.Version, st.Addrs
 			for day, sec := range st.Totals { // Stände sinken nie (Zustand verloren ≠ neue Zeit)
 				d.Totals[day] = max(d.Totals[day], sec)
@@ -633,33 +638,29 @@ func DecodeStatus(b []byte) (protocol.Status, error) {
 	return st, nil
 }
 
-// Poll fragt nur den aktuellen Stand eines Geräts ab (z. B. für die
-// Auslastungsanzeige alle paar Sekunden) – ohne Regeln zu schicken.
-func (h *Household) Poll(ctx context.Context, id string) error {
+// PollLoad fragt nur die Auslastung eines Geräts ab (für die aufgeklappte
+// Anzeige alle paar Sekunden). Fehler landen nicht beim Gerät – dafür ist
+// der Abgleich zuständig; die Anzeige zeigt dann einfach „nicht verfügbar“.
+func (h *Household) PollLoad(ctx context.Context, id string) {
 	h.mu.Lock()
 	h.refresh()
-	d := h.device(id)
 	var host string
-	if d != nil {
+	if d := h.device(id); d != nil && !h.live[id].noLoad {
 		host = d.Host
 	}
 	h.mu.Unlock()
 	if host == "" {
-		return ErrNotFound
+		return
 	}
 	st, err := h.call(ctx, host, protocol.Request{DeviceID: id, Load: true})
-	if err != nil && strings.Contains(err.Error(), "unknown field") {
-		st, err = h.call(ctx, host, protocol.Request{DeviceID: id}) // Agent vor 0.3.0
-	}
-	if err == nil && st.DeviceID != id {
-		err = errors.New("anderes Gerät unter dieser Adresse – bitte neu hinzufügen")
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if err != nil {
-		h.live[id] = live{status: h.live[id].status, err: err.Error()}
-		return err
+	l := h.live[id]
+	l.load = nil
+	if err == nil && st.DeviceID == id {
+		l.load = st.Load
 	}
-	h.live[id] = live{status: &st}
-	return nil
+	// Agent vor 0.3.0 lehnt das Feld ab: nicht alle 3 s erneut fragen
+	l.noLoad = err != nil && strings.Contains(err.Error(), "unknown field")
+	h.live[id] = l
 }

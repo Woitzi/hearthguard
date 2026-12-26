@@ -33,7 +33,7 @@ func TestInstall(t *testing.T) {
 		"if [ \"$1\" = -v ]; then IFS= read -r more && { echo 'zweiter Versuch gelesen' >&2; exit 1; }; exit 0; fi\nexec \"$@\"\n")
 	// „Agent“ mit GRUB-Option liest den Hash von stdin und meldet ihn
 	grubAgent := filepath.Join(dir, "grub-agent")
-	write(grubAgent, "#!/bin/sh\nIFS= read -r h\necho \"$* | $h\"\n")
+	write(grubAgent, "#!/bin/sh\nfor a; do f=$a; done\necho \"$* | $(cat \"$f\")\"\n")
 	// „Agent“: meldet seine Argumente und dass er vollständig ankam
 	agent := filepath.Join(dir, "hearthguard-agent")
 	write(agent, "#!/bin/sh\necho \"setup-args: $*\"\n"+strings.Repeat("# Füllung\n", 5000))
@@ -56,7 +56,7 @@ func TestInstall(t *testing.T) {
 	og := o
 	og.Agent, og.Lockdown, og.RemoveAdmin, og.GrubPassword = grubAgent, true, true, "start"
 	out, err = Install(context.Background(), og)
-	if err != nil || !strings.Contains(out, "-sperren -admin-entfernen -grub-passwort-stdin | grub.pbkdf2.sha512.10000.") {
+	if err != nil || !strings.Contains(out, "-sperren -admin-entfernen -grub-passwort-datei ") || !strings.Contains(out, "/grub | grub.pbkdf2.sha512.10000.") {
 		t.Fatalf("Abriegeln/GRUB nicht übergeben: %q %v", out, err)
 	}
 

@@ -107,7 +107,7 @@ func main() {
 	timer.OnTimeout(a.syncNow)
 	timer.Start(int(syncInterval / time.Millisecond))
 	poll := qt.NewQTimer2(a.win.QObject)
-	poll.OnTimeout(a.pollLoads)
+	poll.OnTimeout(func() { a.pollLoads(nil) })
 	poll.Start(int(loadPoll / time.Millisecond))
 	qt.QApplication_Exec()
 }
@@ -207,8 +207,10 @@ func (a *app) syncNow() {
 			a.render()
 			a.status("Abgeglichen um "+time.Now().Format("15:04:05"), 0)
 			if a.shot != "" { // nur für Tests: Bild nach der ersten Auslastungsabfrage
-				a.polling = false
-				a.pollLoads()
+				a.pollLoads(func() {
+					a.win.Grab().Save(a.shot)
+					qt.QCoreApplication_Quit()
+				})
 			}
 		})
 		if a.h.LookupGameNames() {
@@ -217,19 +219,20 @@ func (a *app) syncNow() {
 	}()
 }
 
-// pollLoads fragt die Geräte mit aufgeklappter Auslastung ab (nur deren
-// Stand, keine Regeln) – nie zweimal gleichzeitig, nicht bei verstecktem Fenster.
-func (a *app) pollLoads() {
-	if a.polling || !a.win.IsVisible() {
-		return
-	}
+// pollLoads fragt die Auslastung der aufgeklappten Geräte ab – nie zweimal
+// gleichzeitig, nicht bei verstecktem Fenster. done (darf nil sein) läuft
+// danach im Hauptthread, auch wenn es nichts abzufragen gab.
+func (a *app) pollLoads(done func()) {
 	var ids []string
 	for id, open := range a.expanded {
 		if open {
 			ids = append(ids, id)
 		}
 	}
-	if len(ids) == 0 {
+	if a.polling || !a.win.IsVisible() || len(ids) == 0 {
+		if done != nil {
+			done()
+		}
 		return
 	}
 	a.polling = true
@@ -237,16 +240,15 @@ func (a *app) pollLoads() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		var wg sync.WaitGroup
 		for _, id := range ids {
-			wg.Go(func() { a.h.Poll(ctx, id) }) // Fehler stehen in der Geräteanzeige
+			wg.Go(func() { a.h.PollLoad(ctx, id) })
 		}
 		wg.Wait()
 		cancel()
 		mainthread.Start(func() {
 			a.polling = false
 			a.render()
-			if a.shot != "" {
-				a.win.Grab().Save(a.shot)
-				qt.QCoreApplication_Quit()
+			if done != nil {
+				done()
 			}
 		})
 	}()
@@ -463,16 +465,18 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 		panel.AddWidget(lr.box)
 		r.loadRows = append(r.loadRows, lr)
 	}
-	r.loadPanel.SetVisible(a.expanded[id])
-	r.loadBtn.OnToggled(func(on bool) {
-		a.expanded[id] = on
+	show := func(on bool) {
 		r.loadPanel.SetVisible(on)
 		r.loadBtn.SetText(map[bool]string{true: "Auslastung ▾", false: "Auslastung ▸"}[on])
+	}
+	show(a.expanded[id])
+	r.loadBtn.OnToggled(func(on bool) {
+		a.expanded[id] = on
+		show(on)
 		if on {
-			a.pollLoads()
+			a.pollLoads(nil)
 		}
 	})
-	r.loadBtn.SetText(map[bool]string{true: "Auslastung ▾", false: "Auslastung ▸"}[a.expanded[id]])
 	top.InsertWidget(0, r.loadBtn.QWidget) // links in der Knopfzeile
 	lay.AddWidget(r.loadPanel)
 	return frame
@@ -525,6 +529,9 @@ func (a *app) update(k *card, c parent.ChildView) {
 		if d.Status != nil && d.Err == "" {
 			bars = view.Loads(d.Status.Load)
 		}
+		if len(bars) == 0 {
+			bars = []view.LoadBar{{Label: "nicht verfügbar", Text: "PC nicht erreichbar oder Agent zu alt"}}
+		}
 		for i, lr := range r.loadRows {
 			lr.box.SetVisible(i < len(bars))
 			if i < len(bars) {
@@ -532,12 +539,6 @@ func (a *app) update(k *card, c parent.ChildView) {
 				lr.bar.SetValue(bars[i].Percent)
 				lr.bar.SetFormat(bars[i].Text)
 			}
-		}
-		if len(bars) == 0 && r.loadPanel.IsVisible() {
-			r.loadRows[0].box.SetVisible(true)
-			r.loadRows[0].label.SetText("nicht verfügbar")
-			r.loadRows[0].bar.SetValue(0)
-			r.loadRows[0].bar.SetFormat("PC nicht erreichbar oder alter Agent")
 		}
 	}
 }

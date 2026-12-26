@@ -58,7 +58,7 @@ func setup(args []string) {
 	lock := fs.Bool("sperren", false, "abriegeln: Installieren, Systemeinstellungen, Admin-Programme sperren")
 	unlock := fs.Bool("entsperren", false, "Abriegeln wieder aufheben (ohne beide Schalter bleibt es, wie es ist)")
 	rmAdmin := fs.Bool("admin-entfernen", false, "Admin-Rechte des Kinderkontos entfernen (nur wenn es ein anderes Admin-Konto gibt)")
-	grub := fs.Bool("grub-passwort-stdin", false, "GRUB-Passwort-Hash (grub.pbkdf2.sha512…) von der Standardeingabe lesen und setzen")
+	grub := fs.String("grub-passwort-datei", "", "GRUB-Passwort setzen: Datei mit dem Hash (grub.pbkdf2.sha512…, z. B. von grub2-mkpasswd-pbkdf2)")
 	fs.Parse(args)
 	if *username == "" || *key == "" {
 		fs.Usage()
@@ -72,12 +72,16 @@ func setup(args []string) {
 		on := *lock && !*unlock
 		o.Lockdown = &on
 	}
-	if *grub {
-		h, err := agent.ReadGrubHash(os.Stdin)
+	if *grub != "" {
+		f, err := os.Open(*grub)
 		if err != nil {
 			log.Fatal(err)
 		}
-		o.GrubHash = h
+		o.GrubHash, err = agent.ReadGrubHash(f)
+		f.Close()
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 	err := agent.Setup(o)
 	if err != nil {

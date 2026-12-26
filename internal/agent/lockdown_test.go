@@ -50,7 +50,7 @@ func TestPolkitRulesAndAdmin(t *testing.T) {
 
 func TestGrubPassword(t *testing.T) {
 	hash := "grub.pbkdf2.sha512.10000.ABCD.EF01"
-	h, err := ReadGrubHash(strings.NewReader("sudo-passwort\n" + hash + "\n"))
+	h, err := ReadGrubHash(strings.NewReader("Enter password:\nPBKDF2 hash of your password is " + hash + "\n"))
 	if err != nil || h != hash {
 		t.Fatalf("%q %v", h, err)
 	}

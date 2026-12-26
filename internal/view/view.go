@@ -5,6 +5,7 @@ package view
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -214,11 +215,14 @@ func Loads(l *protocol.Load) []LoadBar {
 		return int(used * 100 / total)
 	}
 	var out []LoadBar
-	if l.CPU >= 0 {
-		out = append(out, LoadBar{"Prozessor", int(l.CPU + 0.5), fmt.Sprintf("%d %%", int(l.CPU+0.5))})
-	}
-	if l.GPU >= 0 {
-		out = append(out, LoadBar{"Grafikkarte", int(l.GPU + 0.5), fmt.Sprintf("%d %%", int(l.GPU+0.5))})
+	for _, b := range []struct {
+		label string
+		v     float64
+	}{{"Prozessor", l.CPU}, {"Grafikkarte", l.GPU}} {
+		if b.v >= 0 {
+			p := int(math.Round(b.v))
+			out = append(out, LoadBar{b.label, p, fmt.Sprintf("%d %%", p)})
+		}
 	}
 	if l.MemTotal > 0 {
 		out = append(out, LoadBar{"Arbeitsspeicher", pct(l.MemUsed, l.MemTotal), gb(l.MemUsed, l.MemTotal)})

@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"syscall"
 )
 
 var steamLaunch = []byte("\x00SteamLaunch\x00AppId=")
@@ -39,15 +38,10 @@ func RunningSteamGame(procRoot string, uid uint32, hint int) (string, int) {
 
 // gameOf prüft einen Prozess: gehört er uid und ist er ein Steam-Spielstart?
 func gameOf(procRoot, pid string, uid uint32) string {
-	dir := filepath.Join(procRoot, pid)
-	fi, err := os.Stat(dir)
-	if err != nil {
-		return "" // Prozess schon beendet
-	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || st.Uid != uid {
+	if !ownedBy(procRoot, pid, uid) { // auch: Prozess schon beendet
 		return ""
 	}
-	cmd, err := os.ReadFile(filepath.Join(dir, "cmdline"))
+	cmd, err := os.ReadFile(filepath.Join(procRoot, pid, "cmdline"))
 	if err != nil {
 		return ""
 	}

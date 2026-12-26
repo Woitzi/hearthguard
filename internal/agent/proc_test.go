@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,7 @@ func TestRunningSteamGame(t *testing.T) {
 	write := func(pid, cmd string) {
 		os.MkdirAll(filepath.Join(root, pid), 0o755)
 		os.WriteFile(filepath.Join(root, pid, "cmdline"), []byte(cmd), 0o644)
+		os.WriteFile(filepath.Join(root, pid, "status"), fmt.Appendf(nil, "Uid:\t%d\t%d\t%d\t%d\n", os.Getuid(), os.Getuid(), os.Getuid(), os.Getuid()), 0o644)
 	}
 	write("100", "bash\x00")
 	write("self", "reaper\x00SteamLaunch\x00AppId=999\x00") // kein Prozessordner
