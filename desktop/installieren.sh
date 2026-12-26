@@ -7,7 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN=~/.local/bin APPS=~/.local/share/applications ICONS=~/.local/share/icons/hicolor/scalable/apps
 mkdir -p "$BIN" "$APPS" "$ICONS"
-install -m 0755 dist/hearthguard-app dist/hearthguard "$BIN/"
+# hearthguard-agent liegt daneben: die App überträgt ihn beim Einrichten auf Kinder-PCs
+install -m 0755 dist/hearthguard-app dist/hearthguard dist/hearthguard-agent "$BIN/"
 install -m 0644 desktop/icon.svg "$ICONS/hearthguard.svg"
 eintrag() { sed "s|^Exec=hearthguard-app|Exec=$BIN/hearthguard-app$1|" packaging/hearthguard-app.desktop > "$2"; }
 eintrag "" "$APPS/hearthguard.desktop"

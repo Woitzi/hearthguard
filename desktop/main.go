@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"flag"
 	"fmt"
 	"html"
@@ -29,7 +30,7 @@ var iconSVG []byte
 const (
 	title        = "Hearthguard"
 	syncInterval = 30 * time.Second
-	actionTime   = time.Minute
+	actionTime   = 2 * time.Minute // reicht auch fürs Einrichten (Agent übertragen)
 )
 
 // Alle Felder werden nur im Qt-Hauptthread benutzt (Hintergrundarbeit meldet
@@ -64,6 +65,9 @@ type deviceRow struct {
 }
 
 func main() {
+	if parent.AskPassMain() { // von ssh als Passwortabfrage gestartet
+		return
+	}
 	hidden := flag.Bool("versteckt", false, "nur im Hintergrund starten (Symbol in der Kontrollleiste), z. B. für den Autostart")
 	flag.Parse()
 	qt.NewQApplication(os.Args)
@@ -110,7 +114,7 @@ func (a *app) build() {
 		{"Aktualisieren", "view-refresh", a.syncNow},
 		{"Kind hinzufügen", "list-add-user", a.addChildDialog},
 		{"Gerät hinzufügen", "list-add", a.addDeviceDialog},
-		{"Kinder-PC einrichten", "help-contents", a.setupDialog},
+		{"Kinder-PC einrichten", "network-connect", a.installDialog},
 	} {
 		tb.AddAction2(qt.QIcon_FromTheme(t.icon), t.text).OnTriggered(t.fn)
 	}
@@ -262,8 +266,8 @@ func (a *app) rebuild(children []parent.ChildView) {
 	if len(children) == 0 {
 		hint := qt.NewQLabel3("<h3>Willkommen bei Hearthguard</h3>" +
 			"<p>1. <b>Kind hinzufügen</b> – Name und tägliche Bildschirmzeit.</p>" +
-			"<p>2. <b>Kinder-PC einrichten</b> – zeigt den Befehl, der einmalig auf dem Kinder-PC ausgeführt wird.</p>" +
-			"<p>3. <b>Gerät hinzufügen</b> – den eingerichteten PC dem Kind zuordnen.</p>")
+			"<p>2. <b>Kinder-PC einrichten</b> – installiert Hearthguard per SSH auf dem Kinder-PC und ordnet ihn dem Kind zu.</p>" +
+			"<p>(<b>Gerät hinzufügen</b> ist nur für PCs, die schon eingerichtet sind.)</p>")
 		hint.SetWordWrap(true)
 		list.AddWidget(hint.QWidget)
 	}
@@ -568,6 +572,80 @@ func (a *app) addDeviceDialog() {
 	}
 	h, id := host.Text(), children[max(combo.CurrentIndex(), 0)].ID
 	a.do("Gerät hinzufügen", func(ctx context.Context) error { return a.h.AddDevice(ctx, h, id) }, nil)
+}
+
+// installDialog richtet einen Kinder-PC per SSH ein (Agent hinüberschieben,
+// „setup“ mit sudo) und ordnet ihn danach dem Kind zu.
+func (a *app) installDialog() {
+	children := a.prev
+	if len(children) == 0 {
+		qt.QMessageBox_Information(a.win.QWidget, title, "Bitte zuerst ein Kind hinzufügen.")
+		return
+	}
+	host, admin, pass, child := qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2()
+	host.SetPlaceholderText("Rechnername oder IP, z. B. 192.168.1.50")
+	if u := os.Getenv("USER"); u != "" {
+		admin.SetText(strings.ToLower(u))
+	}
+	admin.SetPlaceholderText("Ihr Konto auf dem Kinder-PC (mit sudo-Rechten)")
+	pass.SetEchoMode(qt.QLineEdit__Password)
+	pass.SetPlaceholderText("wird nicht gespeichert")
+	child.SetPlaceholderText("Benutzername des Kindes, z. B. mia")
+	combo := qt.NewQComboBox2()
+	for _, c := range children {
+		combo.AddItem(c.Name)
+	}
+	manual := false
+	if !a.form("Kinder-PC einrichten", func(f *qt.QFormLayout) {
+		hint := qt.NewQLabel3("Hearthguard wird über SSH auf den Kinder-PC übertragen und dort eingerichtet. " +
+			"Dafür muss SSH auf dem Kinder-PC eingeschaltet sein – einmalig dort im Terminal:<br>" +
+			"<code>sudo systemctl enable --now sshd</code>")
+		hint.SetWordWrap(true)
+		f.AddRowWithWidget(hint.QWidget)
+		f.AddRow3("Adresse:", host.QWidget)
+		f.AddRow3("Admin-Konto:", admin.QWidget)
+		f.AddRow3("Passwort:", pass.QWidget)
+		f.AddRow3("Kinderkonto:", child.QWidget)
+		f.AddRow3("Gehört zu:", combo.QWidget)
+		f.AddRowWithWidget(button("", "Ohne SSH einrichten (Befehl anzeigen) …", "", func() {
+			manual = true
+			qt.QApplication_ActiveModalWidget().Close()
+		}).QWidget)
+	}) {
+		if manual {
+			a.setupDialog()
+		}
+		return
+	}
+	askpass, _ := os.Executable()
+	o := parent.InstallOptions{Host: host.Text(), Admin: admin.Text(), ChildUser: child.Text(),
+		Password: pass.Text(), AskPass: askpass}
+	id := children[max(combo.CurrentIndex(), 0)].ID
+	a.do("Kinder-PC einrichten", func(ctx context.Context) error {
+		out, err := parent.Install(ctx, o)
+		if err != nil {
+			return err
+		}
+		// der Dienst startet gerade neu – kurz warten, falls er noch nicht antwortet
+		for try := 0; ; try++ {
+			err = a.h.AddDevice(ctx, o.Host, id)
+			if errors.Is(err, parent.ErrPartlySynced) { // zugeordnet; andere Geräte holen später auf
+				out += "\n\n" + err.Error()
+				err = nil
+			}
+			if err == nil || try == 4 || ctx.Err() != nil {
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+		if err != nil {
+			return fmt.Errorf("eingerichtet, aber Zuordnen fehlgeschlagen (später über „Gerät hinzufügen“): %w", err)
+		}
+		mainthread.Start(func() {
+			qt.QMessageBox_Information(a.win.QWidget, title, plain("Kinder-PC eingerichtet und zugeordnet.\n\n"+out))
+		})
+		return nil
+	}, nil)
 }
 
 func (a *app) setupDialog() {

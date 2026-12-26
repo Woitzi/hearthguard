@@ -25,8 +25,11 @@ desktop/installieren.sh --autostart   # zusätzlich bei der Anmeldung im Hinterg
 Die App zeigt pro Kind Restzeit, Spielzeit und Geräte, mit Knöpfen für +15/+30/+60 Minuten,
 „Jetzt sperren“, Regeln (Tageslimit, Zeitfenster) und Ausschalten per Timer. Sie gleicht alle
 30 Sekunden ab, meldet „Zeit ist um“ und nicht erreichbare Geräte über die Kontrollleiste und
-läuft nach dem Schließen des Fensters dort weiter. „Kinder-PC einrichten“ zeigt den Befehl für
-neue Kinder-PCs samt Schlüssel zum Kopieren.
+läuft nach dem Schließen des Fensters dort weiter. „Kinder-PC einrichten“ überträgt den Agenten
+per SSH auf einen neuen Kinder-PC, richtet ihn dort mit sudo ein und ordnet ihn dem Kind zu
+(Admin-Konto und Passwort des Kinder-PCs werden abgefragt, nicht gespeichert). Voraussetzung:
+SSH ist auf dem Kinder-PC an (`sudo systemctl enable --now sshd`). Ohne SSH zeigt derselbe
+Dialog den Befehl zum Abtippen.
 
 ## Kinder-PC einrichten (einmalig, mit sudo)
 

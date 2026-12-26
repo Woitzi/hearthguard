@@ -308,8 +308,15 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 		// die anderen Geräte des bisherigen Kindes vergessen seine Zeit
 		err = errors.Join(err, h.SyncChild(ctx, oldChild))
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("%w – %w", ErrPartlySynced, err)
+	}
+	return nil
 }
+
+// ErrPartlySynced: Das Gerät ist zugeordnet, aber nicht alle Geräte des Kindes
+// waren erreichbar (sie bekommen den Stand beim nächsten Abgleich).
+var ErrPartlySynced = errors.New("Gerät zugeordnet, aber nicht alle Geräte erreichbar")
 
 // RemoveDevice gibt das Gerät frei (Agent vergisst die Regeln, Konto wird
 // entsperrt) und entfernt es. Ist es nicht erreichbar, bleibt es eingetragen –
