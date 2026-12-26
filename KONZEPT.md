@@ -73,6 +73,32 @@ Unter Linux darf ein normaler Benutzer ohnehin keine Systemdateien ändern. Die 
 
 Bazzite/Fedora Atomic: `/usr` ist ohnehin schreibgeschützt; Agent liegt in `/usr/local` (= `/var/usrlocal`) + Unit in `/etc/systemd/system/` → übersteht Updates und auch das Booten eines älteren Systemstands.
 
+### 2c: Programmstart-Sperre **[Vorschlag, 26.12.]**
+**Grundregel:** Das Kind darf nur Programme starten, die es **nicht selbst verändern kann**. Gemeint sind Dateien, die nicht dem Kinderkonto gehören, also alles, was ein Admin unter `/usr`, `/opt` oder systemweit per Flatpak installiert hat. Was das Kind selbst heruntergeladen, entpackt oder auf einen USB-Stick kopiert hat, gehört ihm und wird gesperrt.
+
+- **Technik:** Der Agent (root) nutzt fanotify mit `FAN_OPEN_EXEC_PERM`. Der Kernel fragt den Agenten bei jedem Programmstart, bevor er ausgeführt wird. Beobachtet werden alle Dateisysteme, auch USB-Sticks und /tmp; neue Einhängungen erkennt der Agent sofort. Benötigt wird Kernel ≥ 5.0, das haben alle aktuellen Distributionen.
+- **Entscheidung pro Start:**
+  - Startet ein anderes Konto als das Kind das Programm, ist es sofort erlaubt.
+  - Gehört die Datei nicht dem Kind, ist es erlaubt.
+  - Gehört die Datei dem Kind, ist es gesperrt, außer die Datei ist freigegeben oder es greift die Steam-Ausnahme.
+  - FUSE-Dateisysteme des Kindes sind immer gesperrt.
+- **Freigabe durch die Eltern:**
+  - Der Kinder-PC meldet jeden gesperrten Start („Mia wollte *Spiel.AppImage* starten“), und die App zeigt ihn an.
+  - Mit „Erlauben“ wird genau diese Datei freigegeben (Prüfsumme). Eine neue Version braucht eine neue Freigabe, und eine umbenannte oder ausgetauschte Datei bleibt gesperrt.
+  - Das Kind bekommt den Hinweis „Programm gesperrt – deine Eltern wurden gefragt“.
+- **Steam-Ausnahme:** Steam liegt im Home-Ordner des Kindes (`~/.local/share/Steam`) und gehört ihm. Dort sind Starts nur erlaubt, wenn Steam sie selbst auslöst, also wenn der Prozess von Steam abstammt. Ein Programm, das das Kind in den Steam-Ordner legt und im Terminal startet, bleibt gesperrt. Welche Spiele laufen dürfen, entscheidet Stufe 3 (Altersfreigaben), auch für „Nicht-Steam-Spiele“, die man in Steam selbst eintragen kann.
+- **Wine (Windows-Programme):** Wine ist auf Bazzite systemweit installiert. Damit könnte das Kind jede heruntergeladene `.exe` starten, ohne dass ein Programmstart der `.exe` selbst stattfindet. Vorschlag: Wine ist für das Kind nur erlaubt, wenn Steam, Heroic oder Lutris es startet.
+- **Programmlader-Trick:** Der direkte Aufruf von `ld-linux` mit einem eigenen Programm wird erkannt und gesperrt. Ein normaler Start meldet erst das Programm und dann den Lader, beim Trick erscheint der Lader allein.
+- **Sicherheit des Systems:**
+  - Hängt der Agent, hängen alle Programmstarts. Deshalb entscheidet er ohne langsame Zugriffe und verwendet Prüfsummen aus einem Zwischenspeicher.
+  - Ein systemd-Watchdog startet den Agenten neu, wenn er nicht mehr reagiert.
+  - Stürzt der Agent ab, gibt der Kernel alles frei. Der PC bleibt also bedienbar, ist bis zum Neustart des Agenten (wenige Sekunden) aber ungeschützt.
+- **Ersetzt:** Die Flatpak-Suche aus 2a wird zur Rückfallebene, weil selbst installierte Flatpaks schon am Start scheitern (ihre Dateien gehören dem Kind).
+- **Bleibt offen (Grenzen):**
+  - Skripte über vorhandene Interpreter (`python3 spiel.py`, `bash`).
+  - Python-Erweiterungen, die per `pip --user` installiert wurden.
+  - Eigene Dateisysteme in einem eigenen Namensraum (nur mit Fachwissen).
+
 ### 2: Spiele nach Altersfreigabe **[Vorschlag]**
 - **Erkennen, was läuft:** Steam startet jedes Spiel über `reaper` mit `SteamAppId` in der Umgebung → Agent liest das aus `/proc/<pid>/environ`. Proton-Spiele (Windows-.exe) sind kein normaler Programmstart, daher über die Steam-ID, nicht über die Datei.
 - **Altersfreigabe holen:**
@@ -129,7 +155,7 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 ## Stufenplan **[Vorschlag]**
 0. **Machbarkeit (nur Bazzite, ein PC):** Agent erkennt laufendes Steam-Spiel im Gaming Mode, zählt Zeit, beendet nach Limit; Anzeige im Gaming Mode testen.
 1. **Grundversion:** A) Steuerung per SSH + Einrichtungsbefehl ✔ · B) Qt-App mit Kontrollleisten-Symbol ✔ · C) Abgleich zwischen den PCs eines Kindes ✔ · D) Flatpak.
-2. **Abriegeln:** a) polkit-Freigabeliste fürs Kinderkonto, Admin-Rechte entziehen, Benutzer-Flatpaks beenden ✔ · b) GRUB-Passwort (Fedora/Bazzite über `/boot/grub2/user.cfg`) ✔ · c) Ausführsperre per fanotify (Konzept folgt) · Kinderkonto anlegen im Assistenten.
+2. **Abriegeln:** a) polkit-Freigabeliste fürs Kinderkonto, Admin-Rechte entziehen, Benutzer-Flatpaks beenden ✔ · b) GRUB-Passwort (Fedora/Bazzite über `/boot/grub2/user.cfg`) ✔ · c) Programmstart-Sperre per fanotify (Konzept steht, siehe oben) · Kinderkonto anlegen im Assistenten.
 3. **Altersfreigaben:** USK/PEGI-Abfrage, Positivliste, Freigabe-Anfragen.
 4. **Ausbau:** Webfilter (DNS), Handy-Ansicht, Pakete für Fedora/Debian/Arch, öffentliches Repo.
 
