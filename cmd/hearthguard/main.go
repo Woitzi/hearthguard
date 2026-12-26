@@ -75,7 +75,7 @@ func run(cmdline []string) error {
 			return err
 		}
 		fmt.Printf("Auf dem Kinder-PC (Programm hearthguard-agent dorthin kopieren, dann):\n\n"+
-			"  sudo ./hearthguard-agent setup -user KINDERKONTO -key '%s'\n\n"+
+			"  sudo ./hearthguard-agent setup -sperren -admin-entfernen -user KINDERKONTO -key '%s'\n\n"+
 			"Danach hier: hearthguard geraet-neu ADRESSE KIND\n", key)
 		return nil
 	}
@@ -218,6 +218,11 @@ func printStatus(h *parent.Household) {
 			fmt.Println(line)
 			if ds.Warning != "" {
 				fmt.Println("    ⚠ " + ds.Warning)
+			}
+			if d.Status != nil && d.Err == "" {
+				if l := view.LoadLine(d.Status.Load); l != "" {
+					fmt.Println("    " + l)
+				}
 			}
 		}
 	}

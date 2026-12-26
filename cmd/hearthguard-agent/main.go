@@ -55,6 +55,10 @@ func setup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	username := fs.String("user", "", "Linux-Benutzername des Kindes")
 	key := fs.String("key", "", "öffentlicher SSH-Schlüssel des Eltern-PCs (Inhalt von ~/.ssh/id_ed25519.pub)")
+	lock := fs.Bool("sperren", false, "abriegeln: Installieren, Systemeinstellungen, Admin-Programme sperren")
+	unlock := fs.Bool("entsperren", false, "Abriegeln wieder aufheben (ohne beide Schalter bleibt es, wie es ist)")
+	rmAdmin := fs.Bool("admin-entfernen", false, "Admin-Rechte des Kinderkontos entfernen (nur wenn es ein anderes Admin-Konto gibt)")
+	grub := fs.Bool("grub-passwort-stdin", false, "GRUB-Passwort-Hash (grub.pbkdf2.sha512…) von der Standardeingabe lesen und setzen")
 	fs.Parse(args)
 	if *username == "" || *key == "" {
 		fs.Usage()
@@ -63,7 +67,19 @@ func setup(args []string) {
 	if os.Geteuid() != 0 {
 		log.Fatal("Bitte mit sudo ausführen.")
 	}
-	err := agent.Setup(agent.SetupOptions{User: *username, Key: *key, Run: agent.RunCommand, Out: os.Stdout})
+	o := agent.SetupOptions{User: *username, Key: *key, Run: agent.RunCommand, Out: os.Stdout, RemoveAdmin: *rmAdmin}
+	if *lock || *unlock {
+		on := *lock && !*unlock
+		o.Lockdown = &on
+	}
+	if *grub {
+		h, err := agent.ReadGrubHash(os.Stdin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		o.GrubHash = h
+	}
+	err := agent.Setup(o)
 	if err != nil {
 		log.Fatalf("Einrichtung fehlgeschlagen: %v", err)
 	}

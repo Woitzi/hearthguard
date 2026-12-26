@@ -41,6 +41,13 @@ type SetupOptions struct {
 	// Run führt Systembefehle aus; nil = gar nicht (Tests).
 	Run func(name string, args ...string) error
 	Out io.Writer
+	// Abriegeln (Stufe 2): Lockdown = polkit-Regel + Benutzer-Flatpaks
+	// beenden (nil = wie bisher; erneutes Einrichten hebt sie nie still auf);
+	// RemoveAdmin = Kinderkonto aus den Admin-Gruppen nehmen; GrubHash =
+	// GRUB-Passwort setzen ("" = nicht ändern).
+	Lockdown    *bool
+	RemoveAdmin bool
+	GrubHash    string
 }
 
 // Setup richtet den Kinder-PC ein (als root). Mehrfach ausführen ist harmlos:
@@ -70,7 +77,20 @@ func Setup(o SetupOptions) error {
 	if err != nil {
 		return fmt.Errorf("Kinderkonto %q gibt es nicht: %w", o.User, err)
 	}
-	if IsAdmin(u) {
+	if o.RemoveAdmin {
+		removed, err := RemoveAdmin(o.Root, o.User, run)
+		switch {
+		case err != nil:
+			fmt.Fprintf(out, "WARNUNG: Admin-Rechte nicht entfernt: %v\n", err)
+		case len(removed) > 0:
+			fmt.Fprintf(out, "Admin-Rechte von %s entfernt (Gruppen: %s) – gilt ab der nächsten Anmeldung.\n",
+				o.User, strings.Join(removed, ", "))
+		}
+		if u2, err := user.Lookup(o.User); err == nil && o.Root == "" && IsAdmin(u2) {
+			// z. B. Hauptgruppe wheel oder Gruppe nur in /usr/lib/group
+			fmt.Fprintf(out, "WARNUNG: %s hat weiterhin Admin-Rechte – bitte von Hand prüfen (Einstellungen → Benutzer).\n", o.User)
+		}
+	} else if IsAdmin(u) {
 		fmt.Fprintf(out, "WARNUNG: %s ist Administrator (wheel/sudo) – das Kind könnte Hearthguard\n"+
 			"abschalten. Für echten Schutz ein Konto ohne Admin-Rechte verwenden.\n", o.User)
 	}
@@ -97,8 +117,29 @@ func Setup(o SetupOptions) error {
 		cfg.DeviceID = protocol.NewID(9)
 	}
 	cfg.User = o.User
+	if o.Lockdown != nil {
+		cfg.Lockdown = *o.Lockdown
+	}
 	if err := fsutil.WriteJSON(path(ConfigPath), &cfg); err != nil {
 		return err
+	}
+	// Die polkit-Regel legt der Agent selbst an, sobald die Eltern-App das
+	// Gerät eingerichtet hat (und entfernt sie beim Entfernen wieder).
+	if cfg.Lockdown {
+		if _, err := PolkitRules(o.User); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Abgeriegelt für %s: Installieren, Systemdienste, Uhrzeit, Firewall, Admin-Programme\n"+
+			"(gilt, sobald das Gerät in der Eltern-App eingetragen ist).\n", o.User)
+	} else {
+		fmt.Fprintln(out, "Nicht abgeriegelt (mit -sperren einschalten).")
+	}
+	if o.GrubHash != "" {
+		if err := SetGrubPassword(o.Root, o.GrubHash); err != nil {
+			fmt.Fprintf(out, "WARNUNG: %v\n", err)
+		} else {
+			fmt.Fprintln(out, "Startmenü-Passwort (GRUB) gesetzt – Starten geht weiter ohne, Ändern nur mit Passwort.")
+		}
 	}
 	// 3. Dienst
 	if err := fsutil.WriteFile(path(unitPath), unitFile, 0o644); err != nil {

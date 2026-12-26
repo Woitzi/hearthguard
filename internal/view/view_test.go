@@ -79,3 +79,14 @@ func TestDeviceAndNotices(t *testing.T) {
 		t.Fatal("Layout-Kennung")
 	}
 }
+
+func TestLoads(t *testing.T) {
+	if Loads(nil) != nil {
+		t.Fatal("ohne Messung")
+	}
+	l := &protocol.Load{CPU: 23.4, GPU: -1, MemUsed: 6 << 30, MemTotal: 16 << 30}
+	got := LoadLine(l)
+	if got != "Prozessor 23 % · Arbeitsspeicher 6,0 von 16,0 GB" {
+		t.Fatalf("%q", got)
+	}
+}

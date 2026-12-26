@@ -26,8 +26,14 @@ func TestInstall(t *testing.T) {
 	}
 	// ssh: letztes Argument ist der ferne Befehl
 	write(filepath.Join(bin, "ssh"), "#!/bin/sh\nfor a; do last=$a; done\nexec sh -c \"$last\"\n")
+	// sudo merkt sich nichts (wie timestamp_timeout=0): jeder Aufruf liest
+	// das Passwort; -v darf dabei nur EINE Zeile bekommen (kein Zweitversuch)
 	write(filepath.Join(bin, "sudo"), "#!/bin/sh\n[ \"$1\" = -S ] || exit 9\nshift 3\nIFS= read -r pw\n"+
-		"[ \"$pw\" = \"geh eim's\" ] || { echo 'Sorry, try again.' >&2; exit 1; }\nexec \"$@\"\n")
+		"[ \"$pw\" = \"geh eim's\" ] || { echo 'Sorry, try again.' >&2; exit 1; }\n"+
+		"if [ \"$1\" = -v ]; then IFS= read -r more && { echo 'zweiter Versuch gelesen' >&2; exit 1; }; exit 0; fi\nexec \"$@\"\n")
+	// „Agent“ mit GRUB-Option liest den Hash von stdin und meldet ihn
+	grubAgent := filepath.Join(dir, "grub-agent")
+	write(grubAgent, "#!/bin/sh\nIFS= read -r h\necho \"$* | $h\"\n")
 	// „Agent“: meldet seine Argumente und dass er vollständig ankam
 	agent := filepath.Join(dir, "hearthguard-agent")
 	write(agent, "#!/bin/sh\necho \"setup-args: $*\"\n"+strings.Repeat("# Füllung\n", 5000))
@@ -40,11 +46,18 @@ func TestInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "setup-args: setup -user mia -key " + key; out != want {
+	if want := "setup-args: setup -user mia -key " + key + " -entsperren"; out != want {
 		t.Fatalf("Ausgabe %q, erwartet %q", out, want)
 	}
 	if left, _ := os.ReadDir(home); len(left) != 0 {
 		t.Fatalf("Reste im Home-Verzeichnis: %v", left)
+	}
+
+	og := o
+	og.Agent, og.Lockdown, og.RemoveAdmin, og.GrubPassword = grubAgent, true, true, "start"
+	out, err = Install(context.Background(), og)
+	if err != nil || !strings.Contains(out, "-sperren -admin-entfernen -grub-passwort-stdin | grub.pbkdf2.sha512.10000.") {
+		t.Fatalf("Abriegeln/GRUB nicht übergeben: %q %v", out, err)
 	}
 
 	o.Password = "falsch"

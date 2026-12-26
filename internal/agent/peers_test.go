@@ -99,3 +99,41 @@ func TestPeersWithoutParent(t *testing.T) {
 		t.Fatal("entferntes Gerät sendet weiter")
 	}
 }
+
+// TestLockdownKillsUserFlatpaks: abgeriegelt werden selbst installierte
+// Flatpaks beendet und das Kind informiert; ohne Abriegeln nicht.
+func TestLockdownKillsUserFlatpaks(t *testing.T) {
+	clk := agenttest.NewClock(at("2026-03-10", "15:00"))
+	a, sys := agenttest.NewAgent(t, "pc", "", clk)
+	a.Cfg.Lockdown = true
+	a.Handle(want(clk, protocol.Desired{Rules: protocol.ChildRules{LimitSeconds: 3600}}))
+	sys.Do(func(s *agenttest.Sys) { s.Flatpaks = map[int]string{4711: "com.example.Spiel"} })
+	a.CheckFlatpaksForTest()
+	var killed []int
+	sys.Do(func(s *agenttest.Sys) { killed = s.Killed })
+	if len(killed) != 1 || killed[0] != 4711 {
+		t.Fatalf("beendet: %v", killed)
+	}
+	for i := 0; ; i++ { // Hinweise laufen im Hintergrund
+		if notes := sys.Get().Notes; len(notes) > 0 && notes[len(notes)-1] == "Programm nicht erlaubt" {
+			break
+		} else if i == 100 {
+			t.Fatalf("Kind nicht informiert: %v", notes)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	a.Handle(protocol.Request{Seq: time.Now().UnixMilli() + 1, Release: true})
+	sys.Do(func(s *agenttest.Sys) {
+		if s.Lockdown {
+			t.Error("Sperr-Regel beim Entfernen nicht gelöscht")
+		}
+	})
+	again := want(clk, protocol.Desired{Rules: protocol.ChildRules{LimitSeconds: 3600}})
+	again.Seq = time.Now().UnixMilli() + 2 // nach der Freigabe
+	a.Handle(again)
+	sys.Do(func(s *agenttest.Sys) {
+		if !s.Lockdown {
+			t.Error("Sperr-Regel nach erneutem Hinzufügen nicht wieder da")
+		}
+	})
+}

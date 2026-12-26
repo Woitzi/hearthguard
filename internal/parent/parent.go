@@ -542,6 +542,9 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 				errs[i] = fmt.Errorf("%s: %w", j.name, errs[i])
 				continue
 			}
+			if st.Load == nil && h.live[d.ID].status != nil {
+				st.Load = h.live[d.ID].status.Load // Abgleich fragt keine Auslastung ab
+			}
 			h.live[d.ID] = live{status: &st}
 			d.LastSeen, d.Version, d.Addrs = now, st.Version, st.Addrs
 			for day, sec := range st.Totals { // Stände sinken nie (Zustand verloren ≠ neue Zeit)
@@ -628,4 +631,35 @@ func DecodeStatus(b []byte) (protocol.Status, error) {
 		return st, errors.New(st.Error)
 	}
 	return st, nil
+}
+
+// Poll fragt nur den aktuellen Stand eines Geräts ab (z. B. für die
+// Auslastungsanzeige alle paar Sekunden) – ohne Regeln zu schicken.
+func (h *Household) Poll(ctx context.Context, id string) error {
+	h.mu.Lock()
+	h.refresh()
+	d := h.device(id)
+	var host string
+	if d != nil {
+		host = d.Host
+	}
+	h.mu.Unlock()
+	if host == "" {
+		return ErrNotFound
+	}
+	st, err := h.call(ctx, host, protocol.Request{DeviceID: id, Load: true})
+	if err != nil && strings.Contains(err.Error(), "unknown field") {
+		st, err = h.call(ctx, host, protocol.Request{DeviceID: id}) // Agent vor 0.3.0
+	}
+	if err == nil && st.DeviceID != id {
+		err = errors.New("anderes Gerät unter dieser Adresse – bitte neu hinzufügen")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil {
+		h.live[id] = live{status: h.live[id].status, err: err.Error()}
+		return err
+	}
+	h.live[id] = live{status: &st}
+	return nil
 }

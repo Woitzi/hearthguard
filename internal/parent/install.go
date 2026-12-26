@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha512"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -28,6 +31,26 @@ type InstallOptions struct {
 	Agent     string // Pfad zum Programm hearthguard-agent ("" = AgentBinary())
 	Key       string // öffentlicher Schlüssel dieses PCs ("" = PublicKey())
 	AskPass   string // Programm, das ssh nach dem Passwort fragt (siehe AskPassMain)
+	// Abriegeln (Stufe 2)
+	Lockdown     bool   // Installieren, Systemeinstellungen, Admin-Programme sperren
+	RemoveAdmin  bool   // Kinderkonto die Admin-Rechte nehmen
+	GrubPassword string // Startmenü-Passwort ("" = nicht ändern)
+}
+
+// GrubHash erzeugt einen Passwort-Hash wie grub2-mkpasswd-pbkdf2
+// (PBKDF2-SHA512, 10000 Runden, 64 Byte Salz) – das Passwort selbst verlässt
+// den Eltern-PC nie.
+func GrubHash(password string) (string, error) {
+	salt := make([]byte, 64)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	const iter = 10000
+	key, err := pbkdf2.Key(sha512.New, password, salt, iter, 64)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("grub.pbkdf2.sha512.%d.%X.%X", iter, salt, key), nil
 }
 
 // Kontonamen: Groß-/Kleinschreibung zählt (Fedora erlaubt z. B. „Woitzi“).
@@ -77,18 +100,24 @@ func AgentBinary() (string, error) {
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // installScript läuft auf dem Kinder-PC. Über stdin kommen zuerst das
-// Passwort (eine Zeile), dann size Bytes Programm. Das Passwort steht nie in
-// einer Befehlszeile (printf ist in sh eingebaut).
-func installScript(size int, childUser, key string) string {
+// Passwort und der GRUB-Hash (je eine Zeile, Hash ggf. leer), dann size Bytes
+// Programm. Das Passwort steht nie in einer Befehlszeile (printf ist in sh
+// eingebaut). sudo -v prüft zuerst NUR das Passwort – bei einem Tippfehler
+// zählt das einmal, nicht doppelt. Danach bekommt setup das (nun sicher
+// richtige) Passwort noch einmal, falls sudo es sich nicht merkt
+// (timestamp_timeout=0); setup überspringt diese Zeile und liest den Hash.
+func installScript(size int, childUser, key, flags string) string {
 	return fmt.Sprintf(`set -e
 IFS= read -r pw
+IFS= read -r gh
 d=$(mktemp -d "$HOME/.hearthguard.XXXXXX")
 trap 'rm -rf "$d"' EXIT
 head -c %d > "$d/hearthguard-agent"
 [ "$(wc -c < "$d/hearthguard-agent")" -eq %d ] || { echo "Übertragung unvollständig" >&2; exit 1; }
 chmod 755 "$d/hearthguard-agent"
-printf '%%s\n' "$pw" | sudo -S -p '' "$d/hearthguard-agent" setup -user %s -key %s
-`, size, size, shellQuote(childUser), shellQuote(key))
+printf '%%s\n' "$pw" | sudo -S -p '' -v
+printf '%%s\n%%s\n' "$pw" "$gh" | sudo -S -p '' "$d/hearthguard-agent" setup -user %s -key %s%s
+`, size, size, shellQuote(childUser), shellQuote(key), flags)
 }
 
 // remoteCommand verpackt das Skript so, dass es unter jeder Anmelde-Shell
@@ -129,11 +158,26 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	flags, grubHash := "", ""
+	if o.Lockdown {
+		flags += " -sperren"
+	} else {
+		flags += " -entsperren"
+	}
+	if o.RemoveAdmin {
+		flags += " -admin-entfernen"
+	}
+	if o.GrubPassword != "" {
+		if grubHash, err = GrubHash(o.GrubPassword); err != nil {
+			return "", err
+		}
+		flags += " -grub-passwort-stdin"
+	}
 	cmd := exec.CommandContext(ctx, "ssh",
 		"-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10",
 		"-o", "NumberOfPasswordPrompts=1", "-o", "ControlPath=none",
-		"-l", o.Admin, "--", o.Host, remoteCommand(installScript(len(bin), o.ChildUser, o.Key)))
-	cmd.Stdin = io.MultiReader(strings.NewReader(o.Password+"\n"), bytes.NewReader(bin))
+		"-l", o.Admin, "--", o.Host, remoteCommand(installScript(len(bin), o.ChildUser, o.Key, flags)))
+	cmd.Stdin = io.MultiReader(strings.NewReader(o.Password+"\n"+grubHash+"\n"), bytes.NewReader(bin))
 	cmd.Env = os.Environ()
 	if o.AskPass != "" {
 		// Passwort nicht in die Umgebung (die erben alle Kindprozesse von ssh),

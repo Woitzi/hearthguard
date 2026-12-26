@@ -33,6 +33,9 @@ type Sys struct {
 	Poweroffs int
 	Locked    bool
 	Notes     []string
+	Flatpaks  map[int]string // laufende Benutzer-Flatpaks
+	Killed    []int
+	Lockdown  bool // polkit-Regel aktiv (SetLockdown)
 }
 
 func NewSys(clk *Clock) *Sys {
@@ -64,6 +67,23 @@ func (f *Sys) BootClock() (string, time.Duration) {
 	return f.Boot, f.Clk.Now().Sub(f.BootAt)
 }
 func (f *Sys) Poweroff() error { f.mu.Lock(); f.Poweroffs++; f.mu.Unlock(); return nil }
+func (f *Sys) KillUserFlatpaks(uint32) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var apps []string
+	for pid, app := range f.Flatpaks {
+		f.Killed = append(f.Killed, pid)
+		apps = append(apps, app)
+	}
+	clear(f.Flatpaks)
+	return apps
+}
+func (f *Sys) SetLockdown(_ string, on bool) error {
+	f.mu.Lock()
+	f.Lockdown = on
+	f.mu.Unlock()
+	return nil
+}
 
 // Do ändert den Zustand unter Sperre (z. B. Kind meldet sich an).
 func (f *Sys) Do(fn func(s *Sys)) { f.mu.Lock(); fn(f); f.mu.Unlock() }

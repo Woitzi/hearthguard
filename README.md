@@ -31,6 +31,12 @@ per SSH auf einen neuen Kinder-PC, richtet ihn dort mit sudo ein und ordnet ihn 
 SSH ist auf dem Kinder-PC an (`sudo systemctl enable --now sshd`). Ohne SSH zeigt derselbe
 Dialog den Befehl zum Abtippen.
 
+Beim Einrichten lässt sich der Kinder-PC zusätzlich **abriegeln** (Installieren, Systemeinstellungen,
+Uhrzeit, Firewall und Admin-Programme gesperrt; Admin-Rechte des Kinderkontos entfernen) und ein
+**Startmenü-Passwort** (GRUB) setzen. Abgeriegelt kann das Kind ein neues WLAN nur für sich selbst
+anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Kinder-PC klappt „Auslastung“ Prozessor, Grafikkarte und
+Speicher auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
+
 ## Kinder-PC einrichten (einmalig, mit sudo)
 
 Das Kind braucht ein **eigenes Konto ohne Administrator-Rechte** (nicht in `wheel`/`sudo`),

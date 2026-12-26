@@ -16,6 +16,7 @@ import (
 	"os/user"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Woitzi/hearthguard/internal/fsutil"
@@ -35,6 +36,8 @@ const (
 type Config struct {
 	DeviceID string `json:"device_id"`
 	User     string `json:"user"`
+	// Lockdown: abgeriegelt (polkit-Regel, Benutzer-Flatpaks werden beendet).
+	Lockdown bool `json:"lockdown,omitempty"`
 }
 
 // State überlebt Neustarts (/var/lib/hearthguard/state.json), damit
@@ -78,28 +81,30 @@ type Agent struct {
 	Interval  time.Duration
 	Now       func() time.Time
 
-	mu        sync.Mutex
-	user      *user.User
-	uid       uint32
-	hostname  string
-	childAdm  bool
-	loc       *time.Location
-	st        State
-	lastTick  time.Time
-	carry     time.Duration // angefangene Sekunde aus dem letzten Tick
-	lastBoot  string        // Systemlauf und Laufzeit beim letzten Tick
-	lastUp    time.Duration
-	active    bool
-	game      string
-	lockSure  bool            // Kontosperre wurde in diesem Lauf schon gesetzt/geprüft
-	gamePID   int             // Prozessnummer des zuletzt gefundenen Spiels
-	warned    map[string]bool // schon gezeigte Warnungen (Schlüssel enthält das Ereignis)
-	warnDay   string
-	saved     []byte // zuletzt geschriebener Zustand
-	savedKey  []byte // … ohne reine Zählerstände
-	savedAt   time.Time
-	peerErr   string    // Abgleich mit den anderen PCs gestört (siehe RunPeers)
-	peerSince time.Time // seit wann der aktuelle Schlüssel gilt (dieser Lauf)
+	mu          sync.Mutex
+	user        *user.User
+	uid         uint32
+	hostname    string
+	childAdm    bool
+	loc         *time.Location
+	st          State
+	lastTick    time.Time
+	carry       time.Duration // angefangene Sekunde aus dem letzten Tick
+	lastBoot    string        // Systemlauf und Laufzeit beim letzten Tick
+	lastUp      time.Duration
+	active      bool
+	game        string
+	lockSure    bool            // Kontosperre wurde in diesem Lauf schon gesetzt/geprüft
+	gamePID     int             // Prozessnummer des zuletzt gefundenen Spiels
+	warned      map[string]bool // schon gezeigte Warnungen (Schlüssel enthält das Ereignis)
+	warnDay     string
+	saved       []byte // zuletzt geschriebener Zustand
+	savedKey    []byte // … ohne reine Zählerstände
+	savedAt     time.Time
+	peerErr     string       // Abgleich mit den anderen PCs gestört (siehe RunPeers)
+	peerSince   time.Time    // seit wann der aktuelle Schlüssel gilt (dieser Lauf)
+	load        loadMeter    // eigene Sperre: misst ohne a.mu (nvidia-smi kann dauern)
+	flatpakScan atomic.Int64 // Beginn der laufenden Flatpak-Suche (UnixNano, 0 = keine)
 }
 
 func (a *Agent) Init() error {
@@ -137,6 +142,7 @@ func (a *Agent) Init() error {
 	a.warned = map[string]bool{}
 	a.lastTick = a.Now()
 	a.lastBoot, a.lastUp = a.Sys.BootClock()
+	a.applyLockdown()
 	return nil
 }
 
@@ -206,6 +212,9 @@ func (a *Agent) Tick() {
 	a.measure(now)
 	a.enforce(now)
 	a.save(false)
+	if a.Cfg.Lockdown && a.st.Configured && a.active {
+		a.blockUserFlatpaks(nil)
+	}
 }
 
 // measure zählt die Zeit seit dem letzten Aufruf. Gezählt wird höchstens zwei
@@ -244,6 +253,10 @@ func (a *Agent) measure(now time.Time) {
 // Handle übernimmt einen Befehl der Eltern-App, setzt ihn sofort durch und
 // antwortet mit dem aktuellen Stand. Ohne Desired/Release nur Stand abfragen.
 func (a *Agent) Handle(req protocol.Request) protocol.Status {
+	var load *protocol.Load
+	if req.Load {
+		load = a.load.read() // vor der Sperre: hält Zeitkontrolle nie auf
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.Now()
@@ -260,6 +273,7 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 		// verspätet angekommen – ein neuerer Befehl gilt schon
 	case req.Release:
 		log.Printf("Von der Eltern-App entfernt – Regeln gelöscht.")
+
 		a.st.Configured, a.st.Rules, a.st.Bonus, a.st.BlockedDay = false, protocol.ChildRules{}, map[string]int{}, ""
 		a.st.Peers, a.st.ShutdownAt = map[string]map[string]int{}, nil
 		a.st.GroupKey, a.st.PeerHosts, a.st.PeerHeard = nil, map[string][]string{}, map[string]PeerAddr{}
@@ -267,9 +281,10 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 		a.apply(d, now)
 	}
 	a.enforce(now)
+	a.applyLockdown()
 	a.save(req.Release) // Regeländerungen schreibt save ohnehin sofort
 	st := a.status(now)
-	st.Stale = stale
+	st.Stale, st.Load = stale, load
 	return st
 }
 
@@ -362,6 +377,52 @@ func (a *Agent) setLocked(locked bool) {
 		return
 	}
 	a.st.Locked, a.lockSure = locked, true
+}
+
+// applyLockdown: polkit-Regel genau dann, wenn abgeriegelt UND von der
+// Eltern-App eingerichtet (entfernt → Regel weg, wieder hinzugefügt → wieder da).
+func (a *Agent) applyLockdown() {
+	if err := a.Sys.SetLockdown(a.Cfg.User, a.Cfg.Lockdown && a.st.Configured); err != nil {
+		log.Printf("Sperr-Regel: %v", err)
+	}
+}
+
+// blockUserFlatpaks beendet Programme, die das Kind ohne Admin selbst
+// installiert hat (flatpak --user) – Installieren geht ohne Rechte, Starten
+// soll es nicht. Die Suche liest Dateien aus Prozessen des Kindes; sie läuft
+// deshalb ohne Sperre im Hintergrund und nie doppelt – hängt sie, bleibt die
+// Zeitkontrolle davon unberührt. done (Tests) wird nach der Suche geschlossen.
+func (a *Agent) blockUserFlatpaks(done chan<- struct{}) {
+	// Läuft noch eine Suche (z. B. hängt sie an einer Datei des Kindes),
+	// keine zweite – nach einer Minute aber doch: ein Hänger legt die Sperre
+	// so nie dauerhaft lahm.
+	now := time.Now().UnixNano()
+	start := a.flatpakScan.Load()
+	if start != 0 && now-start < int64(time.Minute) || !a.flatpakScan.CompareAndSwap(start, now) {
+		if done != nil {
+			close(done)
+		}
+		return
+	}
+	go func() {
+		defer a.flatpakScan.CompareAndSwap(now, 0)
+		if done != nil {
+			defer close(done)
+		}
+		for _, app := range a.Sys.KillUserFlatpaks(a.uid) {
+			a.mu.Lock()
+			a.warnOnce("flatpak:"+app, "Programm nicht erlaubt",
+				app+" wurde ohne Erlaubnis installiert und deshalb beendet.")
+			a.mu.Unlock()
+		}
+	}()
+}
+
+// CheckFlatpaksForTest startet die Flatpak-Suche und wartet auf sie.
+func (a *Agent) CheckFlatpaksForTest() {
+	done := make(chan struct{})
+	a.blockUserFlatpaks(done)
+	<-done
 }
 
 func (a *Agent) logout() {

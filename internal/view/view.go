@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
 // Kind: Art des Zustands (färbt die Anzeige).
@@ -191,4 +192,55 @@ func Notices(prev, cur []parent.ChildView) []Notice {
 		}
 	}
 	return out
+}
+
+// LoadBar: eine Zeile der Auslastungsanzeige.
+type LoadBar struct {
+	Label   string
+	Percent int    // 0–100
+	Text    string // z. B. „6,1 von 16 GB“
+}
+
+// Loads: Anzeige der Auslastung (leer, wenn unbekannt). Nicht messbare
+// Werte (Grafikkarte ohne Schnittstelle) fehlen.
+func Loads(l *protocol.Load) []LoadBar {
+	if l == nil {
+		return nil
+	}
+	pct := func(used, total uint64) int {
+		if total == 0 {
+			return 0
+		}
+		return int(used * 100 / total)
+	}
+	var out []LoadBar
+	if l.CPU >= 0 {
+		out = append(out, LoadBar{"Prozessor", int(l.CPU + 0.5), fmt.Sprintf("%d %%", int(l.CPU+0.5))})
+	}
+	if l.GPU >= 0 {
+		out = append(out, LoadBar{"Grafikkarte", int(l.GPU + 0.5), fmt.Sprintf("%d %%", int(l.GPU+0.5))})
+	}
+	if l.MemTotal > 0 {
+		out = append(out, LoadBar{"Arbeitsspeicher", pct(l.MemUsed, l.MemTotal), gb(l.MemUsed, l.MemTotal)})
+	}
+	if l.VRAMTotal > 0 {
+		out = append(out, LoadBar{"Grafikspeicher", pct(l.VRAMUsed, l.VRAMTotal), gb(l.VRAMUsed, l.VRAMTotal)})
+	}
+	return out
+}
+
+func gb(used, total uint64) string {
+	f := func(b uint64) string {
+		return strings.Replace(fmt.Sprintf("%.1f", float64(b)/(1<<30)), ".", ",", 1)
+	}
+	return f(used) + " von " + f(total) + " GB"
+}
+
+// LoadLine: Auslastung in einer Zeile (Kommandozeile).
+func LoadLine(l *protocol.Load) string {
+	var parts []string
+	for _, b := range Loads(l) {
+		parts = append(parts, b.Label+" "+b.Text)
+	}
+	return strings.Join(parts, " · ")
 }

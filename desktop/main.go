@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 
@@ -47,8 +48,10 @@ type app struct {
 	layout   string // view.Layout des aufgebauten Inhalts
 	prev     []parent.ChildView
 	syncing  bool
-	trayHint bool   // Hinweis „läuft im Hintergrund weiter“ schon gezeigt
-	shot     string // nur für Tests: Fensterbild nach dem ersten Abgleich
+	polling  bool            // Auslastung wird gerade abgefragt
+	expanded map[string]bool // Geräte mit aufgeklappter Auslastung
+	trayHint bool            // Hinweis „läuft im Hintergrund weiter“ schon gezeigt
+	shot     string          // nur für Tests: Fensterbild nach dem ersten Abgleich
 }
 
 type card struct {
@@ -62,7 +65,19 @@ type deviceRow struct {
 	line, warn, off   *qt.QLabel
 	combo             *qt.QComboBox
 	offBtn, cancelBtn *qt.QPushButton
+	loadBtn           *qt.QPushButton
+	loadPanel         *qt.QWidget
+	loadRows          []loadRow
 }
+
+// loadRow: eine Zeile der Auslastung (Prozessor, Grafikkarte, …).
+type loadRow struct {
+	box   *qt.QWidget
+	label *qt.QLabel
+	bar   *qt.QProgressBar
+}
+
+const loadPoll = 3 * time.Second // Abfrage bei aufgeklappter Auslastung
 
 func main() {
 	if parent.AskPassMain() { // von ssh als Passwortabfrage gestartet
@@ -80,7 +95,8 @@ func main() {
 		qt.QMessageBox_Critical(nil, title, "Haushalt kann nicht geöffnet werden:\n"+err.Error())
 		os.Exit(1)
 	}
-	a := &app{h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
+	a := &app{h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT"),
+		expanded: map[string]bool{}}
 	a.build()
 	if !*hidden || !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 		a.win.Show()
@@ -90,6 +106,9 @@ func main() {
 	timer := qt.NewQTimer2(a.win.QObject)
 	timer.OnTimeout(a.syncNow)
 	timer.Start(int(syncInterval / time.Millisecond))
+	poll := qt.NewQTimer2(a.win.QObject)
+	poll.OnTimeout(a.pollLoads)
+	poll.Start(int(loadPoll / time.Millisecond))
 	qt.QApplication_Exec()
 }
 
@@ -187,14 +206,49 @@ func (a *app) syncNow() {
 			a.syncing = false
 			a.render()
 			a.status("Abgeglichen um "+time.Now().Format("15:04:05"), 0)
-			if a.shot != "" { // nur für Tests
-				a.win.Grab().Save(a.shot)
-				qt.QCoreApplication_Quit()
+			if a.shot != "" { // nur für Tests: Bild nach der ersten Auslastungsabfrage
+				a.polling = false
+				a.pollLoads()
 			}
 		})
 		if a.h.LookupGameNames() {
 			mainthread.Start(a.render)
 		}
+	}()
+}
+
+// pollLoads fragt die Geräte mit aufgeklappter Auslastung ab (nur deren
+// Stand, keine Regeln) – nie zweimal gleichzeitig, nicht bei verstecktem Fenster.
+func (a *app) pollLoads() {
+	if a.polling || !a.win.IsVisible() {
+		return
+	}
+	var ids []string
+	for id, open := range a.expanded {
+		if open {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	a.polling = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		var wg sync.WaitGroup
+		for _, id := range ids {
+			wg.Go(func() { a.h.Poll(ctx, id) }) // Fehler stehen in der Geräteanzeige
+		}
+		wg.Wait()
+		cancel()
+		mainthread.Start(func() {
+			a.polling = false
+			a.render()
+			if a.shot != "" {
+				a.win.Grab().Save(a.shot)
+				qt.QCoreApplication_Quit()
+			}
+		})
 	}()
 }
 
@@ -386,6 +440,41 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 	lay.AddWidget(r.line.QWidget)
 	lay.AddWidget(r.warn.QWidget)
 	lay.AddLayout(top.QLayout)
+
+	// Auslastung zum Aufklappen
+	r.loadBtn = qt.NewQPushButton3("")
+	r.loadBtn.SetCheckable(true)
+	if a.shot != "" {
+		a.expanded[id] = true // Testbild zeigt die Auslastung
+	}
+	r.loadBtn.SetChecked(a.expanded[id])
+	r.loadBtn.SetToolTip("Prozessor, Grafikkarte und Speicher dieses PCs anzeigen")
+	r.loadPanel = qt.NewQWidget2()
+	panel := qt.NewQVBoxLayout(r.loadPanel)
+	panel.SetContentsMargins(0, 0, 0, 0)
+	for range 4 {
+		lr := loadRow{box: qt.NewQWidget2(), label: qt.NewQLabel3(""), bar: qt.NewQProgressBar2()}
+		row := qt.NewQHBoxLayout(lr.box)
+		row.SetContentsMargins(0, 0, 0, 0)
+		lr.label.SetFixedWidth(130)
+		lr.bar.SetRange(0, 100)
+		row.AddWidget(lr.label.QWidget)
+		row.AddWidget(lr.bar.QWidget)
+		panel.AddWidget(lr.box)
+		r.loadRows = append(r.loadRows, lr)
+	}
+	r.loadPanel.SetVisible(a.expanded[id])
+	r.loadBtn.OnToggled(func(on bool) {
+		a.expanded[id] = on
+		r.loadPanel.SetVisible(on)
+		r.loadBtn.SetText(map[bool]string{true: "Auslastung ▾", false: "Auslastung ▸"}[on])
+		if on {
+			a.pollLoads()
+		}
+	})
+	r.loadBtn.SetText(map[bool]string{true: "Auslastung ▾", false: "Auslastung ▸"}[a.expanded[id]])
+	top.InsertWidget(0, r.loadBtn.QWidget) // links in der Knopfzeile
+	lay.AddWidget(r.loadPanel)
 	return frame
 }
 
@@ -432,6 +521,24 @@ func (a *app) update(k *card, c parent.ChildView) {
 		r.cancelBtn.SetVisible(planned)
 		r.combo.SetVisible(!planned)
 		r.offBtn.SetVisible(!planned)
+		var bars []view.LoadBar
+		if d.Status != nil && d.Err == "" {
+			bars = view.Loads(d.Status.Load)
+		}
+		for i, lr := range r.loadRows {
+			lr.box.SetVisible(i < len(bars))
+			if i < len(bars) {
+				lr.label.SetText(bars[i].Label)
+				lr.bar.SetValue(bars[i].Percent)
+				lr.bar.SetFormat(bars[i].Text)
+			}
+		}
+		if len(bars) == 0 && r.loadPanel.IsVisible() {
+			r.loadRows[0].box.SetVisible(true)
+			r.loadRows[0].label.SetText("nicht verfügbar")
+			r.loadRows[0].bar.SetValue(0)
+			r.loadRows[0].bar.SetFormat("PC nicht erreichbar oder alter Agent")
+		}
 	}
 }
 
@@ -601,6 +708,22 @@ func (a *app) installDialog() {
 	for _, c := range children {
 		combo.AddItem(c.Name)
 	}
+	lock := qt.NewQCheckBox3("Installieren und Systemeinstellungen sperren (empfohlen)")
+	lock.SetChecked(true)
+	lock.SetToolTip("Kind darf nichts installieren, keine Systemdienste, Uhrzeit oder Firewall ändern und keine\n" +
+		"Admin-Programme starten. WLAN, Ausschalten, USB-Sticks und Ton bleiben erlaubt.\n" +
+		"Selbst installierte Flatpaks (ohne Admin möglich) werden beim Start beendet.")
+	rmAdmin := qt.NewQCheckBox3("Admin-Rechte des Kinderkontos entfernen")
+	rmAdmin.SetChecked(true)
+	rmAdmin.SetToolTip("Nur wenn es auf dem Kinder-PC noch ein anderes Admin-Konto gibt (z. B. Ihres).")
+	grub1, grub2 := qt.NewQLineEdit2(), qt.NewQLineEdit2()
+	for _, g := range []*qt.QLineEdit{grub1, grub2} {
+		g.SetEchoMode(qt.QLineEdit__Password)
+	}
+	grub1.SetPlaceholderText("leer lassen = nicht ändern")
+	grub1.SetToolTip("Schützt das Startmenü: Starten geht ohne Passwort, Einträge ändern (und damit\n" +
+		"Hearthguard umgehen) nur mit diesem Passwort. Gut aufheben – es lässt sich nur am Kinder-PC zurücksetzen.")
+	grub2.SetPlaceholderText("Startmenü-Passwort wiederholen")
 	manual := false
 	if !a.form("Kinder-PC einrichten", func(f *qt.QFormLayout) {
 		hint := qt.NewQLabel3("Hearthguard wird über SSH auf den Kinder-PC übertragen und dort eingerichtet. " +
@@ -613,6 +736,10 @@ func (a *app) installDialog() {
 		f.AddRow3("Passwort:", pass.QWidget)
 		f.AddRow3("Kinderkonto:", child.QWidget)
 		f.AddRow3("Gehört zu:", combo.QWidget)
+		f.AddRowWithWidget(lock.QWidget)
+		f.AddRowWithWidget(rmAdmin.QWidget)
+		f.AddRow3("Startmenü-Passwort:", grub1.QWidget)
+		f.AddRow3("", grub2.QWidget)
 		f.AddRowWithWidget(button("", "Ohne SSH einrichten (Befehl anzeigen) …", "", func() {
 			manual = true
 			qt.QApplication_ActiveModalWidget().Close()
@@ -623,9 +750,14 @@ func (a *app) installDialog() {
 		}
 		return
 	}
+	if grub1.Text() != grub2.Text() {
+		qt.QMessageBox_Warning(a.win.QWidget, title, "Die beiden Startmenü-Passwörter stimmen nicht überein.")
+		return
+	}
 	askpass, _ := os.Executable()
 	o := parent.InstallOptions{Host: host.Text(), Admin: admin.Text(), ChildUser: child.Text(),
-		Password: pass.Text(), AskPass: askpass}
+		Password: pass.Text(), AskPass: askpass, Lockdown: lock.IsChecked(), RemoveAdmin: rmAdmin.IsChecked(),
+		GrubPassword: grub1.Text()}
 	id := children[max(combo.CurrentIndex(), 0)].ID
 	a.doHint("Kinder-PC einrichten", "", func(ctx context.Context) error {
 		out, err := parent.Install(ctx, o)
@@ -662,7 +794,7 @@ func (a *app) setupDialog() {
 			"Danach diesen Dialog erneut öffnen.")
 		return
 	}
-	cmd := "sudo ./hearthguard-agent setup -user KINDERKONTO -key '" + key + "'"
+	cmd := "sudo ./hearthguard-agent setup -sperren -admin-entfernen -user KINDERKONTO -key '" + key + "'"
 	a.dialog("Kinder-PC einrichten", qt.QDialogButtonBox__Close, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
 		dlg.Resize(640, 360)
 		text := qt.NewQLabel3("<p><b>Einmalig auf jedem Kinder-PC:</b></p><ol>" +

@@ -64,8 +64,8 @@ Unter Linux darf ein normaler Benutzer ohnehin keine Systemdateien ändern. Die 
 | Lücke | Gegenmittel |
 |---|---|
 | Kind ist Admin (Gruppe `wheel`/`sudo`) – Bazzite/Fedora-Standard für den ersten Benutzer | Eigenes Kinderkonto ohne Admin-Gruppe; Autologin (Gaming Mode) auf dieses Konto |
-| polkit-Aktionen (Flatpak-, rpm-ostree-, PackageKit-Installation, Systemeinstellungen) | polkit-Regel in `/etc/polkit-1/rules.d/` „Gruppe kinder → nein“ |
-| `flatpak install --user` braucht **keinen** Admin | Flatpak-Benutzerinstallationen sperren (malcontent-Einstellung bzw. polkit/Flatpak-Konfiguration) |
+| polkit-Aktionen (Flatpak-, rpm-ostree-, PackageKit-Installation, Systemeinstellungen) | `/etc/polkit-1/rules.d/00-hearthguard.rules`: Freigabeliste fürs Kinderkonto (Ausschalten, WLAN, USB-Sticks, Ton, Energie) – alles andere „nein“; wird beim Entfernen gelöscht |
+| `flatpak install --user` braucht **keinen** Admin | Bazzite hat die malcontent-Schnittstelle nicht → Installieren geht, aber der Agent beendet Programme aus Benutzer-Installationen (erkannt an `.flatpak-info`, `app-path` im Home-Ordner) |
 | AppImages, entpackte Programme, `distrobox`/`podman` im Home-Ordner | Ausführsperre: Agent prüft jedes gestartete Programm (Linux-Funktion **fanotify** mit `FAN_OPEN_EXEC_PERM`) gegen Positivliste. `noexec` auf /home geht nicht, weil Steam-Spiele im Home liegen. |
 | GRUB-Menü: Startparameter ändern → root-Shell | GRUB-Passwort setzen |
 | Vom USB-Stick booten | BIOS-Passwort + USB-Boot aus (nur Anleitung, nicht automatisierbar) |
@@ -114,6 +114,10 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 - **Einrichten per SSH:** Beim ersten Verbinden merkt sich die App den Schlüssel des Kinder-PCs ohne Rückfrage (wie `ssh -o StrictHostKeyChecking=accept-new`) und schickt dann das Admin-Passwort. Adresse also genau prüfen; später würde ein anderer PC unter derselben Adresse abgelehnt.
 - **Zwei PCs, Netz getrennt:** Die PCs eines Kindes gleichen sich direkt ab (UDP-Port 47474 im Heimnetz, signiert). Ist ein PC vom Netz getrennt, zählt er für sich weiter und holt den Stand der anderen nach, sobald er wieder verbunden ist – bis dahin kann das Kind auf beiden PCs zusammen mehr als das Limit nutzen.
 - **Zwei PCs nacheinander, Eltern-PC aus:** Ist PC A schon aus, wenn PC B startet, erfährt B nichts von A – der Abgleich braucht zwei gleichzeitig laufende PCs (oder den Eltern-PC). Erst beim nächsten gemeinsamen Lauf wird nachgezählt.
+- **Eigene WLAN-Zugänge:** Abgeriegelt darf das Kind nur WLAN-Verbindungen *für sich selbst* anlegen. Die Dialoge in KDE/GNOME schlagen aber „für alle Benutzer verfügbar“ vor – das ist gesperrt (darüber ließe sich die Firewall-Zone für alle verstellen). Das Kind muss das Häkchen also abwählen, sonst kommt „nicht berechtigt“. Auch über eine eigene Verbindung ließe sich theoretisch eine Firewall-Zone setzen, die den Abgleich blockiert – die App warnt dann („hört nichts von …“).
+- **Selbst installierte Flatpaks:** Das Beenden ist eine Hürde, keine Mauer. Wer sich auskennt, kann ein Programm ohne Flatpak-Hülle oder mit gefälschter Hülle starten und wird so nicht erkannt. Ganz dicht wird es erst mit Stufe 2c (Programmstart nur von freigegebenen Orten).
+- **Polkit-Freigabeliste:** genaue Aktionsnamen (z. B. USB-Stick einhängen ja, interne Platten/Bootpartition nein; Neustart ja, Neustart ins BIOS/in einen alten Systemstand nein).
+- **GRUB-Passwort** bleibt nach dem Entfernen eines Geräts bestehen (am Kinder-PC mit `sudo rm /boot/grub2/user.cfg` löschen).
 - **Abgleich und Stromausfall:** Gehörte Stände der anderen PCs werden wie die eigenen höchstens einmal pro Minute gespeichert (schont die SSD) – bei Stecker ziehen geht höchstens eine Minute verloren.
 - **Gaming Mode:** Hinweise („noch 5 Minuten“) dort noch nicht getestet.
 
@@ -125,7 +129,7 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 ## Stufenplan **[Vorschlag]**
 0. **Machbarkeit (nur Bazzite, ein PC):** Agent erkennt laufendes Steam-Spiel im Gaming Mode, zählt Zeit, beendet nach Limit; Anzeige im Gaming Mode testen.
 1. **Grundversion:** A) Steuerung per SSH + Einrichtungsbefehl ✔ · B) Qt-App mit Kontrollleisten-Symbol ✔ · C) Abgleich zwischen den PCs eines Kindes ✔ · D) Flatpak.
-2. **Abriegeln:** Einrichtungs-Assistent (Kinderkonto, polkit, Flatpak-Sperre, GRUB-Passwort), Ausführsperre per fanotify.
+2. **Abriegeln:** a) polkit-Freigabeliste fürs Kinderkonto, Admin-Rechte entziehen, Benutzer-Flatpaks beenden ✔ · b) GRUB-Passwort (Fedora/Bazzite über `/boot/grub2/user.cfg`) ✔ · c) Ausführsperre per fanotify (Konzept folgt) · Kinderkonto anlegen im Assistenten.
 3. **Altersfreigaben:** USK/PEGI-Abfrage, Positivliste, Freigabe-Anfragen.
 4. **Ausbau:** Webfilter (DNS), Handy-Ansicht, Pakete für Fedora/Debian/Arch, öffentliches Repo.
 

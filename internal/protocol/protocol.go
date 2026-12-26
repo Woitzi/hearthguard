@@ -33,6 +33,9 @@ type Request struct {
 	// Release: Gerät wird aus der Eltern-App entfernt – Regeln vergessen,
 	// Konto entsperren.
 	Release bool `json:"release,omitempty"`
+	// Load: Auslastung mitschicken (nur bei aufgeklappter Anzeige – die
+	// Messung weckt z. B. eine NVIDIA-Karte im Laptop).
+	Load bool `json:"load,omitempty"`
 }
 
 type Desired struct {
@@ -79,6 +82,8 @@ type Status struct {
 	PeerSeen  map[string]time.Time `json:"peer_seen,omitempty"`
 	// Addrs: eigene IPv4-Adressen im Heimnetz (für den Abgleich der anderen).
 	Addrs []string `json:"addrs,omitempty"`
+	// Load: aktuelle Auslastung des PCs (nil = unbekannt).
+	Load *Load `json:"load,omitempty"`
 	// ChildIsAdmin: Kinderkonto hat Admin-Rechte – Schutz wäre umgehbar.
 	ChildIsAdmin bool   `json:"child_is_admin"`
 	Active       bool   `json:"active"`                // Kind gerade angemeldet
@@ -159,4 +164,15 @@ func WindowRemaining(fromHM, untilHM string, now time.Time) int {
 		return u - sec
 	}
 	return 0
+}
+
+// Load: Auslastung eines Kinder-PCs. Prozentwerte 0–100, -1 = nicht messbar
+// (z. B. Grafikkarte ohne passende Schnittstelle); Speicher in Bytes.
+type Load struct {
+	CPU       float64 `json:"cpu"`
+	MemUsed   uint64  `json:"mem_used"`
+	MemTotal  uint64  `json:"mem_total"`
+	GPU       float64 `json:"gpu"`
+	VRAMUsed  uint64  `json:"vram_used,omitempty"`
+	VRAMTotal uint64  `json:"vram_total,omitempty"`
 }

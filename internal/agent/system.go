@@ -25,6 +25,12 @@ type System interface {
 	// BootClock: Kennung des aktuellen Systemlaufs und Zeit seit dem Start
 	// (inklusive Ruhezustand) – unabhängig von der verstellbaren PC-Uhr.
 	BootClock() (bootID string, uptime time.Duration)
+	// KillUserFlatpaks beendet Programme von uid aus selbst angelegten
+	// Flatpak-Installationen und liefert ihre App-IDs.
+	KillUserFlatpaks(uid uint32) []string
+	// SetLockdown legt die polkit-Regel für das Kinderkonto an (on) oder
+	// entfernt sie.
+	SetLockdown(user string, on bool) error
 }
 
 // LinuxSystem nutzt systemd/logind-Befehle, die auf praktisch allen Distributionen gleich sind.
@@ -149,4 +155,15 @@ func IsAdmin(u *user.User) bool {
 		}
 	}
 	return false
+}
+
+func (l LinuxSystem) KillUserFlatpaks(uid uint32) []string {
+	return KillUserFlatpaks("/proc", uid, l.DryRun)
+}
+
+func (l LinuxSystem) SetLockdown(user string, on bool) error {
+	if l.DryRun {
+		return nil
+	}
+	return writeLockdown("", user, on)
 }
