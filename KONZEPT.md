@@ -1,4 +1,4 @@
-# Kinderschutz für Linux – Konzept (Arbeitstitel)
+# Hearthguard – Kinderschutz für Linux (Konzept)
 
 Stand: 26.12.2026 · Markierung: **[fest]** = Entscheidung des Entwicklers, **[Vorschlag]** = Claude, noch zu bestätigen.
 
@@ -80,7 +80,7 @@ Bazzite/Fedora Atomic: `/usr` ist ohnehin schreibgeschützt; Agent liegt in `/us
 ### 3: Ausschalten & Timer **[Vorschlag]**
 - Dashboard: „Jetzt aus“, „Aus in X Minuten“, „Aus um HH:MM“.
 - Agent zeigt Countdown (5 min / 1 min vorher), beendet Spiel sauber (erst SIGTERM, dann SIGKILL), dann `systemctl poweroff`.
-- Alternativ statt Ausschalten: Kinderkonto abmelden/sperren (`loginctl terminate-user`).
+- **Zeitlimit abgelaufen → Kinderkonto abmelden** (`loginctl terminate-user`), PC bleibt an. **[fest]** Ausschalten nur per Befehl/Timer vom Eltern-PC.
 
 ### Zeitlimits **[Vorschlag]**
 - Zeit zählt nur bei aktiver Sitzung (Leerlauf über logind/Idle-Hinweis abziehen).
@@ -116,8 +116,8 @@ Agent baut nur auf **systemd/logind, polkit, D-Bus, fanotify** – das haben pra
 4. **Ausbau:** Webfilter (DNS), Handy-Ansicht, Pakete für Fedora/Debian/Arch, öffentliches Repo.
 
 ## Offene Entscheidungen
-- [ ] Projektname (öffentlich → englisch?)
+- [x] Projektname: **Hearthguard** **[fest, 26.12.]**
 - [ ] Sprache: Go (Vorschlag) oder anders?
 - [ ] Server: auf Unraid (Docker) oder auf dem Eltern-PC selbst – oder beides anbieten?
-- [ ] Ausschalten oder nur abmelden/sperren als Standard bei Zeitende?
+- [x] Bei Zeitende: **Kinderkonto abmelden** (nicht ausschalten) **[fest, 26.12.]**
 - [ ] Altersstufen-System: USK als Standard, PEGI/ESRB wählbar?
