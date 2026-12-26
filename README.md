@@ -1,12 +1,21 @@
 # Hearthguard
 
+[![Lizenz: GPL-3.0](https://img.shields.io/badge/Lizenz-GPL--3.0-blue)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/woitzi)
+
 Kinderschutz für Linux: Vom Eltern-PC aus mehrere Kinder-PCs verwalten – Tageslimit,
 erlaubte Uhrzeiten, „+30 Minuten“, „Jetzt sperren“, Ausschalten per Timer.
 Gesteuert wird per **SSH**; der Schutz wirkt auch, wenn der Eltern-PC aus ist.
 Zuerst für Bazzite, dann für Fedora und alle systemd-Distributionen.
 Konzept und Fahrplan: [KONZEPT.md](KONZEPT.md).
 
-> Stand: Schritt C – Eltern-App (Qt) und Kommandozeile, Steuerung per SSH; die PCs eines Kindes gleichen ihre Zeit direkt ab (UDP 47474), auch wenn der Eltern-PC aus ist.
+> **Stand:** Eltern-App (Qt) und Kommandozeile, Steuerung per SSH; Zeitlimits und Sperrzeiten, die PCs eines
+> Kindes gleichen ihre Zeit direkt ab (UDP 47474), auch wenn der Eltern-PC aus ist; Abriegeln (keine
+> Admin-Rechte, keine Installationen, Startmenü-Passwort) und Programmstart-Sperre mit Freigaben.
+> Noch jung und nur auf Bazzite/Fedora erprobt – erst im Prüfmodus testen, Nutzung auf eigene Verantwortung.
+>
+> *English: Hearthguard is a parental-control tool for Linux. A parent PC manages several child PCs over SSH
+> (time limits, bedtimes, remote lock/shutdown, install and program-start lock). The UI and docs are German for now.*
 
 ## Bauen
 
@@ -107,3 +116,18 @@ der Zeitzone des Eltern-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Kinder
 
 Spiele werden über Steams Startprozess (`reaper SteamLaunch AppId=…`) erkannt.
 Testen ohne Eingriffe: `hearthguard-agent run -dry-run -config … -state … -socket …` (auch ohne root).
+
+## Mitmachen und Sicherheit
+
+Fehler und Ideen gern als Issue. Sicherheitslücken (Wege, die Sperren zu umgehen) bitte nicht öffentlich,
+sondern über die private Meldefunktion von GitHub („Report a vulnerability“). Bekannte Grenzen stehen
+offen in [KONZEPT.md](KONZEPT.md) – Hearthguard schützt gegen Kinder, nicht gegen Profis mit Zeit und
+physischem Zugriff.
+
+## Unterstützen
+
+Gefällt dir Hearthguard? Über einen Kaffee freue ich mich: ☕ https://buymeacoffee.com/woitzi
+
+## Lizenz
+
+GPL-3.0, siehe [LICENSE](LICENSE).

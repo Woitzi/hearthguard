@@ -1,6 +1,6 @@
 # Hearthguard – Kinderschutz für Linux (Konzept)
 
-Stand: 26.12.2026 · Markierung: **[fest]** = Entscheidung des Entwicklers, **[Vorschlag]** = Claude, noch zu bestätigen.
+Stand: 27.12.2026 · Markierung: **[fest]** = entschieden, **[Vorschlag]** = noch zu bestätigen.
 
 ## Ziel
 
@@ -8,12 +8,12 @@ Ein Eltern-PC verwaltet mehrere Kinder-PCs zentral: Zeitlimits, Altersfreigaben,
 Fernsteuerung, Installationssperre. **[fest]**
 
 - Zuerst Bazzite, danach Fedora und alle anderen Linux-Distributionen. **[fest]**
-- Später öffentliches Git-Repo (Open Source). **[fest]** Lizenz: GPL-3.0. **[Vorschlag]**
+- Öffentliches Git-Repo (Open Source). **[fest]** Lizenz: GPL-3.0. **[fest]**
 - Ehrliche Grenze: Schutz gegen Kinder, nicht gegen Profis mit physischem Zugriff und Zeit.
 
 ## Funktionen
 
-### Wünsche des Entwicklers **[fest]**
+### Grundwünsche **[fest]**
 1. **Systemdateien schützen** – Kind kann nichts am System schreiben/ändern.
 2. **Spiele nach Altersfreigabe** – nur freigegebene Altersstufen (z. B. USK 12/16/18) erlaubt, **alles andere gesperrt** (Positivliste).
 3. **Vom Haupt-PC ausschalten** – sofort oder per **Timer** („in 30 min aus“).
