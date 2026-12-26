@@ -201,6 +201,11 @@ func (a *app) syncNow() {
 // do führt eine Eltern-Aktion im Hintergrund aus (SSH dauert ein paar
 // Sekunden) und zeigt danach Ergebnis oder Fehler.
 func (a *app) do(what string, fn func(ctx context.Context) error, onErr func(error)) {
+	a.doHint(what, "Gespeicherte Regeln erreichen nicht erreichbare Geräte beim nächsten Abgleich.", fn, onErr)
+}
+
+// doHint wie do, mit eigenem Hinweis unter einer Fehlermeldung ("" = keiner).
+func (a *app) doHint(what, hint string, fn func(ctx context.Context) error, onErr func(error)) {
 	a.status(what+" …", 0)
 	qt.QGuiApplication_SetOverrideCursor(qt.NewQCursor2(qt.BusyCursor))
 	go func() {
@@ -217,8 +222,11 @@ func (a *app) do(what string, fn func(ctx context.Context) error, onErr func(err
 				onErr(err)
 			default:
 				a.status(what+" – nicht alles hat geklappt", 5000)
-				qt.QMessageBox_Warning(a.win.QWidget, title, plain(what+":\n\n"+err.Error()+
-					"\n\nGespeicherte Regeln erreichen nicht erreichbare Geräte beim nächsten Abgleich."))
+				msg := what + ":\n\n" + err.Error()
+				if hint != "" {
+					msg += "\n\n" + hint
+				}
+				qt.QMessageBox_Warning(a.win.QWidget, title, plain(msg))
 			}
 		})
 	}()
@@ -584,9 +592,7 @@ func (a *app) installDialog() {
 	}
 	host, admin, pass, child := qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2()
 	host.SetPlaceholderText("Rechnername oder IP, z. B. 192.168.1.50")
-	if u := os.Getenv("USER"); u != "" {
-		admin.SetText(strings.ToLower(u))
-	}
+	admin.SetText(os.Getenv("USER")) // genau so, Groß-/Kleinschreibung zählt
 	admin.SetPlaceholderText("Ihr Konto auf dem Kinder-PC (mit sudo-Rechten)")
 	pass.SetEchoMode(qt.QLineEdit__Password)
 	pass.SetPlaceholderText("wird nicht gespeichert")
@@ -621,7 +627,7 @@ func (a *app) installDialog() {
 	o := parent.InstallOptions{Host: host.Text(), Admin: admin.Text(), ChildUser: child.Text(),
 		Password: pass.Text(), AskPass: askpass}
 	id := children[max(combo.CurrentIndex(), 0)].ID
-	a.do("Kinder-PC einrichten", func(ctx context.Context) error {
+	a.doHint("Kinder-PC einrichten", "", func(ctx context.Context) error {
 		out, err := parent.Install(ctx, o)
 		if err != nil {
 			return err

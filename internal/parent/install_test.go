@@ -35,7 +35,7 @@ func TestInstall(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	key := "ssh-ed25519 AAAAC3Nza eltern's pc"
-	o := InstallOptions{Host: "kinder-pc", Admin: "papa", ChildUser: "mia", Password: "geh eim's", Agent: agent, Key: key}
+	o := InstallOptions{Host: "kinder-pc", Admin: "Papa", ChildUser: "mia", Password: "geh eim's", Agent: agent, Key: key}
 	out, err := Install(context.Background(), o)
 	if err != nil {
 		t.Fatal(err)

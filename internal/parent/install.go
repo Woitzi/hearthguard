@@ -30,7 +30,8 @@ type InstallOptions struct {
 	AskPass   string // Programm, das ssh nach dem Passwort fragt (siehe AskPassMain)
 }
 
-var userName = regexp.MustCompile(`^[a-z_][a-z0-9_.-]*\$?$`)
+// Kontonamen: Groß-/Kleinschreibung zählt (Fedora erlaubt z. B. „Woitzi“).
+var userName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*\$?$`)
 
 // Umgebungsvariablen für die Passwortabfrage von ssh.
 const (
