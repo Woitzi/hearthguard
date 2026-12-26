@@ -98,14 +98,16 @@ var errNoRequest = errors.New("keine offene Anfrage mit dieser Kennung")
 // volle Schlüssel – oder ein Anfang davon, aber nur wenn er eindeutig ist
 // (die kurze Kennung könnte zwei Dateien treffen).
 func pick[T any](items []T, id string, keys func(T) []string, notFound error) (T, error) {
-	id = strings.ToLower(strings.TrimSpace(id))
-	var hits []T
+	id = strings.TrimSpace(id)
 	for _, it := range items {
-		ks := keys(it)
-		if slices.Contains(ks, id) && len(id) > 8 { // voller Schlüssel: sofort
+		if slices.Contains(keys(it), id) && len(id) > 8 { // voller Schlüssel (Pfade: Groß/klein zählt)
 			return it, nil
 		}
-		if id != "" && slices.ContainsFunc(ks, func(k string) bool { return k != "" && strings.HasPrefix(k, id) }) {
+	}
+	id = strings.ToLower(id) // Prüfsummen und Kennungen: hex, Groß/klein egal
+	var hits []T
+	for _, it := range items {
+		if id != "" && slices.ContainsFunc(keys(it), func(k string) bool { return k != "" && strings.HasPrefix(k, id) }) {
 			hits = append(hits, it)
 		}
 	}

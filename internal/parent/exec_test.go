@@ -90,6 +90,9 @@ func TestPick(t *testing.T) {
 	if s, err := pick(items, "abcd2222ffff", keys, nf); err != nil || s != "abcd2222ffff" {
 		t.Fatalf("voller Schlüssel: %q %v", s, err)
 	}
+	if s, err := pick([]string{"pfad:/var/home/Kind/Spiel"}, "pfad:/var/home/Kind/Spiel", keys, nf); err != nil || s == "" {
+		t.Fatalf("Pfad mit Großbuchstaben: %v", err)
+	}
 	if _, err := pick(items, "", keys, nf); err != nf {
 		t.Fatalf("leer: %v", err)
 	}

@@ -71,9 +71,9 @@ func RunExecGuard(p *ExecPolicy, status func(error)) error {
 	if err := g.markAll(); err != nil {
 		return err
 	}
-	stop := make(chan struct{})
-	defer close(stop)
-	go g.watchMounts(stop)
+	stop, done := make(chan struct{}), make(chan struct{})
+	defer func() { close(stop); <-done }() // vor dem Schließen des fd (defer oben)
+	go func() { defer close(done); g.watchMounts(stop) }()
 	buf := make([]byte, 64<<10)
 	for {
 		n, err := syscall.Read(g.fd, buf)
@@ -130,9 +130,12 @@ func (g *guard) handle(fd, pid int, mask uint64) {
 		allow, b := true, (*protocol.Blocked)(nil)
 		func() {
 			defer func() {
-				if r := recover(); r != nil { // Fehler im Agenten: PC nicht lahmlegen
+				// Fehler im Agenten (z. B. kaputte ELF-Datei des Kindes): nur
+				// dieser eine Start des Kindes wird gesperrt – sonst ließe
+				// sich die Sperre mit einer präparierten Datei aushebeln
+				if r := recover(); r != nil {
 					log.Printf("Programmstart-Sperre: %v", r)
-					allow, b = true, nil
+					allow, b = false, nil
 				}
 			}()
 			path, _ := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd))
@@ -199,6 +202,11 @@ func (g *guard) watchMounts(stop <-chan struct{}) {
 			}
 		} else {
 			time.Sleep(2 * time.Second)
+		}
+		select {
+		case <-stop: // inzwischen beendet: Fehler nicht überschreiben
+			return
+		default:
 		}
 		g.markAll()
 	}
@@ -339,8 +347,16 @@ func noexecMount(mount, id string) error {
 	}
 	attr := [4]uint64{mountAttrNosuid | mountAttrNodev | mountAttrNoexec, 0, 0, 0}
 	empty := [1]byte{}
-	if _, _, e := syscall.Syscall6(sysMountSetattr, uintptr(fd), uintptr(unsafe.Pointer(&empty[0])), atEmptyPath,
-		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0); e != 0 {
+	_, _, e = syscall.Syscall6(sysMountSetattr, uintptr(fd), uintptr(unsafe.Pointer(&empty[0])), atEmptyPath,
+		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
+	if e == syscall.ENOSYS { // Kernel < 5.12: klassisch, aber über denselben Griff
+		flags := uintptr(syscall.MS_REMOUNT | syscall.MS_BIND | syscall.MS_NOEXEC | syscall.MS_NOSUID | syscall.MS_NODEV)
+		if sfs.Flags&syscall.MS_RDONLY != 0 {
+			flags |= syscall.MS_RDONLY
+		}
+		return syscall.Mount("", "/proc/self/fd/"+strconv.Itoa(fd), "", flags, "")
+	}
+	if e != 0 {
 		return e
 	}
 	return nil

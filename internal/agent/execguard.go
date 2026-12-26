@@ -190,8 +190,8 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 	// gebunden an den laufenden execve-Aufruf (ein gescheiterter Start, z. B.
 	// mit zu langen Argumenten, öffnet sonst dem nächsten die Tür).
 	allow := func() (bool, *protocol.Blocked) {
-		target, ok := execTarget(p.procRoot, pid)
-		if interp != "" && ok {
+		target, _ := execTarget(p.procRoot, pid) // {0,0} = unbekannt, muss dann beim Lader auch unbekannt sein
+		if interp != "" {
 			p.setLast(pid, lastExec{target: target, loader: idInRoot(filepath.Join(p.procRoot, strconv.Itoa(pid), "root"), interp)}, true)
 		} else {
 			p.setLast(pid, lastExec{}, false)
@@ -220,8 +220,8 @@ func (p *ExecPolicy) decide(pid int, f *os.File, path string) (bool, *protocol.B
 		// jemand ihn direkt mit einem eigenen Programm auf – das sähe die
 		// Sperre sonst nie.
 		prev, ok := p.takeLast(pid)
-		cur, curOK := execTarget(p.procRoot, pid)
-		if ok && curOK && cur == prev.target && time.Since(prev.at) < 2*time.Second &&
+		cur, _ := execTarget(p.procRoot, pid)
+		if ok && cur == prev.target && time.Since(prev.at) < 2*time.Second &&
 			(prev.loader == [2]uint64{} || prev.loader == [2]uint64{uint64(st.Dev), st.Ino}) {
 			return true, nil
 		}
@@ -261,10 +261,10 @@ func execTarget(procRoot string, tid int) ([2]uint64, bool) {
 	}
 	nr, _ := strconv.Atoi(f[0])
 	dirfd, ptr, flags := int64(atFdcwd), uint64(0), uint64(0)
-	switch nr {
-	case sysExecve:
+	switch {
+	case nr == sysExecve, nr == compatExecve:
 		ptr = arg(0)
-	case sysExecveat:
+	case nr == sysExecveat, nr == compatExecveat:
 		dirfd, ptr, flags = int64(int32(arg(0))), arg(1), arg(4)
 	default:
 		return [2]uint64{}, false
@@ -278,10 +278,12 @@ func execTarget(procRoot string, tid int) ([2]uint64, bool) {
 		id = statID(filepath.Join(dir, "fd", strconv.FormatInt(dirfd, 10)))
 	case strings.HasPrefix(name, "/"):
 		id = idInRoot(filepath.Join(dir, "root"), name)
+	// relativ: nicht mit filepath.Join (das „säubert“ ../ weg) – der Kernel
+	// löst „/proc/<tid>/cwd/../x“ richtig ab dem Arbeitsordner auf
 	case dirfd == atFdcwd:
-		id = statID(filepath.Join(dir, "cwd", name))
+		id = statID(dir + "/cwd/" + name)
 	default:
-		id = statID(filepath.Join(dir, "fd", strconv.FormatInt(dirfd, 10), name))
+		id = statID(dir + "/fd/" + strconv.FormatInt(dirfd, 10) + "/" + name)
 	}
 	return id, id != [2]uint64{}
 }
@@ -350,12 +352,14 @@ const (
 	atEmptyPath   = 0x1000
 )
 
-// Systemaufruf-Nummern von execve/execveat (je Architektur verschieden).
-var sysExecve, sysExecveat = func() (int, int) {
+// Systemaufruf-Nummern von execve/execveat (je Architektur verschieden),
+// dazu die von 32-Bit-Programmen (ia32 auf amd64: 11/358 – während eines
+// Programmstarts kann dort nichts anderes laufen; arm64: keine).
+var sysExecve, sysExecveat, compatExecve, compatExecveat = func() (int, int, int, int) {
 	if runtime.GOARCH == "arm64" {
-		return 221, 281
+		return 221, 281, -1, -1
 	}
-	return 59, 322 // amd64
+	return 59, 322, 11, 358 // amd64
 }()
 
 // elfInfo: Lader, den ein ELF-Programm braucht ("" = keiner, z. B. Skript

@@ -237,3 +237,13 @@ func TestNoexecMountRefuses(t *testing.T) {
 		t.Fatal("falsche Einhängung akzeptiert")
 	}
 }
+
+func TestExecTargetRelative(t *testing.T) {
+	proc := t.TempDir()
+	inExec(t, proc, 13, "../bin/true")
+	os.Symlink("/usr/bin", filepath.Join(proc, "13", "cwd"))
+	want := statID("/usr/bin/true")
+	if got, ok := execTarget(proc, 13); !ok || got != want {
+		t.Fatalf("../bin/true: %v %v, erwartet %v", got, ok, want)
+	}
+}
