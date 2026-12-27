@@ -5,16 +5,17 @@
 <p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center">
-  <a href="https://github.com/Woitzi/hearthguard/releases/latest"><img src="https://img.shields.io/github/v/release/Woitzi/hearthguard?label=Release&color=f4683c" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/Linux-Bazzite%20%C2%B7%20Fedora-3c4f63?logo=linux&logoColor=white" alt="Linux: Bazzite, Fedora">
-  <a href="https://buymeacoffee.com/woitzi"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
+  <a href="LICENSE"><img src="docs/badge-license-en.svg" alt="GPL-3.0"></a>
+  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora">
+  <a href="https://buymeacoffee.com/woitzi"><img src="docs/badge-coffee.svg" alt="Buy Me a Coffee"></a>
 </p>
 
+<p align="center"><a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage"><img src="docs/download-en.svg" alt="Download the AppImage"></a></p>
+
 <p align="center">
-  <a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage"><b>⬇ Download the AppImage</b></a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="CONCEPT.md">Concept and roadmap</a>
+  <a href="CONCEPT.md">Concept and roadmap</a> ·
+  <a href="https://github.com/Woitzi/hearthguard/releases">All versions</a>
 </p>
 
 <p align="center">
