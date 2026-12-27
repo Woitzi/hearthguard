@@ -9,7 +9,7 @@ import (
 	"github.com/Woitzi/hearthguard/internal/fsutil"
 )
 
-// Autostart: entry in ~/.config/autostart that starts the parent app in the background at
+// Autostart: entry in ~/.config/autostart that starts the main app in the background at
 // login (the same one desktop/install.sh creates).
 
 func autostartFile() (string, error) {

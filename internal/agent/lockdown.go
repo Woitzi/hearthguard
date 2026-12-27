@@ -23,7 +23,7 @@ import (
 )
 
 // Lockdown (stage 2): what a normal account may still do under Linux is blocked for the
-// child account – installing, system services, clock, firewall, programs with admin
+// managed account – installing, system services, clock, firewall, programs with admin
 // rights (pkexec) and so on. Everyday things stay allowed: Wi-Fi, shutting down, USB
 // sticks, sound, power profiles.
 
@@ -67,7 +67,26 @@ var polkitAllowed = []string{
 
 var safeUser = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*\$?$`)
 
-// PolkitRules: rule file for the child account.
+// polkitAdmin: actions where an admin may enter their password in the child's session (they
+// ask for it on a normal system, too). Everything else is refused silently: background
+// queries of the desktop must not open password dialogs.
+var polkitAdmin = []string{
+	"org.freedesktop.policykit.exec",
+	"org.freedesktop.Flatpak.app-*", "org.freedesktop.Flatpak.runtime-install",
+	"org.freedesktop.Flatpak.runtime-uninstall", "org.freedesktop.Flatpak.install-bundle",
+	"org.freedesktop.Flatpak.configure*",
+	"org.freedesktop.packagekit.package-install*", "org.freedesktop.packagekit.package-remove",
+	"org.projectatomic.rpmostree1.*",
+	"org.freedesktop.systemd1.manage-*", "org.freedesktop.systemd1.reload-daemon",
+	"org.freedesktop.timedate1.set-*", "org.freedesktop.locale1.set-*", "org.freedesktop.hostname1.set-*",
+	"org.freedesktop.accounts.user-administration", "org.freedesktop.accounts.set-login-option",
+	"org.freedesktop.NetworkManager.settings.modify.system",
+	"org.freedesktop.udisks2.filesystem-mount-system",
+	"org.fedoraproject.FirewallD1.all", "org.fedoraproject.FirewallD1.config",
+	"org.kde.kcontrol.*",
+}
+
+// PolkitRules: rule file for the managed account.
 func PolkitRules(user string) (string, error) {
 	if !safeUser.MatchString(user) {
 		return "", fmt.Errorf(i18n.T("invalid account name %q"), user)
@@ -75,24 +94,30 @@ func PolkitRules(user string) (string, error) {
 	// JSON is valid JavaScript – safely quoted
 	name, _ := json.Marshal(user)
 	list, _ := json.MarshalIndent(polkitAllowed, "  ", "  ")
-	return fmt.Sprintf(`// Hearthguard: the child account may only do everyday things (Wi-Fi, shutting
-// down, USB sticks, sound, power). Everything else – installing, system services,
-// clock, firewall, admin programs – is denied.
+	admin, _ := json.MarshalIndent(polkitAdmin, "  ", "  ")
+	return fmt.Sprintf(`// Hearthguard: the managed account may only do everyday things (Wi-Fi, shutting
+// down, USB sticks, sound, power). Installing, system services, clock, firewall and
+// admin programs need the password of an administrator, so an admin can always work on
+// this PC. Everything else is refused.
 // Created by the Hearthguard agent (locked down + set up), deleted on removal.
 polkit.addRule(function(action, subject) {
   if (subject.user != %s) {
     return polkit.Result.NOT_HANDLED;
   }
-  var allowed = %s;
-  for (var i = 0; i < allowed.length; i++) {
-    var a = allowed[i];
-    if (a.charAt(a.length - 1) == "*" ? action.id.indexOf(a.slice(0, -1)) == 0 : action.id == a) {
-      return polkit.Result.NOT_HANDLED;
-    }
+  function matches(list) {
+    return list.some(function(a) {
+      return a.charAt(a.length - 1) == "*" ? action.id.indexOf(a.slice(0, -1)) == 0 : action.id == a;
+    });
+  }
+  if (matches(%s)) {
+    return polkit.Result.NOT_HANDLED;
+  }
+  if (matches(%s)) {
+    return polkit.Result.AUTH_ADMIN;
   }
   return polkit.Result.NO;
 });
-`, name, list), nil
+`, name, list, admin), nil
 }
 
 // adminGroups: groups that give admin rights on Fedora/Debian/Arch.
@@ -135,10 +160,15 @@ func canLogin(root, name string) bool {
 	if pw, ok := colonField(root, name, 1, "/etc/shadow"); ok && (pw == "" || pw[0] == '!' || pw[0] == '*') {
 		return false
 	}
+	if day, _ := colonField(root, name, 7, "/etc/shadow"); day != "" { // expired
+		if n, err := strconv.ParseInt(day, 10, 64); err != nil || n <= time.Now().Unix()/86400 {
+			return false
+		}
+	}
 	return true
 }
 
-// RemoveAdmin takes the admin groups away from the child account – but only if another
+// RemoveAdmin takes the admin groups away from the managed account – but only if another
 // usable account is still an admin afterwards (otherwise you lock yourself out).
 func RemoveAdmin(root, user string, run func(string, ...string) error) (removed []string, err error) {
 	// Another account must be in one of THE groups the child is removed from – a group

@@ -8,11 +8,11 @@ import (
 	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
-// Console: a terminal with SSH to the admin account of a child PC – to install or check
+// Console: a terminal with SSH to the admin account of a managed PC – to install or check
 // something there yourself if needed. ssh asks for the password in the terminal (the
-// parent app's key only works for Hearthguard).
+// main app's key only works for Hearthguard).
 
-// SetAdmin remembers the admin account of a child PC (for the console).
+// SetAdmin remembers the admin account of a managed PC (for the console).
 func (h *Household) SetAdmin(id, admin string) error {
 	admin = strings.TrimSpace(admin)
 	if !userName.MatchString(admin) {
@@ -28,7 +28,7 @@ func (h *Household) SetAdmin(id, admin string) error {
 	})
 }
 
-// SetAdminForHost is like SetAdmin, but by address (after "Set up child PC" only that is
+// SetAdminForHost is like SetAdmin, but by address (after "Set up PC" only that is
 // known).
 func (h *Household) SetAdminForHost(host, admin string) error {
 	h.mu.Lock()
@@ -60,7 +60,7 @@ func (h *Household) ConsoleCommand(id string) ([]string, error) {
 }
 
 // ErrNoAdmin: no admin account is known for the device yet.
-var ErrNoAdmin = errors.New(i18n.T("admin account of the child PC unknown"))
+var ErrNoAdmin = errors.New(i18n.T("admin account of the managed PC unknown"))
 
 // terminals: known terminal programs and how to hand them a command.
 var terminals = []struct{ name, flag string }{

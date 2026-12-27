@@ -13,6 +13,22 @@ remote control, blocking of software installation. **[fixed]**
 - Public Git repository (open source). **[fixed]** License: GPL-3.0. **[fixed]**
 - Honest limit: protection against children, not against professionals with physical access and time.
 
+## Home and office **[fixed, 27 Dec]**
+
+Hearthguard manages Linux PCs in general; parental controls are one of two modes. Adding an entry asks which one:
+
+- **Home:** a child with time limits, allowed hours and play times (everything below).
+- **Office:** a group of PCs. No time rules, and usage times are **not recorded at all** – not just hidden,
+  because monitoring employees is legally sensitive. Lockdown, shutdown, console, load and overview remain.
+
+Fixed safety rules for both, a consequence of the frozen PCs with 0.5.0/0.6.0:
+
+1. An administrator is never locked or logged out.
+2. Setup changes nothing if no other admin account could log in at the PC afterwards.
+3. Emergency off lifts everything – remotely, or at the PC itself without a network and without a working agent.
+
+Next steps **[proposal]**: install updates and restart remotely, distribute Flatpaks to a group.
+
 ## Features
 
 ### Basic wishes **[fixed]**
@@ -66,7 +82,7 @@ Under Linux a normal user cannot change system files anyway. The real gaps are:
 | Gap | Countermeasure |
 |---|---|
 | The child is an admin (group `wheel`/`sudo`) – the Bazzite/Fedora default for the first user | Separate child account without an admin group; auto-login (Gaming Mode) to this account |
-| polkit actions (Flatpak, rpm-ostree and PackageKit installation, system settings) | `/etc/polkit-1/rules.d/00-hearthguard.rules`: allowlist for the child account (shutdown, Wi-Fi, USB sticks, sound, power) – everything else "no"; deleted on removal |
+| polkit actions (Flatpak, rpm-ostree and PackageKit installation, system settings) | `/etc/polkit-1/rules.d/00-hearthguard.rules`: allowlist for the child account (shutdown, Wi-Fi, USB sticks, sound, power) – installing, system settings and admin programs need an admin password, everything else "no"; deleted on removal |
 | `flatpak install --user` needs **no** admin | Bazzite does not have the malcontent interface → installing works, but the agent closes programs from user installations (recognized by `.flatpak-info`, `app-path` in the home folder) |
 | AppImages, unpacked programs, `distrobox`/`podman` in the home folder | Open. The first attempt (program-start lock, see below) was removed. `noexec` on /home is not possible because Steam games are stored in the home folder. |
 | GRUB menu: edit boot parameters → root shell | Set a GRUB password |

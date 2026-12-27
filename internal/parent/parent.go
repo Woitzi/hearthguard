@@ -1,5 +1,5 @@
-// Package parent is the core of the parent app: it manages the household (children,
-// devices, rules) and distributes it to the child PCs over SSH. The Qt interface and the
+// Package parent is the core of the main app: it manages the household (children,
+// devices, rules) and distributes it to the managed PCs over SSH. The Qt interface and the
 // command-line program both use this core.
 package parent
 
@@ -78,7 +78,7 @@ type Transport interface {
 	Call(ctx context.Context, host string, req protocol.Request) (protocol.Status, error)
 }
 
-// Household holds the state of the parent app (file household.json).
+// Household holds the state of the main app (file household.json).
 type Household struct {
 	Path string
 	Loc  *time.Location // time zone of the household (IANA, sent to the agents)
@@ -161,7 +161,9 @@ func (h *Household) Children() []ChildView {
 				if st.GameAppID != "" {
 					dv.Game = h.gameName(st.GameAppID)
 				}
-				dv.PeerWarning = h.peerWarning(d, devs, now)
+				if !c.Rules.Office {
+					dv.PeerWarning = h.peerWarning(d, devs, now)
+				}
 			}
 			v.Devices = append(v.Devices, dv)
 		}
@@ -232,11 +234,20 @@ var ErrNotFound = errors.New(i18n.T("not found"))
 // ── Changes ──
 
 func (h *Household) AddChild(name string, limitMin int) (string, error) {
+	return h.addGroup(name, protocol.ChildRules{LimitSeconds: limitMin * 60})
+}
+
+// AddOffice adds an office group: PCs without time rules and without usage times.
+func (h *Household) AddOffice(name string) (string, error) {
+	return h.addGroup(name, protocol.ChildRules{Office: true, LimitSeconds: 24 * 60 * 60})
+}
+
+func (h *Household) addGroup(name string, rules protocol.ChildRules) (string, error) {
 	name = cleanName(name)
 	if name == "" {
 		return "", errors.New(i18n.T("name missing"))
 	}
-	c := &Child{ID: protocol.NewID(6), Name: name, Rules: protocol.ChildRules{LimitSeconds: limitMin * 60}, Bonus: map[string]int{}}
+	c := &Child{ID: protocol.NewID(6), Name: name, Rules: rules, Bonus: map[string]int{}}
 	return c.ID, h.change(func() error { h.d.Children = append(h.d.Children, c); return nil })
 }
 
@@ -250,7 +261,7 @@ func (h *Household) SetRules(ctx context.Context, childID string, limitMin int, 
 	if (from == "") != (until == "") || (from != "" && (!okF || !okU)) {
 		return errors.New(i18n.T("time window: give both times as HH:MM or leave both empty"))
 	}
-	return h.withChild(ctx, childID, func(c *Child) {
+	return h.withTimeRules(ctx, childID, func(c *Child) {
 		c.Rules.LimitSeconds, c.Rules.From, c.Rules.Until = limitMin*60, from, until
 	})
 }
@@ -259,7 +270,7 @@ func (h *Household) SetRules(ctx context.Context, childID string, limitMin int, 
 // "Lock now".
 func (h *Household) AddTime(ctx context.Context, childID string, minutes int) error {
 	_, day := h.today()
-	return h.withChild(ctx, childID, func(c *Child) {
+	return h.withTimeRules(ctx, childID, func(c *Child) {
 		c.Bonus[day] += minutes * 60
 		if minutes > 0 {
 			c.BlockedDay = ""
@@ -271,11 +282,11 @@ func (h *Household) AddTime(ctx context.Context, childID string, minutes int) er
 // lifts that.
 func (h *Household) Block(ctx context.Context, childID string) error {
 	_, day := h.today()
-	return h.withChild(ctx, childID, func(c *Child) { c.BlockedDay = day })
+	return h.withTimeRules(ctx, childID, func(c *Child) { c.BlockedDay = day })
 }
 
 func (h *Household) Unblock(ctx context.Context, childID string) error {
-	return h.withChild(ctx, childID, func(c *Child) { c.BlockedDay = "" })
+	return h.withChild(ctx, childID, func(c *Child) error { c.BlockedDay = ""; return nil })
 }
 
 func (h *Household) RemoveChild(childID string) error {
@@ -284,7 +295,7 @@ func (h *Household) RemoveChild(childID string) error {
 			return ErrNotFound
 		}
 		if len(h.devicesOf(childID)) > 0 {
-			return errors.New(i18n.T("remove the child's devices first"))
+			return errors.New(i18n.T("remove the devices of this entry first"))
 		}
 		h.d.Children = slices.DeleteFunc(h.d.Children, func(c *Child) bool { return c.ID == childID })
 		return nil
@@ -294,19 +305,29 @@ func (h *Household) RemoveChild(childID string) error {
 // withChild changes a child, saves, and sends the new rules to its devices right away. An
 // error after that means: saved, but not (yet) delivered to all devices – the next
 // round catches up.
-func (h *Household) withChild(ctx context.Context, id string, fn func(*Child)) error {
+func (h *Household) withChild(ctx context.Context, id string, fn func(*Child) error) error {
 	err := h.change(func() error {
 		c := h.child(id)
 		if c == nil {
 			return ErrNotFound
 		}
-		fn(c)
-		return nil
+		return fn(c)
 	})
 	if err != nil {
 		return err
 	}
 	return h.SyncChild(ctx, id)
+}
+
+// withTimeRules is withChild for time rules, which office groups do not have.
+func (h *Household) withTimeRules(ctx context.Context, id string, fn func(*Child)) error {
+	return h.withChild(ctx, id, func(c *Child) error {
+		if c.Rules.Office {
+			return errors.New(i18n.T("office groups have no time rules"))
+		}
+		fn(c)
+		return nil
+	})
 }
 
 // AddDevice registers a device that has been set up: ask over SSH once who it is (device
@@ -318,7 +339,8 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	}
 	h.mu.Lock()
 	h.refresh()
-	ok := h.child(childID) != nil
+	c := h.child(childID)
+	ok, office := c != nil, c != nil && c.Rules.Office
 	h.mu.Unlock()
 	if !ok {
 		return ErrNotFound
@@ -330,6 +352,9 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	if st.DeviceID == "" {
 		return errors.New(i18n.T("device did not report an ID"))
 	}
+	if office && olderThan(st.Version, 0, 9) {
+		return fmt.Errorf(i18n.T("agent %s would record usage times – update it first with \"Set up PC\""), st.Version)
+	}
 	oldChild := ""
 	err = h.change(func() error {
 		if h.child(childID) == nil {
@@ -340,6 +365,9 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 			oldChild, d.Host, d.ChildID, d.Version = d.ChildID, host, childID, st.Version
 			if c := h.child(oldChild); c != nil && oldChild != childID {
 				c.Key = nil // new key for the previous child
+			}
+			if office { // forget usage times recorded before
+				d.Totals, d.Games = map[string]int{}, map[string]map[string]int{}
 			}
 			return nil
 		}
@@ -403,7 +431,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 	return h.SyncChild(ctx, removed.ChildID) // other devices forget its time
 }
 
-// UninstallDevice removes Hearthguard completely from the child PC. The device is
+// UninstallDevice removes Hearthguard completely from the managed PC. The device is
 // unregistered only after the confirmation; a sync in between does no harm (from then on
 // the agent accepts no more rules).
 func (h *Household) UninstallDevice(ctx context.Context, id string) error {
@@ -417,7 +445,7 @@ func (h *Household) UninstallDevice(ctx context.Context, id string) error {
 	return nil
 }
 
-// UninstallAll removes Hearthguard from all child PCs. The error names the devices where
+// UninstallAll removes Hearthguard from all managed PCs. The error names the devices where
 // it failed – they stay registered.
 func (h *Household) UninstallAll(ctx context.Context) error {
 	h.mu.Lock()
@@ -460,7 +488,7 @@ func (h *Household) uninstall(ctx context.Context, id string) (childID string, e
 			i18n.T("just force \"Remove\" here): %w"), err)
 	}
 	if !st.Uninstalling {
-		return "", fmt.Errorf(i18n.T("agent %s cannot uninstall itself yet – run \"Set up child PC\" ")+
+		return "", fmt.Errorf(i18n.T("agent %s cannot uninstall itself yet – run \"Set up PC\" ")+
 			i18n.T("again (it updates the agent)"), st.Version)
 	}
 	err = h.change(func() error {
@@ -474,6 +502,81 @@ func (h *Household) uninstall(ctx context.Context, id string) (childID string, e
 		return nil
 	})
 	return childID, err
+}
+
+// olderThan: is version ("0.8.0") older than major.minor? Unknown versions count as old.
+func olderThan(version string, major, minor int) bool {
+	var a, b int
+	fmt.Sscanf(version, "%d.%d", &a, &b)
+	return a < major || a == major && b < minor
+}
+
+// EmergencyOff lifts all restrictions on a PC until further notice (on = true) or restores
+// them. It needs a connection; without one it works at the PC itself.
+func (h *Household) EmergencyOff(ctx context.Context, deviceID string, on bool) error {
+	var host, name string
+	err := h.change(func() error {
+		d := h.device(deviceID)
+		if d == nil {
+			return ErrNotFound
+		}
+		if on {
+			d.ShutdownAt = nil
+		}
+		host, name = d.Host, d.Name
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	st, err := h.call(ctx, host, protocol.Request{DeviceID: deviceID, EmergencyOff: &on})
+	if err == nil && st.EmergencyOff != on {
+		err = fmt.Errorf(i18n.T("agent %s does not know the emergency off – run \"Set up PC\" again (it updates the agent)"), st.Version)
+	}
+	if err != nil {
+		if on {
+			return fmt.Errorf(i18n.T("%s: %w\nEmergency off at the PC itself: log in with the admin account and run\n  sudo hearthguard-agent emergency-off"), name, err)
+		}
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	h.mu.Lock()
+	l := h.live[deviceID]
+	l.status, l.err = &st, ""
+	h.live[deviceID] = l
+	h.mu.Unlock()
+	return nil
+}
+
+// EmergencyOffAll does the same for all PCs at once; the error names those that failed.
+func (h *Household) EmergencyOffAll(ctx context.Context, on bool) error {
+	h.mu.Lock()
+	h.refresh()
+	var ids []string
+	for _, d := range h.d.Devices {
+		ids = append(ids, d.ID)
+	}
+	h.mu.Unlock()
+	if len(ids) == 0 {
+		return errors.New(i18n.T("No managed PC is registered."))
+	}
+	errs := make([]error, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Go(func() { errs[i] = h.EmergencyOff(ctx, id, on) })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// ShutdownGroup schedules a shutdown for all PCs of a group.
+func (h *Household) ShutdownGroup(ctx context.Context, childID string, minutes int) error {
+	at := h.Now().Add(time.Duration(minutes) * time.Minute).Truncate(time.Second)
+	return h.withChild(ctx, childID, func(*Child) error {
+		for _, d := range h.devicesOf(childID) {
+			d.ShutdownAt = &at
+		}
+		return nil
+	})
 }
 
 // Shutdown schedules a shutdown in the given number of minutes (0 = now); CancelShutdown
@@ -569,9 +672,12 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 				Bonus: maps.Clone(c.Bonus), BlockedDay: c.BlockedDay, ShutdownAt: d.ShutdownAt,
 				Peers: map[string]map[string]int{}, Own: map[string]int{day: d.Totals[day]},
 				GroupKey: c.Key, PeerHosts: map[string][]string{}}
+			if c.Rules.Office { // no usage times, so nothing to sync between the PCs
+				want.Own, want.GroupKey, want.PeerHosts = nil, nil, nil
+			}
 			peers := map[string]int{}
 			for _, o := range devs {
-				if o != d {
+				if o != d && !c.Rules.Office {
 					peers[o.ID] = o.Totals[day]
 					want.Peers[o.ID] = map[string]int{day: o.Totals[day]}
 					want.PeerHosts[o.ID] = append([]string{o.Host}, o.Addrs...)
@@ -626,6 +732,9 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 			l.status, l.err = &st, ""
 			h.live[d.ID] = l
 			d.LastSeen, d.Version, d.Addrs = now, st.Version, st.Addrs
+			if c := h.child(childID); c != nil && c.Rules.Office {
+				st.Totals, st.GamesToday = nil, nil
+			}
 			for day, sec := range st.Totals { // totals never go down (lost state ≠ new time)
 				d.Totals[day] = max(d.Totals[day], sec)
 			}
@@ -662,7 +771,7 @@ func (h *Household) call(ctx context.Context, host string, req protocol.Request)
 }
 
 // SSH calls the agent through the normal ssh program: keys, known_hosts and ~/.ssh/config
-// apply as in a terminal. On the child PC, authorized_keys enforces "hearthguard-agent
+// apply as in a terminal. On the managed PC, authorized_keys enforces "hearthguard-agent
 // ssh" anyway.
 type SSH struct {
 	// Extra: additional ssh options (e.g. -i keyfile).
@@ -675,12 +784,12 @@ func (s SSH) Call(ctx context.Context, host string, req protocol.Request) (proto
 		return protocol.Status{}, err
 	}
 	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-		// Remember the child PC's key on first contact (like answering "yes" on the first
+		// Remember the managed PC's key on first contact (like answering "yes" on the first
 		// manual ssh); if it changes later, ssh refuses to connect.
 		"-o", "StrictHostKeyChecking=accept-new", "-l", "root"}
 	if dir, err := os.UserCacheDir(); err == nil {
 		// Keep the connection open for 2 minutes: regular queries then avoid setting it
-		// up again (and the child PC another login).
+		// up again (and the managed PC another login).
 		dir = filepath.Join(dir, "hearthguard")
 		if os.MkdirAll(dir, 0o700) == nil {
 			args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120",
@@ -697,19 +806,7 @@ func (s SSH) Call(ctx context.Context, host string, req protocol.Request) (proto
 		// ssh itself reports e.g. "ssh: connect to host … No route to host"
 		return protocol.Status{}, errors.New(cmp.Or(msg, "ssh "+host+": "+err.Error()))
 	}
-	return DecodeStatus(out.Bytes())
-}
-
-// DecodeStatus reads the agent's answer (including its error message).
-func DecodeStatus(b []byte) (protocol.Status, error) {
-	var st protocol.Status
-	if err := json.Unmarshal(b, &st); err != nil {
-		return st, fmt.Errorf(i18n.T("cannot read the agent's answer: %w"), err)
-	}
-	if st.Error != "" {
-		return st, errors.New(st.Error)
-	}
-	return st, nil
+	return protocol.DecodeStatus(out.Bytes())
 }
 
 // PollLoad queries only the load of a device (every few seconds for the expanded panel).

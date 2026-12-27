@@ -14,7 +14,7 @@ import (
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-// loadMeter measures the load when the parent app asks for it. The CPU value is the
+// loadMeter measures the load when the main app asks for it. The CPU value is the
 // average since the last measurement (while the load panel is open, the app asks every
 // few seconds).
 type loadMeter struct {

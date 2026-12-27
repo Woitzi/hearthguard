@@ -21,13 +21,17 @@ import (
 //go:embed hearthguard-agent.service
 var unitFile []byte
 
+//go:embed hearthguard-emergency-off.desktop
+var offEntry []byte
+
 const (
 	BinPath    = "/usr/local/bin/hearthguard-agent"
 	ConfigPath = "/etc/hearthguard/agent.json"
 	unitPath   = "/etc/systemd/system/hearthguard-agent.service"
 	// 00-: sshd uses the value read FIRST, and settings files are read sorted by name
 	// (Fedora creates e.g. 01-permitrootlogin.conf).
-	sshdDropIn = "/etc/ssh/sshd_config.d/00-hearthguard.conf"
+	offEntryPath = "/usr/local/share/applications/hearthguard-emergency-off.desktop"
+	sshdDropIn   = "/etc/ssh/sshd_config.d/00-hearthguard.conf"
 	// The parent's key may run ONLY this command – no shell, no forwarding, no terminal
 	// (restrict).
 	forcedPrefix = `command="` + BinPath + ` ssh",restrict `
@@ -36,7 +40,7 @@ const (
 // SetupOptions: what "hearthguard-agent setup" sets up.
 type SetupOptions struct {
 	User string // the child's Linux account
-	Key  string // public SSH key of the parent PC
+	Key  string // public SSH key of the main PC
 	// Root: prefix for all paths (tests only); empty = real system.
 	Root string
 	// Run executes system commands; nil = not at all (tests).
@@ -49,9 +53,10 @@ type SetupOptions struct {
 	Lockdown    *bool
 	RemoveAdmin bool
 	GrubHash    string
+	SudoUser    string // who runs setup with sudo ("" = unknown)
 }
 
-// Setup sets up the child PC (as root). Running it several times is harmless: the device
+// Setup sets up the managed PC (as root). Running it several times is harmless: the device
 // ID and existing keys are kept.
 func Setup(o SetupOptions) error {
 	path := func(p string) string { return filepath.Join(o.Root, p) }
@@ -76,8 +81,13 @@ func Setup(o SetupOptions) error {
 	}
 	u, err := user.Lookup(o.User)
 	if err != nil {
-		return fmt.Errorf(i18n.T("child account %q does not exist: %w"), o.User, err)
+		return fmt.Errorf(i18n.T("managed account %q does not exist: %w"), o.User, err)
 	}
+	// An administrator must always be able to log in at the PC – otherwise change nothing.
+	if !hasAdmin(o.Root, o.User, o.SudoUser) {
+		return errors.New(i18n.T("no other admin account that can log in at this PC – create one first, otherwise nobody could manage it any more"))
+	}
+	stillAdmin := false
 	if o.RemoveAdmin {
 		removed, err := RemoveAdmin(o.Root, o.User, run)
 		switch {
@@ -89,11 +99,13 @@ func Setup(o SetupOptions) error {
 		}
 		if o.Root == "" && IsAdmin(u) { // reads the groups again
 			// e.g. primary group wheel, or group only in /usr/lib/group
+			stillAdmin = true
 			fmt.Fprintf(out, i18n.T("WARNING: %s still has admin rights – please check by hand (Settings → Users).\n"), o.User)
 		}
 	} else if IsAdmin(u) {
-		fmt.Fprintf(out, i18n.T("WARNING: %s is an administrator (wheel/sudo) – the child could switch Hearthguard\n")+
-			i18n.T("off. For real protection use an account without admin rights.\n"), o.User)
+		stillAdmin = true
+		fmt.Fprintf(out, i18n.T("WARNING: %s is an administrator (wheel/sudo). Admins are never locked, so NO rules apply.\n")+
+			i18n.T("Use an account without admin rights, or run setup with -remove-admin.\n"), o.User)
 	}
 
 	// 1. Program to /usr/local/bin (writable on Bazzite/Fedora Atomic)
@@ -106,12 +118,12 @@ func Setup(o SetupOptions) error {
 		return err
 	}
 	if cfg.User != "" && cfg.User != o.User {
-		// different child account: unlock the old account and register as a new device
+		// different managed account: unlock the old account and register as a new device
 		// (new ID → the agent starts with an empty state)
-		if err := run("usermod", "--expiredate", "", cfg.User); err != nil {
+		if err := unlockAccount(o.Root, cfg.User, run); err != nil {
 			fmt.Fprintf(out, i18n.T("Note: unlocking old account %s: %v\n"), cfg.User, err)
 		}
-		fmt.Fprintf(out, i18n.T("Account changed (%s → %s): please add the device again in the parent app.\n"), cfg.User, o.User)
+		fmt.Fprintf(out, i18n.T("Account changed (%s → %s): please add the device again in the main app.\n"), cfg.User, o.User)
 		cfg.DeviceID = ""
 	}
 	if cfg.DeviceID == "" {
@@ -121,14 +133,14 @@ func Setup(o SetupOptions) error {
 	if o.Lockdown != nil {
 		cfg.Lockdown = *o.Lockdown
 	}
-	// The agent creates the polkit rule itself as soon as the parent app has set up the
+	// The agent creates the polkit rule itself as soon as the main app has set up the
 	// device (and removes it again when the device is removed).
 	if cfg.Lockdown {
 		if _, err := PolkitRules(o.User); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, i18n.T("Locked down for %s: installing, system services, clock, firewall, admin programs\n")+
-			i18n.T("(takes effect once the device is registered in the parent app).\n"), o.User)
+			i18n.T("(takes effect once the device is registered in the main app).\n"), o.User)
 	} else {
 		fmt.Fprintln(out, i18n.T("Not locked down (enable with -lock)."))
 	}
@@ -159,6 +171,12 @@ func Setup(o SetupOptions) error {
 	// 3. Service
 	if err := fsutil.WriteFile(path(unitPath), unitFile, 0o644); err != nil {
 		return err
+	}
+	if err := fsutil.WriteFile(path(offEntryPath), offEntry, 0o644); err != nil {
+		fmt.Fprintf(out, i18n.T("Note: %v\n"), err) // only the menu entry is missing
+	}
+	if _, err := os.Stat(path(OffPath)); err == nil {
+		fmt.Fprintln(out, i18n.T("NOTE: the emergency off is active, no rules apply. Switch on again: sudo hearthguard-agent emergency-on"))
 	}
 	// 4. Register the parent's key with a forced command for root
 	rootHome := "/root"
@@ -207,10 +225,15 @@ func Setup(o SetupOptions) error {
 		}
 	}
 
+	fmt.Fprintln(out, i18n.T("Emergency off at this PC: start menu → \"Hearthguard Emergency Off\", or sudo hearthguard-agent emergency-off"))
 	host, _ := os.Hostname()
-	fmt.Fprintf(out, i18n.T("\nDone. Hearthguard now protects the account %s.\n")+
-		i18n.T("Add this device in the parent app:\n  Address: %s%s\n  Device ID: %s\n"),
-		o.User, host, ipList(), cfg.DeviceID)
+	if stillAdmin {
+		fmt.Fprintf(out, i18n.T("\nSet up, BUT NO RULES APPLY: %s still has admin rights, and admins are never locked.\n"), o.User)
+	} else {
+		fmt.Fprintf(out, i18n.T("\nDone. Hearthguard now manages the account %s.\n"), o.User)
+	}
+	fmt.Fprintf(out, i18n.T("Add this device in the main app:\n  Address: %s%s\n  Device ID: %s\n"),
+		host, ipList(), cfg.DeviceID)
 	return nil
 }
 

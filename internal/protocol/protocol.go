@@ -1,4 +1,4 @@
-// Package protocol contains the messages between the parent app and the agent (child PC)
+// Package protocol contains the messages between the main app and the agent (managed PC)
 // and the time rule that both sides calculate in the same way.
 package protocol
 
@@ -15,9 +15,11 @@ type ChildRules struct {
 	// From/Until: allowed time window "HH:MM", empty = all day.
 	From  string `json:"from,omitempty"`
 	Until string `json:"until,omitempty"`
+	// Office: no time rules, and usage times are not recorded at all.
+	Office bool `json:"office,omitempty"`
 }
 
-// Request is sent by the parent app to the agent over SSH (JSON on stdin). Empty = only
+// Request is sent by the main app to the agent over SSH (JSON on stdin). Empty = only
 // query the state.
 type Request struct {
 	// Seq: consecutive command number of the household (0 = query only). The agent
@@ -30,20 +32,23 @@ type Request struct {
 	// Desired: complete desired state. All values are totals, not increments – the same
 	// request twice does no harm.
 	Desired *Desired `json:"desired,omitempty"`
-	// Release: the device is being removed from the parent app – forget the rules,
+	// Release: the device is being removed from the main app – forget the rules,
 	// unlock the account.
 	Release bool `json:"release,omitempty"`
 	// Uninstall: like Release, then the agent removes itself and the SSH access from the
-	// child PC (only with DeviceID). Agents before 0.6.0 ignore this –
+	// managed PC (only with DeviceID). Agents before 0.6.0 ignore this –
 	// Status.Uninstalling confirms it.
 	Uninstall bool `json:"uninstall,omitempty"`
 	// Load: include the load (only while the panel is expanded – measuring wakes up
 	// e.g. an NVIDIA card in a laptop).
 	Load bool `json:"load,omitempty"`
+	// EmergencyOff: true = lift all restrictions until further notice, false = restore
+	// them, nil = leave it as it is (only with DeviceID).
+	EmergencyOff *bool `json:"emergency_off,omitempty"`
 }
 
 type Desired struct {
-	// ParentTime: the parent PC's clock – the agent sets its own clock by it.
+	// ParentTime: the main PC's clock – the agent sets its own clock by it.
 	ParentTime time.Time  `json:"parent_time"`
 	TimeZone   string     `json:"time_zone"` // time zone of the household (IANA name)
 	Rules      ChildRules `json:"rules"`
@@ -57,11 +62,11 @@ type Desired struct {
 	// Peers: today's totals of the child's other devices (device ID → day → seconds).
 	// The highest total ever reported per device and day counts.
 	Peers map[string]map[string]int `json:"peers"`
-	// Own: last known totals of this device itself (day → seconds). If the child PC has
+	// Own: last known totals of this device itself (day → seconds). If the managed PC has
 	// lost its state, it continues counting from there instead of from 0.
 	Own map[string]int `json:"own"`
 	// GroupKey: the child's key for the direct sync between its PCs (see PeerReport);
-	// PeerHosts: addresses of the other devices (the parent app's SSH target and the IPs
+	// PeerHosts: addresses of the other devices (the main app's SSH target and the IPs
 	// the device reported itself).
 	GroupKey  []byte              `json:"group_key,omitempty"`
 	PeerHosts map[string][]string `json:"peer_hosts,omitempty"`
@@ -82,14 +87,17 @@ type Status struct {
 	// PeerError: the direct sync with the child's other PCs is failing.
 	PeerError string `json:"peer_error,omitempty"`
 	// PeerSince: since when the sync has been running; PeerSeen: when the last valid
-	// report arrived from each device (the parent app's clock).
+	// report arrived from each device (the main app's clock).
 	PeerSince time.Time            `json:"peer_since,omitzero"`
 	PeerSeen  map[string]time.Time `json:"peer_seen,omitempty"`
 	// Addrs: own IPv4 addresses in the home network (for the others to sync with).
 	Addrs []string `json:"addrs,omitempty"`
 	// Load: current load of the PC (nil = unknown).
 	Load *Load `json:"load,omitempty"`
-	// ChildIsAdmin: the child account has admin rights – protection could be bypassed.
+	// EmergencyOff: nothing is restricted right now.
+	EmergencyOff bool     `json:"emergency_off,omitempty"`
+	Info         *SysInfo `json:"info,omitempty"`
+	// ChildIsAdmin: the account has admin rights – then no rules apply to it.
 	ChildIsAdmin bool   `json:"child_is_admin"`
 	Active       bool   `json:"active"`                // child is logged in right now
 	GameAppID    string `json:"game_app_id,omitempty"` // running right now
@@ -102,7 +110,16 @@ type Status struct {
 	ShutdownDone *time.Time     `json:"shutdown_done,omitempty"`
 }
 
-// KeepDays: how long daily values are kept (agent and parent app).
+// SysInfo: overview of the PC.
+type SysInfo struct {
+	OS            string `json:"os,omitempty"`
+	DiskFree      uint64 `json:"disk_free,omitempty"` // bytes on the system drive
+	DiskTotal     uint64 `json:"disk_total,omitempty"`
+	UptimeSeconds int64  `json:"uptime_seconds,omitempty"`
+	RebootNeeded  bool   `json:"reboot_needed,omitempty"` // an update waits for a restart
+}
+
+// KeepDays: how long daily values are kept (agent and main app).
 const KeepDays = 31
 
 // Day: day identifier "YYYY-MM-DD" (t in the household's time zone).
@@ -123,9 +140,12 @@ func NewID(n int) string {
 
 // Remaining is THE time rule: allowed time left for today in seconds. bonus and blocked
 // apply to today, used = used today (all of the child's devices). now must be in the
-// household's time zone. Agent and parent app both calculate with it – so they always
+// household's time zone. Agent and main app both calculate with it – so they always
 // show the same.
 func Remaining(r ChildRules, bonus int, blocked bool, used int, now time.Time) int {
+	if r.Office {
+		return 24 * 60 * 60 // no time rules
+	}
 	if blocked {
 		return 0
 	}
@@ -171,7 +191,7 @@ func WindowRemaining(fromHM, untilHM string, now time.Time) int {
 	return 0
 }
 
-// Load: load of a child PC. Percentages 0–100, -1 = not measurable (e.g. graphics card
+// Load: load of a managed PC. Percentages 0–100, -1 = not measurable (e.g. graphics card
 // without a suitable interface); memory in bytes.
 type Load struct {
 	CPU       float64 `json:"cpu"`

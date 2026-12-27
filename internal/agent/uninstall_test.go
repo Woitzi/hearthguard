@@ -31,7 +31,7 @@ func TestSetupThenUninstall(t *testing.T) {
 	put("/etc/grub.d/01_users", "user.cfg")
 	put("/boot/grub2/x", "")
 	on := true
-	if err := Setup(SetupOptions{User: me.Username, Key: "ssh-ed25519 AAAA", Root: root, Run: run, Lockdown: &on,
+	if err := Setup(SetupOptions{SudoUser: "boss", User: me.Username, Key: "ssh-ed25519 AAAA", Root: root, Run: run, Lockdown: &on,
 		GrubHash: "grub.pbkdf2.sha512.10000.AB.CD"}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestSetupThenUninstall(t *testing.T) {
 func TestUninstallStopsWhenUnlockFails(t *testing.T) {
 	root := t.TempDir()
 	me, _ := user.Current()
-	if err := Setup(SetupOptions{User: me.Username, Key: "ssh-ed25519 AAAA", Root: root}); err != nil {
+	if err := Setup(SetupOptions{SudoUser: "boss", User: me.Username, Key: "ssh-ed25519 AAAA", Root: root}); err != nil {
 		t.Fatal(err)
 	}
 	run := func(n string, _ ...string) error {
@@ -87,7 +87,7 @@ func TestUninstallStopsWhenUnlockFails(t *testing.T) {
 	state := filepath.Join(root, stateDir, "state.json")
 	os.MkdirAll(filepath.Dir(state), 0o755)
 	os.WriteFile(state, []byte(`{"removing":true}`), 0o600)
-	if err := Setup(SetupOptions{User: me.Username, Key: "ssh-ed25519 AAAA", Root: root}); err != nil {
+	if err := Setup(SetupOptions{SudoUser: "boss", User: me.Username, Key: "ssh-ed25519 AAAA", Root: root}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(state); !os.IsNotExist(err) {
@@ -108,7 +108,7 @@ func TestUninstallKeepsForeignGrubConfig(t *testing.T) {
 	}
 }
 
-// Damaged settings or a deleted child account must not block the removal (usermod always
+// Damaged settings or a deleted managed account must not block the removal (usermod always
 // fails there).
 func TestUninstallWithoutAccount(t *testing.T) {
 	for name, cfg := range map[string]string{"damaged": "{", "account gone": `{"user":"no-such-account-hg"}`} {

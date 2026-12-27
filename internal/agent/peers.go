@@ -17,7 +17,7 @@ import (
 
 // Direct sync between a child's PCs: every agent regularly sends its own totals to the
 // child's other devices (to the known addresses and as a broadcast in the home network)
-// and takes over theirs – so the total time is right even when the parent PC is off.
+// and takes over theirs – so the total time is right even when the main PC is off.
 
 // PeerAddr: sender of a device's last valid report. Sent protects against a recorded old
 // report from elsewhere redirecting the address.
@@ -125,7 +125,7 @@ func (a *Agent) takeReport(pkt []byte, from *net.UDPAddr) bool {
 }
 
 // report: own report (today and yesterday) and targets – nil as long as the device does
-// not belong to a child with other devices. port: for addresses from the parent app
+// not belong to a child with other devices. port: for addresses from the main app
 // (addresses heard from come with their own port).
 func (a *Agent) report(port int) ([]byte, []string) {
 	a.mu.Lock()
@@ -145,7 +145,7 @@ func (a *Agent) report(port int) ([]byte, []string) {
 		log.Printf("Sync: %v", err)
 		return nil, nil
 	}
-	// to the address last heard from and to the parent app's – after an address change
+	// to the address last heard from and to the main app's – after an address change
 	// at least one of them is right
 	var hosts []string
 	for dev := range a.st.Peers {
@@ -162,7 +162,7 @@ func (a *Agent) report(port int) ([]byte, []string) {
 	return pkt, hosts
 }
 
-// peerTarget: the host from the parent app's SSH target ("ssh://account@host:2222",
+// peerTarget: the host from the main app's SSH target ("ssh://account@host:2222",
 // "account@host", "[fe80::1]" …), plus the sync port.
 func peerTarget(sshDest string, port int) string {
 	h := strings.TrimPrefix(sshDest, "ssh://")

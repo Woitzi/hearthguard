@@ -9,6 +9,7 @@ Restart=always
 RestartSec=5
 # If the agent hangs, systemd restarts it (it reports in on every check)
 WatchdogSec=120
+TimeoutStopSec=10
 NotifyAccess=main
 StateDirectory=hearthguard
 StateDirectoryMode=0700

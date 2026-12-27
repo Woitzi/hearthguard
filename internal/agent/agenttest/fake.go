@@ -21,7 +21,7 @@ func (c *Clock) Now() time.Time      { c.mu.Lock(); defer c.mu.Unlock(); return 
 func (c *Clock) Add(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unlock() }
 func (c *Clock) Set(t time.Time)     { c.mu.Lock(); c.t = t; c.mu.Unlock() }
 
-// Sys plays the child PC. The uptime follows the test clock.
+// Sys plays the managed PC. The uptime follows the test clock.
 type Sys struct {
 	mu        sync.Mutex
 	Clk       *Clock
@@ -37,6 +37,7 @@ type Sys struct {
 	Killed    []int
 	Lockdown  bool // polkit rule active (SetLockdown)
 	Removed   bool // uninstall started
+	Admin     bool // the account is an administrator
 }
 
 func NewSys(clk *Clock) *Sys {
@@ -85,6 +86,8 @@ func (f *Sys) SetLockdown(_ string, on bool) error {
 	f.mu.Unlock()
 	return nil
 }
+
+func (f *Sys) IsAdmin(*user.User) bool { f.mu.Lock(); defer f.mu.Unlock(); return f.Admin }
 
 func (f *Sys) Uninstall() error { f.mu.Lock(); f.Removed = true; f.mu.Unlock(); return nil }
 

@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Hearthguard
-GenericName=Parental Controls
-GenericName[de]=Kinderschutz
-Comment=Manage screen time and children's PCs
-Comment[de]=Bildschirmzeit und Kinder-PCs verwalten
+GenericName=Linux PC Management
+GenericName[de]=Verwaltung von Linux-PCs
+Comment=Manage Linux PCs at home (screen time) and in the office
+Comment[de]=Linux-PCs zuhause (Bildschirmzeit) und im Büro verwalten
 Exec=hearthguard-app
 Icon=hearthguard
 Categories=System;Security;Qt;
-Keywords=parental;screen time;children;
-Keywords[de]=Kinderschutz;Bildschirmzeit;Eltern;
+Keywords=parental;office;admin;screen time;children;
+Keywords[de]=Kinderschutz;Büro;Admin;Bildschirmzeit;Eltern;
 StartupWMClass=hearthguard

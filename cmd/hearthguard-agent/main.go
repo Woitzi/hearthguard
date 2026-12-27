@@ -1,13 +1,16 @@
-// hearthguard-agent runs as a root service on the child PC.
+// hearthguard-agent runs as a root service on the managed PC.
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
+	"os/user"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // household time zone even without system data
@@ -20,11 +23,14 @@ import (
 
 var usage = i18n.T(`Hearthguard agent `) + agent.Version + i18n.T(`
 
-  sudo hearthguard-agent setup -user CHILDACCOUNT -key "ssh-ed25519 AAAA…"
-        set up a child PC: service, SSH access for Hearthguard commands only
+  sudo hearthguard-agent setup -user ACCOUNT -key "ssh-ed25519 AAAA…"
+        set up a managed PC: service, SSH access for Hearthguard commands only
+  sudo hearthguard-agent status        what applies on this PC right now
+  sudo hearthguard-agent emergency-off lift all restrictions, even if the agent hangs
+  sudo hearthguard-agent emergency-on  switch Hearthguard on again
   sudo hearthguard-agent uninstall     remove Hearthguard from this PC
   hearthguard-agent run [-dry-run]     service (started by systemd)
-  hearthguard-agent ssh                pass on a command from the parent app
+  hearthguard-agent ssh                pass on a command from the main app
                                        (called over SSH, not by hand)
 `)
 
@@ -54,6 +60,26 @@ func main() {
 			log.Fatalf(i18n.T("Not everything was removed:\n%v"), err)
 		}
 		fmt.Println(i18n.T("Hearthguard has been removed."))
+	case "emergency-off", "not-aus":
+		emergency(true)
+	case "emergency-on", "not-aus-ende":
+		emergency(false)
+	case "status":
+		if os.Geteuid() != 0 {
+			log.Fatal(i18n.T("Please run with sudo."))
+		}
+		var b bytes.Buffer
+		var st protocol.Status
+		err := agent.Forward(strings.NewReader(""), &b, agent.SocketPath())
+		if err == nil {
+			st, err = protocol.DecodeStatus(b.Bytes())
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		yes := map[bool]string{true: i18n.T("yes"), false: i18n.T("no")}
+		fmt.Printf(i18n.T("Agent %s\nEmergency off: %s\nAccount locked: %s\nAccount is an admin (never locked): %s\n"),
+			st.Version, yes[st.EmergencyOff], yes[st.Locked], yes[st.ChildIsAdmin])
 	case "run":
 		runAgent(os.Args[2:])
 	case "ssh":
@@ -70,13 +96,34 @@ func main() {
 	}
 }
 
+// emergency: emergency off/on at the PC itself. Started from the menu (pkexec) there is no
+// terminal, so the result is also shown as a notification.
+func emergency(on bool) {
+	if os.Geteuid() != 0 {
+		log.Fatal(i18n.T("Please run with sudo."))
+	}
+	var b bytes.Buffer
+	err := agent.EmergencyOff("", on, agent.RunCommand, &b)
+	text := strings.TrimSpace(b.String())
+	if err != nil {
+		text = i18n.T("Not everything worked:") + "\n" + err.Error()
+	}
+	if u, e := user.LookupId(os.Getenv("PKEXEC_UID")); e == nil {
+		agent.LinuxSystem{}.Notify(u, "Hearthguard", text)
+	}
+	fmt.Println(text)
+	if err != nil {
+		os.Exit(1)
+	}
+}
+
 func setup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
-	username := fs.String("user", "", i18n.T("Linux user name of the child"))
-	key := fs.String("key", "", i18n.T("public SSH key of the parent PC (contents of ~/.ssh/id_ed25519.pub)"))
+	username := fs.String("user", "", i18n.T("Linux user name of the account to manage"))
+	key := fs.String("key", "", i18n.T("public SSH key of the main PC (contents of ~/.ssh/id_ed25519.pub)"))
 	lock := fs.Bool("lock", false, i18n.T("lock down: block installing software, system settings and admin programs"))
 	unlock := fs.Bool("unlock", false, i18n.T("lift the lockdown (without either switch it stays as it is)"))
-	rmAdmin := fs.Bool("remove-admin", false, i18n.T("remove admin rights from the child account (only if there is another admin account)"))
+	rmAdmin := fs.Bool("remove-admin", false, i18n.T("remove admin rights from the managed account (only if there is another admin account)"))
 	grub := fs.String("grub-password-file", "", i18n.T("set the GRUB password: file containing the hash (grub.pbkdf2.sha512…, e.g. from grub2-mkpasswd-pbkdf2)"))
 	fs.Parse(args)
 	if *username == "" || *key == "" {
@@ -86,7 +133,7 @@ func setup(args []string) {
 	if os.Geteuid() != 0 {
 		log.Fatal(i18n.T("Please run with sudo."))
 	}
-	o := agent.SetupOptions{User: *username, Key: *key, Run: agent.RunCommand, Out: os.Stdout, RemoveAdmin: *rmAdmin}
+	o := agent.SetupOptions{User: *username, Key: *key, Run: agent.RunCommand, Out: os.Stdout, RemoveAdmin: *rmAdmin, SudoUser: os.Getenv("SUDO_USER")}
 	if *lock || *unlock {
 		on := *lock && !*unlock
 		o.Lockdown = &on
@@ -137,7 +184,7 @@ func runAgent(args []string) {
 	defer stop()
 	go a.Serve(ctx, ln)
 	if *peerPort != 0 {
-		// without syncing, protection keeps working (the parent app distributes the
+		// without syncing, protection keeps working (the main app distributes the
 		// totals)
 		go a.RunPeers(ctx, *peerPort, 2*a.Interval) // Interval is only valid after Init
 	}

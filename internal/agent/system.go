@@ -30,9 +30,11 @@ type System interface {
 	// KillUserFlatpaks closes uid's programs from self-created Flatpak installations and
 	// returns their app IDs.
 	KillUserFlatpaks(uid uint32) []string
-	// SetLockdown creates the polkit rule for the child account (on) or removes it.
+	// SetLockdown creates the polkit rule for the managed account (on) or removes it.
 	SetLockdown(user string, on bool) error
-	// Uninstall starts the removal in a few seconds (the answer to the parent app has to
+	// IsAdmin: is the account an administrator? (Those are never locked.)
+	IsAdmin(u *user.User) bool
+	// Uninstall starts the removal in a few seconds (the answer to the main app has to
 	// get out first).
 	Uninstall() error
 }
@@ -107,15 +109,14 @@ func (s LinuxSystem) Logout(username string) error {
 // SetLocked locks the account through its expiry date. That makes automatic login (Gaming
 // Mode) fail as well – otherwise the child would be logged in again immediately.
 func (s LinuxSystem) SetLocked(username string, locked bool) error {
-	exp := ""
-	if locked {
-		exp = "1" // 2 Jan 1970 = expired
-	}
 	if s.DryRun {
 		log.Printf("[dry run] would %[2]s account %[1]s", username, map[bool]string{true: "lock", false: "unlock"}[locked])
 		return nil
 	}
-	return RunCommand("usermod", "--expiredate", exp, username)
+	if !locked {
+		return unlockAccount("", username, RunCommand)
+	}
+	return RunCommand("usermod", "--expiredate", "1", username) // 2 Jan 1970 = expired
 }
 
 func (LinuxSystem) BootClock() (string, time.Duration) {
@@ -141,7 +142,7 @@ func (s LinuxSystem) Poweroff() error {
 }
 
 // IsAdmin checks whether the account is an administrator (group wheel/sudo/admin). A
-// child account with admin rights could simply switch Hearthguard off.
+// managed account with admin rights could simply switch Hearthguard off.
 func IsAdmin(u *user.User) bool {
 	if u.Uid == "0" {
 		return true
@@ -157,6 +158,8 @@ func IsAdmin(u *user.User) bool {
 	}
 	return false
 }
+
+func (LinuxSystem) IsAdmin(u *user.User) bool { return IsAdmin(u) }
 
 func (l LinuxSystem) KillUserFlatpaks(uid uint32) []string {
 	return KillUserFlatpaks("/proc", uid, l.DryRun)

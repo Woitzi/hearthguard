@@ -58,7 +58,7 @@ func (n *fakeNet) Call(_ context.Context, host string, req protocol.Request) (pr
 	if err := agent.Forward(bytes.NewReader(b), &out, sock); err != nil {
 		return protocol.Status{}, err
 	}
-	return DecodeStatus(out.Bytes())
+	return protocol.DecodeStatus(out.Bytes())
 }
 
 func at(hm string) time.Time {

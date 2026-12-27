@@ -1,6 +1,6 @@
-// Package agent runs on the child PC: it counts time, detects games and enforces rules.
-// The parent app sends rules over SSH (see Serve/Forward). They keep applying locally
-// while the parent PC is off; the app fetches the counted time at the next contact.
+// Package agent runs on the managed PC: it counts time, detects games and enforces rules.
+// The main app sends rules over SSH (see Serve/Forward). They keep applying locally
+// while the main PC is off; the app fetches the counted time at the next contact.
 package agent
 
 import (
@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -23,8 +24,8 @@ import (
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-// Version of the agent (reported to the parent app).
-const Version = "0.8.0"
+// Version of the agent (reported to the main app).
+const Version = "0.9.0"
 
 const (
 	saveEvery = time.Minute // write pure counter changes at most this often
@@ -44,7 +45,7 @@ type Config struct {
 }
 
 // State survives restarts (/var/lib/hearthguard/state.json), so that pulling the plug or
-// the network cable does not give new time. Rules come from the parent app and keep
+// the network cable does not give new time. Rules come from the main app and keep
 // applying while its PC is off.
 type State struct {
 	DeviceID   string                    `json:"device_id"`  // the state belongs to this device
@@ -55,7 +56,7 @@ type State struct {
 	BlockedDay string                    `json:"blocked_day"`          // locked on this day
 	Peers      map[string]map[string]int `json:"peers"`                // the child's other devices: device → day → seconds
 	GroupKey   []byte                    `json:"group_key,omitempty"`  // key for syncing (peers.go)
-	PeerHosts  map[string][]string       `json:"peer_hosts,omitempty"` // device → addresses according to the parent app
+	PeerHosts  map[string][]string       `json:"peer_hosts,omitempty"` // device → addresses according to the main app
 	PeerHeard  map[string]PeerAddr       `json:"peer_heard,omitempty"` // device → address last heard from
 	Totals     map[string]int            `json:"totals"`               // counted on this device: day → seconds
 	Games      map[string]map[string]int `json:"games"`                // day → Steam AppID → seconds
@@ -75,14 +76,16 @@ type State struct {
 	// Removing: uninstalling has been requested – accept no new rules, and start it
 	// again after a restart (if the PC was switched off in between).
 	Removing bool  `json:"removing,omitempty"`
-	LastSeq  int64 `json:"last_seq"` // number of the last command applied
+	WasOff   bool  `json:"was_off,omitempty"` // emergency off at the last check
+	LastSeq  int64 `json:"last_seq"`          // number of the last command applied
 }
 
-// Agent is the main loop. Tick (timer) and Handle (commands from the parent app) may
+// Agent is the main loop. Tick (timer) and Handle (commands from the main app) may
 // arrive at the same time – mu protects the state.
 type Agent struct {
 	Cfg       Config
 	StatePath string
+	OffPath   string // emergency off ("" = next to StatePath)
 	Sys       System
 	Interval  time.Duration
 	Now       func() time.Time
@@ -118,7 +121,7 @@ type Agent struct {
 func (a *Agent) Init() error {
 	u, err := user.Lookup(a.Cfg.User)
 	if err != nil {
-		return fmt.Errorf(i18n.T("child account %q: %w"), a.Cfg.User, err)
+		return fmt.Errorf(i18n.T("managed account %q: %w"), a.Cfg.User, err)
 	}
 	uid, err := strconv.ParseUint(u.Uid, 10, 32)
 	if err != nil {
@@ -131,20 +134,26 @@ func (a *Agent) Init() error {
 	if a.Interval == 0 {
 		a.Interval = 15 * time.Second
 	}
-	if a.childAdm = IsAdmin(u); a.childAdm {
-		log.Printf("WARNING: %s is an administrator – the child could switch Hearthguard off!", u.Username)
+	if a.OffPath == "" {
+		a.OffPath = filepath.Join(filepath.Dir(a.StatePath), filepath.Base(OffPath))
+	}
+	if a.childAdm = a.Sys.IsAdmin(u); a.childAdm {
+		log.Printf("WARNING: %s is an administrator – admins are never locked, no rules apply!", u.Username)
 	}
 	a.hostname, _ = os.Hostname()
 	if err := fsutil.ReadJSON(a.StatePath, &a.st); err != nil && !errors.Is(err, os.ErrNotExist) {
-		// Corrupt state must not mean "no rules": better to lock until the parent app
+		// Corrupt state must not mean "no rules": better to lock until the main app
 		// sends new rules (limit 0 also applies to the following days).
-		log.Printf("State not readable – locking as a precaution until new rules arrive: %v", err)
-		a.st = State{DeviceID: a.Cfg.DeviceID, Configured: true}
+		// Not in an office: no time rules there.
+		log.Printf("State not readable – locking as a precaution (not in an office) until new rules arrive: %v", err)
+		_, noOffice := os.Stat(a.officeFile())
+		a.st = State{DeviceID: a.Cfg.DeviceID, Configured: true, Rules: protocol.ChildRules{Office: noOffice == nil}}
 	}
 	if a.st.DeviceID != a.Cfg.DeviceID {
 		// newly set up: the old state belongs to a different device
 		a.st = State{DeviceID: a.Cfg.DeviceID}
 	}
+	a.noticeOff()
 	a.st.ensureMaps()
 	a.setZone(a.st.TimeZone)
 	a.warned = map[string]bool{}
@@ -153,6 +162,23 @@ func (a *Agent) Init() error {
 	a.applyLockdown()
 	return nil
 }
+
+// noticeOff: pressing the emergency off (remotely or at the PC) also cancels a shutdown
+// planned before. One ordered afterwards still works, also across restarts.
+func (a *Agent) noticeOff() {
+	off := a.off()
+	if off && !a.st.WasOff {
+		log.Printf("Emergency off is active: nothing is restricted")
+		if a.st.ShutdownAt != nil {
+			a.st.ShutdownDone, a.st.ShutdownAt = a.st.ShutdownAt, nil
+		}
+	}
+	a.st.WasOff = off
+}
+
+// officeFile marks an office PC outside the state file: if that is damaged, nobody may be
+// locked out there.
+func (a *Agent) officeFile() string { return filepath.Join(filepath.Dir(a.StatePath), "office") }
 
 func (a *Agent) setZone(name string) {
 	a.loc = time.Local
@@ -224,8 +250,10 @@ func (a *Agent) Tick() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.Now()
+	a.noticeOff()
 	a.measure(now)
 	a.enforce(now)
+	a.applyLockdown() // the emergency off or admin rights may have changed
 	a.save(false)
 	if a.lockedDown() && a.active {
 		a.blockUserFlatpaks()
@@ -248,9 +276,11 @@ func (a *Agent) measure(now time.Time) {
 
 	local := a.clock(now)
 	a.st.LastKnown = local
+	a.childAdm = a.Sys.IsAdmin(a.user) // may have become an admin in the meantime
 	a.active = a.Sys.SessionActive(a.uid)
 	a.game = ""
-	if !a.active {
+	if !a.active || !a.st.Configured || a.st.Rules.Office || a.off() {
+		// office or removed: nothing is recorded; emergency off: does not use up time
 		return
 	}
 	day := protocol.Day(local)
@@ -264,7 +294,7 @@ func (a *Agent) measure(now time.Time) {
 	}
 }
 
-// Handle applies a command from the parent app, enforces it immediately and answers with
+// Handle applies a command from the main app, enforces it immediately and answers with
 // the current state. Without Desired/Release it only reports the state.
 func (a *Agent) Handle(req protocol.Request) protocol.Status {
 	var load *protocol.Load
@@ -290,13 +320,21 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 			return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: i18n.T("uninstall not started: ") + err.Error()}
 		}
 	}
+	// Emergency off: independent of the command number, whoever presses it wins.
+	if on := req.EmergencyOff; on != nil && req.DeviceID != "" {
+		log.Printf("Emergency off from the main app: %v", *on)
+		if err := setFlag(a.OffPath, *on); err != nil {
+			return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: err.Error()}
+		}
+		a.noticeOff()
+	}
 	switch d := req.Desired; {
 	case a.st.Removing && !uninstall:
 		// is being removed right now
 	case stale && !uninstall:
 		// arrived late – a newer command already applies
 	case req.Release || uninstall:
-		log.Printf("Removed by the parent app – rules deleted.")
+		log.Printf("Removed by the main app – rules deleted.")
 		a.st.Configured, a.st.Rules, a.st.Bonus, a.st.BlockedDay = false, protocol.ChildRules{}, map[string]int{}, ""
 		a.st.Peers, a.st.ShutdownAt = map[string]map[string]int{}, nil
 		a.st.GroupKey, a.st.PeerHosts, a.st.PeerHeard = nil, map[string][]string{}, map[string]PeerAddr{}
@@ -344,6 +382,12 @@ func (a *Agent) apply(d *protocol.Desired, now time.Time) {
 	for day, sec := range d.Own {
 		a.st.Totals[day] = max(a.st.Totals[day], min(max(sec, 0), 86400))
 	}
+	if err := setFlag(a.officeFile(), d.Rules.Office); err != nil {
+		log.Printf("Office marker: %v", err)
+	}
+	if d.Rules.Office { // also forget what was counted before
+		a.st.Totals, a.st.Games, a.st.Peers = map[string]int{}, map[string]map[string]int{}, map[string]map[string]int{}
+	}
 	a.st.ShutdownAt = d.ShutdownAt
 	if d.ShutdownAt != nil && a.st.ShutdownDone != nil && d.ShutdownAt.Equal(*a.st.ShutdownDone) {
 		a.st.ShutdownAt = nil // already done
@@ -351,12 +395,14 @@ func (a *Agent) apply(d *protocol.Desired, now time.Time) {
 }
 
 func (a *Agent) status(now time.Time) protocol.Status {
+	_, up := a.Sys.BootClock()
 	return protocol.Status{
 		DeviceID: a.Cfg.DeviceID, Hostname: a.hostname, Version: Version, ChildIsAdmin: a.childAdm,
 		Active: a.active, GameAppID: a.game, Locked: a.st.Locked, PeerError: a.peerErr,
 		PeerSince: a.peerSince, PeerSeen: a.peerSeen(), Addrs: localAddrs(),
 		Totals: maps.Clone(a.st.Totals), GamesToday: maps.Clone(a.st.Games[protocol.Day(a.clock(now))]),
 		ShutdownAt: a.st.ShutdownAt, ShutdownDone: a.st.ShutdownDone,
+		EmergencyOff: a.off(), Info: sysInfo("", up),
 	}
 }
 
@@ -369,7 +415,7 @@ func (a *Agent) used(day string) int {
 	return used
 }
 
-// remaining uses the same rule as the parent app – also offline.
+// remaining uses the same rule as the main app – also offline.
 func (a *Agent) remaining(local time.Time) int {
 	today := protocol.Day(local)
 	return protocol.Remaining(a.st.Rules, a.st.Bonus[today], a.st.BlockedDay == today, a.used(today), local)
@@ -403,9 +449,9 @@ func (a *Agent) setLocked(locked bool) {
 	a.st.Locked, a.lockSure = locked, true
 }
 
-// lockedDown: locked down AND set up by the parent app (removed → rule gone, added
-// again → back in place).
-func (a *Agent) lockedDown() bool { return a.Cfg.Lockdown && a.st.Configured }
+// lockedDown: locked down AND restrictions apply (device removed, emergency off or admin
+// account → rule gone).
+func (a *Agent) lockedDown() bool { return a.Cfg.Lockdown && a.restricted() }
 
 // applyLockdown writes the polkit rule – only when the state changes (always once at
 // startup).
@@ -461,8 +507,11 @@ func (a *Agent) enforce(now time.Time) {
 		clear(a.warned)
 		a.pruneDays(local)
 	}
-	if !a.st.Configured {
-		a.setLocked(false) // never locked without rules (new or removed)
+	if !a.restricted() {
+		a.setLocked(false)   // new, removed, emergency off or an admin: never locked
+		if a.st.Configured { // a shutdown is a command, not a restriction
+			a.handleShutdown(now)
+		}
 		return
 	}
 	rem := a.remaining(local)

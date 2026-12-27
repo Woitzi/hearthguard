@@ -44,6 +44,9 @@ type ChildState struct {
 }
 
 func Child(v parent.ChildView) ChildState {
+	if v.Rules.Office {
+		return ChildState{Headline: i18n.T("Office"), Detail: i18n.T("no time rules, usage times are not recorded")}
+	}
 	s := ChildState{UsedMin: v.UsedToday / 60, LimitMin: v.LimitToday / 60}
 	switch {
 	case v.Blocked:
@@ -89,8 +92,9 @@ type DeviceState struct {
 	Line     string // "playing Dota 2", "not reachable (last seen …)"
 	Error    string // error message if not reachable
 	Online   bool
-	Warning  string // e.g. the child account is an administrator
+	Warning  string // e.g. the managed account is an administrator
 	Shutdown string // "Shuts down at 20:15" or ""
+	Info     string // "Bazzite 45 · 120 of 476 GB free · …" or ""
 }
 
 // Device describes a device.
@@ -109,13 +113,18 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	case d.Status.Active:
 		s.Line, s.Online = i18n.T("logged in"), true
 	default:
-		s.Line, s.Online = i18n.T("on, child not logged in"), true
+		s.Line, s.Online = i18n.T("on, nobody logged in"), true
 	}
-	if strings.HasPrefix(d.Version, "0.5.") || strings.HasPrefix(d.Version, "0.6.") {
+	if d.Status != nil {
+		s.Info = info(d.Status.Info)
+	}
+	if d.Status != nil && d.Status.EmergencyOff {
+		s.Warning = i18n.T("EMERGENCY OFF is active – no rules apply on this PC.")
+	} else if strings.HasPrefix(d.Version, "0.5.") || strings.HasPrefix(d.Version, "0.6.") {
 		// their program-start lock can deadlock and block every program start
-		s.Warning = fmt.Sprintf(i18n.T("Agent %s can freeze this PC – run \"Set up child PC\" again to update it."), d.Version)
+		s.Warning = fmt.Sprintf(i18n.T("Agent %s can freeze this PC – run \"Set up PC\" again to update it."), d.Version)
 	} else if d.Status != nil && d.Status.ChildIsAdmin {
-		s.Warning = i18n.T("The child account has administrator rights – it could switch Hearthguard off.")
+		s.Warning = i18n.T("The account is an administrator. Admins are never locked, so no rules apply here.")
 	} else if d.Status != nil && d.Status.PeerError != "" {
 		s.Warning = i18n.T("Sync with the child's other PCs is failing: ") + d.Status.PeerError
 	} else if d.PeerWarning != "" {
@@ -125,6 +134,30 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 		s.Shutdown = i18n.T("Shuts down at ") + d.ShutdownAt.In(loc).Format("15:04")
 	}
 	return s
+}
+
+// info: overview of the PC in one line.
+func info(i *protocol.SysInfo) string {
+	if i == nil {
+		return ""
+	}
+	var parts []string
+	if i.OS != "" {
+		parts = append(parts, i.OS)
+	}
+	if i.DiskTotal > 0 {
+		parts = append(parts, fmt.Sprintf(i18n.T("%d of %d GB free"), i.DiskFree/1e9, i.DiskTotal/1e9))
+	}
+	switch h := i.UptimeSeconds / 3600; {
+	case h >= 48:
+		parts = append(parts, fmt.Sprintf(i18n.T("running for %d days"), h/24))
+	case i.UptimeSeconds > 0:
+		parts = append(parts, fmt.Sprintf(i18n.T("running for %d h"), h))
+	}
+	if i.RebootNeeded {
+		parts = append(parts, i18n.T("⟳ restart needed (update installed)"))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // Layout: identifies the children and devices. If it changes, the display is rebuilt;

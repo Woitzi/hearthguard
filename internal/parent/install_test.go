@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestInstall imitates the child PC: an "ssh" that runs the remote command locally with
+// TestInstall imitates the managed PC: an "ssh" that runs the remote command locally with
 // sh, and a "sudo" that checks the password.
 func TestInstall(t *testing.T) {
 	dir := t.TempDir()

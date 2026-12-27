@@ -18,9 +18,9 @@ import (
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-// Control path: parent app ──ssh──► "hearthguard-agent ssh" (forced command,
+// Control path: main app ──ssh──► "hearthguard-agent ssh" (forced command,
 // runs as root) ──Unix socket──► running agent. The socket belongs to root and
-// only root can read and write it – the child account cannot get to it.
+// only root can read and write it – the managed account cannot get to it.
 
 const (
 	maxRequest  = 64 << 10 // a command is never larger than this
@@ -74,7 +74,7 @@ func (a *Agent) serveConn(conn net.Conn) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(connTimeout))
 	var req protocol.Request
-	// Ignore unknown fields: a newer parent app may send more than this agent knows.
+	// Ignore unknown fields: a newer main app may send more than this agent knows.
 	dec := json.NewDecoder(io.LimitReader(conn, maxRequest))
 	if err := dec.Decode(&req); err != nil {
 		json.NewEncoder(conn).Encode(protocol.Status{Error: i18n.T("invalid command: ") + err.Error()})

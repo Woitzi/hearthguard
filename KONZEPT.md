@@ -13,6 +13,23 @@ Fernsteuerung, Installationssperre. **[fest]**
 - Öffentliches Git-Repo (Open Source). **[fest]** Lizenz: GPL-3.0. **[fest]**
 - Ehrliche Grenze: Schutz gegen Kinder, nicht gegen Profis mit physischem Zugriff und Zeit.
 
+## Zuhause und Büro **[fest, 27.12.]**
+
+Hearthguard verwaltet Linux-PCs allgemein; der Kinderschutz ist eine von zwei Arten. Beim Anlegen wird gefragt:
+
+- **Zuhause:** ein Kind mit Zeitlimits, erlaubten Uhrzeiten und Spielzeiten (alles Weitere unten).
+- **Büro:** eine Gruppe von PCs. Keine Zeitregeln, und Nutzungszeiten werden **gar nicht erst erfasst** – nicht nur
+  ausgeblendet, denn die Überwachung von Beschäftigten ist rechtlich heikel. Abriegeln, Ausschalten, Konsole,
+  Auslastung und Übersicht bleiben.
+
+Feste Sicherheitsregeln für beide, eine Folge der blockierten PCs mit 0.5.0/0.6.0:
+
+1. Ein Administrator wird nie gesperrt oder abgemeldet.
+2. Die Einrichtung ändert nichts, wenn sich danach kein anderes Admin-Konto am PC anmelden könnte.
+3. Der Not-Aus hebt alles auf – aus der Ferne oder direkt am PC, ohne Netzwerk und ohne funktionierenden Agenten.
+
+Nächste Schritte **[Vorschlag]**: Updates und Neustart aus der Ferne, Flatpaks an eine Gruppe verteilen.
+
 ## Funktionen
 
 ### Grundwünsche **[fest]**
@@ -66,7 +83,7 @@ Unter Linux darf ein normaler Benutzer ohnehin keine Systemdateien ändern. Die 
 | Lücke | Gegenmittel |
 |---|---|
 | Kind ist Admin (Gruppe `wheel`/`sudo`) – Bazzite/Fedora-Standard für den ersten Benutzer | Eigenes Kinderkonto ohne Admin-Gruppe; Autologin (Gaming Mode) auf dieses Konto |
-| polkit-Aktionen (Flatpak-, rpm-ostree-, PackageKit-Installation, Systemeinstellungen) | `/etc/polkit-1/rules.d/00-hearthguard.rules`: Freigabeliste fürs Kinderkonto (Ausschalten, WLAN, USB-Sticks, Ton, Energie) – alles andere „nein“; wird beim Entfernen gelöscht |
+| polkit-Aktionen (Flatpak-, rpm-ostree-, PackageKit-Installation, Systemeinstellungen) | `/etc/polkit-1/rules.d/00-hearthguard.rules`: Freigabeliste fürs Kinderkonto (Ausschalten, WLAN, USB-Sticks, Ton, Energie) – Installieren, Systemeinstellungen und Admin-Programme brauchen ein Admin-Passwort, alles andere „nein“; wird beim Entfernen gelöscht |
 | `flatpak install --user` braucht **keinen** Admin | Bazzite hat die malcontent-Schnittstelle nicht → Installieren geht, aber der Agent beendet Programme aus Benutzer-Installationen (erkannt an `.flatpak-info`, `app-path` im Home-Ordner) |
 | AppImages, entpackte Programme, `distrobox`/`podman` im Home-Ordner | Offen. Der erste Versuch (Programmstart-Sperre, siehe unten) wurde entfernt. `noexec` auf /home geht nicht, weil Steam-Spiele im Home liegen. |
 | GRUB-Menü: Startparameter ändern → root-Shell | GRUB-Passwort setzen |

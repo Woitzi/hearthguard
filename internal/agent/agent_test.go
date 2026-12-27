@@ -152,7 +152,7 @@ func TestSocket(t *testing.T) {
 		t.Fatal("lock not set immediately via the socket")
 	}
 	out.Reset()
-	// unknown fields (newer parent app) are ignored, broken JSON is not
+	// unknown fields (newer main app) are ignored, broken JSON is not
 	agent.Forward(strings.NewReader(`{"new_in_a_later_version":1}`), &out, sock)
 	st = protocol.Status{}
 	if json.Unmarshal(out.Bytes(), &st); st.Error != "" || st.DeviceID != "dev" {
@@ -177,7 +177,7 @@ func TestSetup(t *testing.T) {
 	os.MkdirAll(filepath.Dir(ak), 0o700)
 	os.WriteFile(ak, []byte("ssh-ed25519 AAAAotherKey admin\n"+key+"\n"), 0o600)
 	var ran []string
-	o := agent.SetupOptions{User: me.Username, Key: key, Root: root,
+	o := agent.SetupOptions{SudoUser: "boss", User: me.Username, Key: key, Root: root,
 		Run: func(n string, a ...string) error { ran = append(ran, n+" "+strings.Join(a, " ")); return nil }}
 	if err := agent.Setup(o); err != nil {
 		t.Fatal(err)

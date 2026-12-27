@@ -60,7 +60,7 @@ func TestDeviceAndNotices(t *testing.T) {
 	}
 	old := on
 	old.Version = "0.6.0"
-	if s := Device(old, time.Local); !strings.Contains(s.Warning, "Set up child PC") {
+	if s := Device(old, time.Local); !strings.Contains(s.Warning, "Set up PC") {
 		t.Errorf("no warning about the old agent: %+v", s)
 	}
 	off := on

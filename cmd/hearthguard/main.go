@@ -1,5 +1,5 @@
-// hearthguard: parent program for the command line (the Qt app uses the same core). Talks
-// to the child PCs over SSH.
+// hearthguard: main program for the command line (the Qt app uses the same core). Talks
+// to the managed PCs over SSH.
 package main
 
 import (
@@ -19,24 +19,27 @@ import (
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
-var usage = i18n.T(`Hearthguard – parent program
+var usage = i18n.T(`Hearthguard – main program
 
   hearthguard status                      sync and show all devices
   hearthguard add-child NAME MINUTES      add a child with a daily limit
+  hearthguard add-office NAME             add an office group (no time rules, no usage times)
   hearthguard rules CHILD MINUTES [FROM UNTIL]   limit and time window (HH:MM)
-  hearthguard add-device ADDRESS CHILD    add a child PC that is already set up
+  hearthguard add-device ADDRESS CHILD    add a managed PC that is already set up
   hearthguard time CHILD +30|-15          give/take time for today
   hearthguard lock CHILD                  lock for today (logs out immediately)
   hearthguard unlock CHILD
   hearthguard shutdown DEVICE [MINUTES]   shut down (now or in X min)
   hearthguard cancel-shutdown DEVICE
+  hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
+  hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
-  hearthguard uninstall DEVICE            remove Hearthguard from the child PC completely
-  hearthguard uninstall-all yes           … from all child PCs
+  hearthguard uninstall DEVICE            remove Hearthguard from the managed PC completely
+  hearthguard uninstall-all yes           … from all managed PCs
   hearthguard remove-child CHILD
-  hearthguard console DEVICE [ADMIN]      SSH console to the child PC's admin account
+  hearthguard console DEVICE [ADMIN]      SSH console to the managed PC's admin account
                                           (give ADMIN once, it is remembered)
-  hearthguard setup-command               show the command for a new child PC
+  hearthguard setup-command               show the command for a new managed PC
   hearthguard language auto|de|en         language of the app and the command line
 
 CHILD/DEVICE: name, ID or (for devices) address.
@@ -54,7 +57,7 @@ var german = map[string]string{
 	"kind-neu": "add-child", "kind-weg": "remove-child", "regeln": "rules", "zeit": "time",
 	"geraet-neu": "add-device", "geraet-weg": "remove-device", "sperren": "lock", "freigeben": "unlock",
 	"aus": "shutdown", "aus-abbrechen": "cancel-shutdown", "konsole": "console", "einrichten": "setup-command",
-	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language",
+	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
 
 // args reads the arguments of a command; missing ones are reported as an error.
@@ -104,8 +107,8 @@ func run(cmdline []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf(i18n.T("On the child PC (copy the hearthguard-agent program there, then run):\n\n")+
-			i18n.T("  sudo ./hearthguard-agent setup -lock -remove-admin -user CHILDACCOUNT -key '%s'\n\n")+
+		fmt.Printf(i18n.T("On the managed PC (copy the hearthguard-agent program there, then run):\n\n")+
+			i18n.T("  sudo ./hearthguard-agent setup -lock -remove-admin -user ACCOUNT -key '%s'\n\n")+
 			i18n.T("Then here: hearthguard add-device ADDRESS CHILD\n"), key)
 		return nil
 	}
@@ -165,6 +168,19 @@ func run(cmdline []string) error {
 		}
 		_, err = h.AddChild(name, m)
 		return err
+	case "add-office":
+		name, err := a.at(1)
+		if err != nil {
+			return err
+		}
+		_, err = h.AddOffice(name)
+		return err
+	case "emergency-off", "emergency-on":
+		on := cmd == "emergency-off"
+		if who, _ := a.at(1); who == "all" || who == "alle" {
+			return h.EmergencyOffAll(ctx, on)
+		}
+		return withDevice(func(id string) error { return h.EmergencyOff(ctx, id, on) })
 	case "rules":
 		return withChild(func(id string) error {
 			m, err := a.minutes(2)
@@ -233,7 +249,7 @@ func run(cmdline []string) error {
 		return withDevice(func(id string) error { return h.UninstallDevice(ctx, id) })
 	case "uninstall-all":
 		if ok, _ := a.at(1); ok != "yes" && ok != "ja" {
-			return errors.New(i18n.T("this removes Hearthguard from ALL child PCs – confirm with: hearthguard uninstall-all yes"))
+			return errors.New(i18n.T("this removes Hearthguard from ALL managed PCs – confirm with: hearthguard uninstall-all yes"))
 		}
 		return h.UninstallAll(ctx)
 	case "remove-device":
@@ -255,7 +271,7 @@ func cmpErr(err error, msg string) error {
 func printStatus(h *parent.Household) {
 	for _, c := range h.Children() {
 		s := view.Child(c)
-		fmt.Printf("%s: %s – %s\n", c.Name, s.Headline, s.Detail)
+		fmt.Printf("%s: %s\n", c.Name, strings.Trim(s.Headline+" – "+s.Detail, " –"))
 		if s.Games != "" {
 			fmt.Println("  " + s.Games)
 		}
@@ -269,6 +285,9 @@ func printStatus(h *parent.Household) {
 				line += " · " + ds.Shutdown
 			}
 			fmt.Println(line)
+			if ds.Info != "" {
+				fmt.Println("    " + ds.Info)
+			}
 			if ds.Warning != "" {
 				fmt.Println("    ⚠ " + ds.Warning)
 			}

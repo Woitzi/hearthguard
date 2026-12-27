@@ -5,19 +5,25 @@ var de = map[string]string{
 	`Hearthguard agent `: `Hearthguard-Agent `,
 	`
 
-  sudo hearthguard-agent setup -user CHILDACCOUNT -key "ssh-ed25519 AAAA…"
-        set up a child PC: service, SSH access for Hearthguard commands only
+  sudo hearthguard-agent setup -user ACCOUNT -key "ssh-ed25519 AAAA…"
+        set up a managed PC: service, SSH access for Hearthguard commands only
+  sudo hearthguard-agent status        what applies on this PC right now
+  sudo hearthguard-agent emergency-off lift all restrictions, even if the agent hangs
+  sudo hearthguard-agent emergency-on  switch Hearthguard on again
   sudo hearthguard-agent uninstall     remove Hearthguard from this PC
   hearthguard-agent run [-dry-run]     service (started by systemd)
-  hearthguard-agent ssh                pass on a command from the parent app
+  hearthguard-agent ssh                pass on a command from the main app
                                        (called over SSH, not by hand)
 `: `
 
-  sudo hearthguard-agent setup -user KINDERKONTO -key "ssh-ed25519 AAAA…"
-        Kinder-PC einrichten: Dienst, SSH-Zugang nur für Hearthguard-Befehle
+  sudo hearthguard-agent setup -user KONTO -key "ssh-ed25519 AAAA…"
+        PC einrichten: Dienst, SSH-Zugang nur für Hearthguard-Befehle
+  sudo hearthguard-agent status        was auf diesem PC gerade gilt
+  sudo hearthguard-agent not-aus       alle Sperren aufheben, auch wenn der Agent hängt
+  sudo hearthguard-agent not-aus-ende  Hearthguard wieder einschalten
   sudo hearthguard-agent entfernen     Hearthguard von diesem PC entfernen
   hearthguard-agent run [-dry-run]     Dienst (startet systemd)
-  hearthguard-agent ssh                Befehl der Eltern-App weiterreichen
+  hearthguard-agent ssh                Befehl der Haupt-App weiterreichen
                                        (wird per SSH aufgerufen, nicht von Hand)
 `,
 	"sudo hearthguard-agent uninstall – removes Hearthguard from this PC immediately (takes no arguments)": "sudo hearthguard-agent entfernen – entfernt Hearthguard sofort von diesem PC (keine weiteren Angaben)",
@@ -25,11 +31,10 @@ var de = map[string]string{
 	"Not everything was removed:\n%v":                                                                        "Nicht alles entfernt:\n%v",
 	"Hearthguard has been removed.":                                                                          "Hearthguard ist entfernt.",
 	"control socket of the agent":                                                                            "Steuer-Socket des Agenten",
-	"Linux user name of the child":                                                                           "Linux-Benutzername des Kindes",
-	"public SSH key of the parent PC (contents of ~/.ssh/id_ed25519.pub)":                                    "öffentlicher SSH-Schlüssel des Eltern-PCs (Inhalt von ~/.ssh/id_ed25519.pub)",
+	"public SSH key of the main PC (contents of ~/.ssh/id_ed25519.pub)":                                      "öffentlicher SSH-Schlüssel des Haupt-PCs (Inhalt von ~/.ssh/id_ed25519.pub)",
 	"lock down: block installing software, system settings and admin programs":                               "abriegeln: Installieren, Systemeinstellungen, Admin-Programme sperren",
 	"lift the lockdown (without either switch it stays as it is)":                                            "Abriegeln wieder aufheben (ohne beide Schalter bleibt es, wie es ist)",
-	"remove admin rights from the child account (only if there is another admin account)":                    "Admin-Rechte des Kinderkontos entfernen (nur wenn es ein anderes Admin-Konto gibt)",
+	"remove admin rights from the managed account (only if there is another admin account)":                  "Admin-Rechte des Zielkontos entfernen (nur wenn es ein anderes Admin-Konto gibt)",
 	"set the GRUB password: file containing the hash (grub.pbkdf2.sha512…, e.g. from grub2-mkpasswd-pbkdf2)": "GRUB-Passwort setzen: Datei mit dem Hash (grub.pbkdf2.sha512…, z. B. von grub2-mkpasswd-pbkdf2)",
 	"Setup failed: %v":   "Einrichtung fehlgeschlagen: %v",
 	"configuration file": "Konfigurationsdatei",
@@ -41,66 +46,71 @@ var de = map[string]string{
 	"Configuration %s: %v (run \"hearthguard-agent setup\" first)": "Konfiguration %s: %v (zuerst „hearthguard-agent setup“ ausführen)",
 	"The agent must run as root (or use -dry-run for testing).":    "Der Agent muss als root laufen (oder mit -dry-run testen).",
 	"Control socket %s: %v": "Steuer-Socket %s: %v",
-	`Hearthguard – parent program
+	`Hearthguard – main program
 
   hearthguard status                      sync and show all devices
   hearthguard add-child NAME MINUTES      add a child with a daily limit
+  hearthguard add-office NAME             add an office group (no time rules, no usage times)
   hearthguard rules CHILD MINUTES [FROM UNTIL]   limit and time window (HH:MM)
-  hearthguard add-device ADDRESS CHILD    add a child PC that is already set up
+  hearthguard add-device ADDRESS CHILD    add a managed PC that is already set up
   hearthguard time CHILD +30|-15          give/take time for today
   hearthguard lock CHILD                  lock for today (logs out immediately)
   hearthguard unlock CHILD
   hearthguard shutdown DEVICE [MINUTES]   shut down (now or in X min)
   hearthguard cancel-shutdown DEVICE
+  hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
+  hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
-  hearthguard uninstall DEVICE            remove Hearthguard from the child PC completely
-  hearthguard uninstall-all yes           … from all child PCs
+  hearthguard uninstall DEVICE            remove Hearthguard from the managed PC completely
+  hearthguard uninstall-all yes           … from all managed PCs
   hearthguard remove-child CHILD
-  hearthguard console DEVICE [ADMIN]      SSH console to the child PC's admin account
+  hearthguard console DEVICE [ADMIN]      SSH console to the managed PC's admin account
                                           (give ADMIN once, it is remembered)
-  hearthguard setup-command               show the command for a new child PC
+  hearthguard setup-command               show the command for a new managed PC
   hearthguard language auto|de|en         language of the app and the command line
 
 CHILD/DEVICE: name, ID or (for devices) address.
-`: `Hearthguard – Eltern-Programm
+`: `Hearthguard – Programm für den Haupt-PC
 
   hearthguard status                      alle Geräte abgleichen und anzeigen
   hearthguard kind-neu NAME MINUTEN       Kind mit Tageslimit anlegen
+  hearthguard buero-neu NAME              Büro-Gruppe anlegen (keine Zeitregeln, keine Nutzungszeiten)
   hearthguard regeln KIND MINUTEN [VON BIS]   Limit und Zeitfenster (HH:MM)
-  hearthguard geraet-neu ADRESSE KIND     eingerichteten Kinder-PC hinzufügen
+  hearthguard geraet-neu ADRESSE KIND     eingerichteten Ziel-PC hinzufügen
   hearthguard zeit KIND +30|-15           Zeit für heute geben/nehmen
   hearthguard sperren KIND                für heute sperren (meldet sofort ab)
   hearthguard freigeben KIND
   hearthguard aus GERÄT [MINUTEN]         ausschalten (sofort oder in X Min)
   hearthguard aus-abbrechen GERÄT
+  hearthguard not-aus GERÄT|alle          alle Sperren bis auf Weiteres aufheben
+  hearthguard not-aus-ende GERÄT|alle     Regeln wieder einschalten
   hearthguard geraet-weg GERÄT [erzwingen]  Gerät freigeben und entfernen
-  hearthguard deinstallieren GERÄT        Hearthguard ganz vom Kinder-PC entfernen
-  hearthguard alle-deinstallieren ja      … von allen Kinder-PCs
+  hearthguard deinstallieren GERÄT        Hearthguard ganz vom Ziel-PC entfernen
+  hearthguard alle-deinstallieren ja      … von allen Ziel-PCs
   hearthguard kind-weg KIND
-  hearthguard konsole GERÄT [ADMIN]       SSH-Konsole zum Admin-Konto des Kinder-PCs
+  hearthguard konsole GERÄT [ADMIN]       SSH-Konsole zum Admin-Konto des Ziel-PCs
                                           (ADMIN einmal angeben, wird gemerkt)
-  hearthguard einrichten                  Befehl für einen neuen Kinder-PC zeigen
+  hearthguard einrichten                  Befehl für einen neuen Ziel-PC zeigen
   hearthguard sprache auto|de|en          Sprache von App und Kommandozeile
 
 KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 `,
 	"Error:": "Fehler:",
-	"too few arguments – run \"hearthguard\" without arguments for help":                        "zu wenige Angaben – siehe „hearthguard“ ohne Angaben",
-	"%q: give the minutes as a number":                                                          "%q: Minuten als Zahl angeben",
-	"On the child PC (copy the hearthguard-agent program there, then run):\n\n":                 "Auf dem Kinder-PC (Programm hearthguard-agent dorthin kopieren, dann):\n\n",
-	"  sudo ./hearthguard-agent setup -lock -remove-admin -user CHILDACCOUNT -key '%s'\n\n":     "  sudo ./hearthguard-agent setup -lock -remove-admin -user KINDERKONTO -key '%s'\n\n",
-	"Then here: hearthguard add-device ADDRESS CHILD\n":                                         "Danach hier: hearthguard geraet-neu ADRESSE KIND\n",
-	"\nNot reachable (the rules still apply there):\n ":                                         "\nNicht erreichbar (Regeln gelten dort trotzdem weiter):\n ",
-	"minutes must be 0 or more":                                                                 "Minuten ab 0 angeben",
-	"admin account unknown – give it once: hearthguard console DEVICE ADMINACCOUNT":             "Admin-Konto unbekannt – einmal angeben: hearthguard konsole GERÄT ADMINKONTO",
-	"this removes Hearthguard from ALL child PCs – confirm with: hearthguard uninstall-all yes": "entfernt Hearthguard von ALLEN Kinder-PCs – bestätigen mit: hearthguard alle-deinstallieren ja",
-	"Cannot open the household:\n":                                                              "Haushalt kann nicht geöffnet werden:\n",
-	"Actions":                                                                                   "Aktionen",
-	"Refresh":                                                                                   "Aktualisieren",
-	"Add child":                                                                                 "Kind hinzufügen",
-	"Add device":                                                                                "Gerät hinzufügen",
-	"Set up child PC":                                                                           "Kinder-PC einrichten",
-	"Uninstall all":                                                                             "Alle deinstallieren",
+	"too few arguments – run \"hearthguard\" without arguments for help":                          "zu wenige Angaben – siehe „hearthguard“ ohne Angaben",
+	"%q: give the minutes as a number":                                                            "%q: Minuten als Zahl angeben",
+	"On the managed PC (copy the hearthguard-agent program there, then run):\n\n":                 "Auf dem Ziel-PC (Programm hearthguard-agent dorthin kopieren, dann):\n\n",
+	"  sudo ./hearthguard-agent setup -lock -remove-admin -user ACCOUNT -key '%s'\n\n":            "  sudo ./hearthguard-agent setup -lock -remove-admin -user KONTO -key '%s'\n\n",
+	"Then here: hearthguard add-device ADDRESS CHILD\n":                                           "Danach hier: hearthguard geraet-neu ADRESSE KIND\n",
+	"\nNot reachable (the rules still apply there):\n ":                                           "\nNicht erreichbar (Regeln gelten dort trotzdem weiter):\n ",
+	"minutes must be 0 or more":                                                                   "Minuten ab 0 angeben",
+	"admin account unknown – give it once: hearthguard console DEVICE ADMINACCOUNT":               "Admin-Konto unbekannt – einmal angeben: hearthguard konsole GERÄT ADMINKONTO",
+	"this removes Hearthguard from ALL managed PCs – confirm with: hearthguard uninstall-all yes": "entfernt Hearthguard von ALLEN Ziel-PCs – bestätigen mit: hearthguard alle-deinstallieren ja",
+	"Cannot open the household:\n":                                                                "Haushalt kann nicht geöffnet werden:\n",
+	"Actions":                                                                                     "Aktionen",
+	"Refresh":                                                                                     "Aktualisieren",
+	"Add device":                                                                                  "Gerät hinzufügen",
+	"Set up PC":                                                                                   "PC einrichten",
+	"Uninstall all":                                                                               "Alle deinstallieren",
 	"Hearthguard keeps running in the background. Quit it from the system tray icon.": "Hearthguard läuft im Hintergrund weiter. Beenden über das Symbol in der Kontrollleiste.",
 	"Open":           "Öffnen",
 	"Start at login": "Bei der Anmeldung starten",
@@ -110,9 +120,7 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	" – done":                         " – erledigt",
 	" – not everything worked":        " – nicht alles hat geklappt",
 	"<h3>Welcome to Hearthguard</h3>": "<h3>Willkommen bei Hearthguard</h3>",
-	"<p>1. <b>Add child</b> – name and daily screen time.</p>":                                                      "<p>1. <b>Kind hinzufügen</b> – Name und tägliche Bildschirmzeit.</p>",
-	"<p>2. <b>Set up child PC</b> – installs Hearthguard on the child PC over SSH and assigns it to the child.</p>": "<p>2. <b>Kinder-PC einrichten</b> – installiert Hearthguard per SSH auf dem Kinder-PC und ordnet ihn dem Kind zu.</p>",
-	"<p>(<b>Add device</b> is only for PCs that are already set up.)</p>":                                           "<p>(<b>Gerät hinzufügen</b> ist nur für PCs, die schon eingerichtet sind.)</p>",
+	"<p>(<b>Add device</b> is only for PCs that are already set up.)</p>": "<p>(<b>Gerät hinzufügen</b> ist nur für PCs, die schon eingerichtet sind.)</p>",
 	"+%d min":                       "+%d Min",
 	"Give %d minutes":               "%d Minuten geben",
 	"−%d min":                       "−%d Min",
@@ -121,10 +129,7 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Rules …":                       "Regeln …",
 	"Daily limit and allowed hours": "Tageslimit und erlaubte Uhrzeiten",
 	"Remove":                        "Entfernen",
-	"Remove child (remove all of its devices first)": "Kind entfernen (erst alle Geräte entfernen)",
-	"Remove child \"": "Kind „",
-	"\"?":             "“ entfernen?",
-	"Remove child":    "Kind entfernen",
+	"\"?":                           "“ entfernen?",
 	"<i>No device yet – assign one with \"Add device\".</i>": "<i>Noch kein Gerät – über „Gerät hinzufügen“ zuordnen.</i>",
 	"now":                         "sofort",
 	"in 5 min":                    "in 5 Min",
@@ -137,7 +142,7 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Schedule shutdown": "Ausschalten planen",
 	"Cancel":            "Abbrechen",
 	"Cancel shutdown":   "Ausschalten abbrechen",
-	"Remove device (the child PC is released)": "Gerät entfernen (der Kinder-PC wird dabei freigegeben)",
+	"Remove device (the managed PC is released)": "Gerät entfernen (der Ziel-PC wird dabei freigegeben)",
 	"Uninstall": "Deinstallieren",
 	"Remove Hearthguard from this PC completely": "Hearthguard ganz von diesem PC entfernen",
 	"Console": "Konsole",
@@ -158,17 +163,17 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Console for ":                      "Konsole zu ",
 	" opened – enter the password in the terminal": " geöffnet – Passwort im Terminal eingeben",
 	"Open console: ": "Konsole öffnen: ",
-	"\n\nAll locks, the service and this app's access will be deleted there. ":         "\n\nAlle Sperren, der Dienst und der Zugang dieser App werden dort gelöscht. ",
-	"SSH stays on, and admin rights taken from the child account are not given back. ": "SSH bleibt an, und entzogene Admin-Rechte des Kinderkontos bleiben entzogen. ",
-	"A boot menu password set before version 0.6.0 stays as well.":                     "Ein Startmenü-Passwort, das vor Version 0.6.0 gesetzt wurde, bleibt ebenfalls.",
-	"Uninstall Hearthguard from ":                                                      "Hearthguard von ",
-	"?":                                                                                " deinstallieren?",
-	"No child PC is registered.":                                                       "Es ist kein Kinder-PC eingetragen.",
-	"Uninstall Hearthguard from ALL child PCs?\n\n":                                    "Hearthguard von ALLEN Kinder-PCs deinstallieren?\n\n",
-	": remove this device? The child PC is released (no more rules).":                  " entfernen? Der Kinder-PC wird dabei freigegeben (keine Regeln mehr).",
-	"Remove device":                                                                    "Gerät entfernen",
-	"\n\nRemove it anyway? The child PC then keeps enforcing the ":                     "\n\nTrotzdem entfernen? Der Kinder-PC sperrt dann weiter nach den ",
-	"last rules until Hearthguard is uninstalled there.":                               "letzten Regeln, bis Hearthguard dort deinstalliert wird.",
+	"\n\nAll locks, the service and this app's access will be deleted there. ":           "\n\nAlle Sperren, der Dienst und der Zugang dieser App werden dort gelöscht. ",
+	"SSH stays on, and admin rights taken from the managed account are not given back. ": "SSH bleibt an, und entzogene Admin-Rechte des Zielkontos bleiben entzogen. ",
+	"A boot menu password set before version 0.6.0 stays as well.":                       "Ein Startmenü-Passwort, das vor Version 0.6.0 gesetzt wurde, bleibt ebenfalls.",
+	"Uninstall Hearthguard from ":  "Hearthguard von ",
+	"?":                            " deinstallieren?",
+	"No managed PC is registered.": "Es ist kein Ziel-PC eingetragen.",
+	"Uninstall Hearthguard from ALL managed PCs?\n\n":                   "Hearthguard von ALLEN Ziel-PCs deinstallieren?\n\n",
+	": remove this device? The managed PC is released (no more rules).": " entfernen? Der Ziel-PC wird dabei freigegeben (keine Regeln mehr).",
+	"Remove device": "Gerät entfernen",
+	"\n\nRemove it anyway? The managed PC then keeps enforcing the ": "\n\nTrotzdem entfernen? Der Ziel-PC sperrt dann weiter nach den ",
+	"last rules until Hearthguard is uninstalled there.":             "letzten Regeln, bis Hearthguard dort deinstalliert wird.",
 	" min":                               " Min",
 	"e.g. Mia":                           "z. B. Mia",
 	"Screen time per day:":               "Bildschirmzeit pro Tag:",
@@ -177,48 +182,40 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Allowed from:":                      "Erlaubt ab:",
 	"Allowed until:":                     "Erlaubt bis:",
 	"Save rules":                         "Regeln speichern",
-	"Please add a child first.":          "Bitte zuerst ein Kind hinzufügen.",
 	"Host name or IP, e.g. 192.168.1.50": "Rechnername oder IP, z. B. 192.168.1.50",
-	"The child PC must already be set up (see \"Set up child PC\").": "Der Kinder-PC muss schon eingerichtet sein (siehe „Kinder-PC einrichten“).",
+	"The managed PC must already be set up (see \"Set up PC\").": "Der Ziel-PC muss schon eingerichtet sein (siehe „PC einrichten“).",
 	"Address:":    "Adresse:",
 	"Belongs to:": "Gehört zu:",
-	"Your account on the child PC (with sudo rights)": "Ihr Konto auf dem Kinder-PC (mit sudo-Rechten)",
-	"is not stored":                   "wird nicht gespeichert",
-	"The child's user name, e.g. mia": "Benutzername des Kindes, z. B. mia",
-	"Block installing software and system settings (recommended)":                                      "Installieren und Systemeinstellungen sperren (empfohlen)",
-	"The child cannot install anything, change system services, the clock or the firewall, or start\n": "Kind darf nichts installieren, keine Systemdienste, Uhrzeit oder Firewall ändern und keine\n",
-	"admin programs. Wi-Fi, shutting down, USB sticks and sound stay allowed.\n":                       "Admin-Programme starten. WLAN, Ausschalten, USB-Sticks und Ton bleiben erlaubt.\n",
-	"Self-installed Flatpaks (possible without admin) are closed when they start.":                     "Selbst installierte Flatpaks (ohne Admin möglich) werden beim Start beendet.",
-	"Remove admin rights from the child account":                                                       "Admin-Rechte des Kinderkontos entfernen",
-	"Only if there is another admin account on the child PC (e.g. yours).":                             "Nur wenn es auf dem Kinder-PC noch ein anderes Admin-Konto gibt (z. B. Ihres).",
-	"leave empty = do not change":                                                                      "leer lassen = nicht ändern",
-	"Protects the boot menu: starting needs no password, but editing entries (and thereby\n":           "Schützt das Startmenü: Starten geht ohne Passwort, Einträge ändern (und damit\n",
-	"bypassing Hearthguard) does. Keep it safe – it can only be reset at the child PC.":                "Hearthguard umgehen) nur mit diesem Passwort. Gut aufheben – es lässt sich nur am Kinder-PC zurücksetzen.",
-	"Repeat the boot menu password":                                                                    "Startmenü-Passwort wiederholen",
-	"Hearthguard is copied to the child PC over SSH and set up there. ":                                "Hearthguard wird über SSH auf den Kinder-PC übertragen und dort eingerichtet. ",
-	"SSH must be enabled on the child PC – run this once in a terminal there:<br>":                     "Dafür muss SSH auf dem Kinder-PC eingeschaltet sein – einmalig dort im Terminal:<br>",
+	"Your account on the managed PC (with sudo rights)": "Ihr Konto auf dem Ziel-PC (mit sudo-Rechten)",
+	"is not stored": "wird nicht gespeichert",
+	"Block installing software and system settings (recommended)":                            "Installieren und Systemeinstellungen sperren (empfohlen)",
+	"Remove admin rights from the managed account":                                           "Admin-Rechte des Zielkontos entfernen",
+	"leave empty = do not change":                                                            "leer lassen = nicht ändern",
+	"Protects the boot menu: starting needs no password, but editing entries (and thereby\n": "Schützt das Startmenü: Starten geht ohne Passwort, Einträge ändern (und damit\n",
+	"bypassing Hearthguard) does. Keep it safe – it can only be reset at the managed PC.":    "Hearthguard umgehen) nur mit diesem Passwort. Gut aufheben – es lässt sich nur am Ziel-PC zurücksetzen.",
+	"Repeat the boot menu password":                                                          "Startmenü-Passwort wiederholen",
+	"Hearthguard is copied to the managed PC over SSH and set up there. ":                    "Hearthguard wird über SSH auf den Ziel-PC übertragen und dort eingerichtet. ",
+	"SSH must be enabled on the managed PC – run this once in a terminal there:<br>":         "Dafür muss SSH auf dem Ziel-PC eingeschaltet sein – einmalig dort im Terminal:<br>",
 	"Admin account:":                            "Admin-Konto:",
 	"Password:":                                 "Passwort:",
-	"Child account:":                            "Kinderkonto:",
+	"Managed account:":                          "Zielkonto:",
 	"Boot menu password:":                       "Startmenü-Passwort:",
 	"Set up without SSH (show command) …":       "Ohne SSH einrichten (Befehl anzeigen) …",
 	"The two boot menu passwords do not match.": "Die beiden Startmenü-Passwörter stimmen nicht überein.",
 	"set up, but assigning it failed (do it later with \"Add device\"): %w":                                          "eingerichtet, aber Zuordnen fehlgeschlagen (später über „Gerät hinzufügen“): %w",
-	"Child PC set up and assigned.\n\n":                                                                              "Kinder-PC eingerichtet und zugeordnet.\n\n",
-	"To connect to the child PCs, this PC needs ":                                                                    "Für die Verbindung zu den Kinder-PCs braucht dieser PC ",
+	"PC set up and assigned.\n\n":                                                                                    "PC eingerichtet und zugeordnet.\n\n",
+	"To connect to the managed PCs, this PC needs ":                                                                  "Für die Verbindung zu den Ziel-PCs braucht dieser PC ",
 	"an SSH key.\n\nCreate one in a terminal with:\n  ssh-keygen -t ed25519\n\n(Confirm the questions with Enter.) ": "einen SSH-Schlüssel.\n\nIm Terminal anlegen mit:\n  ssh-keygen -t ed25519\n\n(Fragen mit Enter bestätigen.) ",
 	"Then open this dialog again.":                                                                                   "Danach diesen Dialog erneut öffnen.",
-	"sudo ./hearthguard-agent setup -lock -remove-admin -user CHILDACCOUNT -key '":                                   "sudo ./hearthguard-agent setup -lock -remove-admin -user KINDERKONTO -key '",
-	"<p><b>Once on every child PC:</b></p><ol>":                                                                      "<p><b>Einmalig auf jedem Kinder-PC:</b></p><ol>",
-	"<li>The child needs its own account <b>without</b> administrator rights.</li>":                                  "<li>Das Kind braucht ein eigenes Konto <b>ohne</b> Administrator-Rechte.</li>",
-	"<li>Copy the program <code>hearthguard-agent</code> to the child PC (e.g. on a USB stick).</li>":                "<li>Das Programm <code>hearthguard-agent</code> auf den Kinder-PC kopieren (z. B. per USB-Stick).</li>",
-	"<li>Run this command in a terminal in that folder – replace <code>CHILDACCOUNT</code> with the ":                "<li>Dort im Terminal in dessen Ordner diesen Befehl ausführen – <code>KINDERKONTO</code> durch den ",
-	"child's user name:</li></ol>":                                                                                   "Benutzernamen des Kindes ersetzen:</li></ol>",
+	"sudo ./hearthguard-agent setup -lock -remove-admin -user ACCOUNT -key '":                                        "sudo ./hearthguard-agent setup -lock -remove-admin -user KONTO -key '",
+	"<p><b>Once on every managed PC:</b></p><ol>":                                                                    "<p><b>Einmalig auf jedem Ziel-PC:</b></p><ol>",
+	"<li>Copy the program <code>hearthguard-agent</code> to the managed PC (e.g. on a USB stick).</li>":              "<li>Das Programm <code>hearthguard-agent</code> auf den Ziel-PC kopieren (z. B. per USB-Stick).</li>",
+	"<li>Run this command in a terminal in that folder – replace <code>ACCOUNT</code> with the ":                     "<li>Dort im Terminal in dessen Ordner diesen Befehl ausführen – <code>KONTO</code> durch den ",
 	"The command sets up the service and allows this PC to run <b>only</b> ":                                         "Der Befehl richtet den Dienst ein und erlaubt diesem PC per SSH <b>nur</b> ",
 	"Hearthguard commands over SSH – no login, no command line. Then use \"Add device\" here.":                       "Hearthguard-Befehle – keine Anmeldung, keine Kommandozeile. Danach hier „Gerät hinzufügen“.",
-	"Copy command":         "Befehl kopieren",
-	"Copied ✓":             "Kopiert ✓",
-	"child account %q: %w": "Kinderkonto %q: %w",
+	"Copy command":           "Befehl kopieren",
+	"Copied ✓":               "Kopiert ✓",
+	"managed account %q: %w": "Zielkonto %q: %w",
 	"command is meant for a different device":                          "Befehl gilt einem anderen Gerät",
 	"uninstall not started: ":                                          "Deinstallation nicht gestartet: ",
 	"Program not allowed":                                              "Programm nicht erlaubt",
@@ -241,19 +238,17 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"no other usable admin account – please create your own parent account with admin rights first": "kein anderes nutzbares Admin-Konto – bitte erst ein eigenes Eltern-Konto mit Admin-Rechten anlegen",
 	"no GRUB password hash found": "kein GRUB-Passwort-Hash gefunden",
 	"invalid GRUB password hash":  "ungültiger GRUB-Passwort-Hash",
-	"this boot loader does not read /boot/grub2/user.cfg – please set the GRUB password by hand": "dieser Bootloader liest /boot/grub2/user.cfg nicht – GRUB-Passwort bitte von Hand setzen",
-	"SSH server missing – please install the package openssh-server first":                       "SSH-Server fehlt – bitte zuerst das Paket openssh-server installieren",
-	"child account %q does not exist: %w":                                                        "Kinderkonto %q gibt es nicht: %w",
-	"WARNING: admin rights not removed: %v\n":                                                    "WARNUNG: Admin-Rechte nicht entfernt: %v\n",
-	"Admin rights removed from %s (groups: %s) – takes effect at the next login.\n":              "Admin-Rechte von %s entfernt (Gruppen: %s) – gilt ab der nächsten Anmeldung.\n",
-	"WARNING: %s still has admin rights – please check by hand (Settings → Users).\n":            "WARNUNG: %s hat weiterhin Admin-Rechte – bitte von Hand prüfen (Einstellungen → Benutzer).\n",
-	"WARNING: %s is an administrator (wheel/sudo) – the child could switch Hearthguard\n":        "WARNUNG: %s ist Administrator (wheel/sudo) – das Kind könnte Hearthguard\n",
-	"off. For real protection use an account without admin rights.\n":                            "abschalten. Für echten Schutz ein Konto ohne Admin-Rechte verwenden.\n",
-	"copying the program: %w":              "Programm kopieren: %w",
-	"Note: unlocking old account %s: %v\n": "Hinweis: altes Konto %s entsperren: %v\n",
-	"Account changed (%s → %s): please add the device again in the parent app.\n":                  "Konto gewechselt (%s → %s): bitte das Gerät in der Eltern-App neu hinzufügen.\n",
+	"this boot loader does not read /boot/grub2/user.cfg – please set the GRUB password by hand":   "dieser Bootloader liest /boot/grub2/user.cfg nicht – GRUB-Passwort bitte von Hand setzen",
+	"SSH server missing – please install the package openssh-server first":                         "SSH-Server fehlt – bitte zuerst das Paket openssh-server installieren",
+	"managed account %q does not exist: %w":                                                        "Zielkonto %q gibt es nicht: %w",
+	"WARNING: admin rights not removed: %v\n":                                                      "WARNUNG: Admin-Rechte nicht entfernt: %v\n",
+	"Admin rights removed from %s (groups: %s) – takes effect at the next login.\n":                "Admin-Rechte von %s entfernt (Gruppen: %s) – gilt ab der nächsten Anmeldung.\n",
+	"WARNING: %s still has admin rights – please check by hand (Settings → Users).\n":              "WARNUNG: %s hat weiterhin Admin-Rechte – bitte von Hand prüfen (Einstellungen → Benutzer).\n",
+	"copying the program: %w":                                                                      "Programm kopieren: %w",
+	"Note: unlocking old account %s: %v\n":                                                         "Hinweis: altes Konto %s entsperren: %v\n",
+	"Account changed (%s → %s): please add the device again in the main app.\n":                    "Konto gewechselt (%s → %s): bitte das Gerät in der Haupt-App neu hinzufügen.\n",
 	"Locked down for %s: installing, system services, clock, firewall, admin programs\n":           "Abgeriegelt für %s: Installieren, Systemdienste, Uhrzeit, Firewall, Admin-Programme\n",
-	"(takes effect once the device is registered in the parent app).\n":                            "(gilt, sobald das Gerät in der Eltern-App eingetragen ist).\n",
+	"(takes effect once the device is registered in the main app).\n":                              "(gilt, sobald das Gerät in der Haupt-App eingetragen ist).\n",
 	"Not locked down (enable with -lock).":                                                         "Nicht abgeriegelt (mit -lock einschalten).",
 	"WARNING: %v\n":                                                                                "WARNUNG: %v\n",
 	"Boot menu password (GRUB) set – starting still works without it, editing needs the password.": "Startmenü-Passwort (GRUB) gesetzt – Starten geht weiter ohne, Ändern nur mit Passwort.",
@@ -261,19 +256,18 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"registering the key: %w": "Schlüssel eintragen: %w",
 	"NOTE: /etc/ssh/sshd_config does not include sshd_config.d – please add\n": "HINWEIS: /etc/ssh/sshd_config bindet sshd_config.d nicht ein – bitte dort\n",
 	"\"PermitRootLogin forced-commands-only\" there yourself.\n":               "„PermitRootLogin forced-commands-only“ selbst eintragen.\n",
-	"\nDone. Hearthguard now protects the account %s.\n":                       "\nFertig. Hearthguard schützt jetzt das Konto %s.\n",
-	"Add this device in the parent app:\n  Address: %s%s\n  Device ID: %s\n":   "In der Eltern-App dieses Gerät hinzufügen:\n  Adresse: %s%s\n  Geräte-ID: %s\n",
+	"Add this device in the main app:\n  Address: %s%s\n  Device ID: %s\n":     "In der Haupt-App dieses Gerät hinzufügen:\n  Adresse: %s%s\n  Geräte-ID: %s\n",
 	"not a public SSH key (expected e.g. \"ssh-ed25519 AAAA…\")":               "kein öffentlicher SSH-Schlüssel (erwartet z. B. „ssh-ed25519 AAAA…“)",
 	"unknown key type %q":                  "unbekannter Schlüsseltyp %q",
 	"key damaged: %w":                      "Schlüssel beschädigt: %w",
 	"Note: settings not readable: %v\n":    "Hinweis: Einstellungen nicht lesbar: %v\n",
 	"Note: account %s no longer exists.\n": "Hinweis: Konto %s gibt es nicht mehr.\n",
-	`NOTE: child account unknown – unlock it yourself if necessary: usermod --expiredate "" ACCOUNT`: `HINWEIS: Kinderkonto unbekannt – ggf. selbst entsperren: usermod --expiredate "" KONTO`,
+	`NOTE: managed account unknown – unlock it yourself if necessary: usermod --expiredate "" ACCOUNT`: `HINWEIS: Zielkonto unbekannt – ggf. selbst entsperren: usermod --expiredate "" KONTO`,
 	"aborted – please try again":                                                     "abgebrochen – bitte erneut versuchen",
 	"NOTE: the boot menu password stays set. To remove it: sudo rm %s\n":             "HINWEIS: Das Startmenü-Passwort bleibt gesetzt. Entfernen: sudo rm %s\n",
 	"%s contains entries of your own – please remove the boot menu password by hand": "%s enthält eigene Einträge – Startmenü-Passwort bitte von Hand entfernen",
-	"invalid account name":                  "ungültiger Kontoname",
-	"admin account of the child PC unknown": "Admin-Konto des Kinder-PCs unbekannt",
+	"invalid account name":                    "ungültiger Kontoname",
+	"admin account of the managed PC unknown": "Admin-Konto des Ziel-PCs unbekannt",
 	`"$@"; s=$?; [ $s -eq 0 ] || { printf '\nConnection ended (error %s) – press Enter to close this window.\n' $s; read x; }`: `"$@"; s=$?; [ $s -eq 0 ] || { printf '\nVerbindung beendet (Fehler %s) – Enter schließt das Fenster.\n' $s; read x; }`,
 	"no terminal program found (install e.g. konsole or gnome-terminal)":                                                       "kein Terminal-Programm gefunden (z. B. konsole oder gnome-terminal installieren)",
 	"time zone not detectable – please specify one, e.g. Europe/Berlin":                                                        "Zeitzone nicht erkennbar – bitte angeben, z. B. Europe/Berlin",
@@ -281,30 +275,29 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"%q is ambiguous – please give the ID: %s":                     "%q ist mehrdeutig – bitte die ID angeben: %s",
 	"no SSH key found – create one with \"ssh-keygen -t ed25519\"": "kein SSH-Schlüssel gefunden – mit „ssh-keygen -t ed25519“ einen anlegen",
 	"Steam game ": "Steam-Spiel ",
-	"program hearthguard-agent not found – it must be next to the parent app":                          "Programm hearthguard-agent nicht gefunden – es muss neben der Eltern-App liegen",
-	"address missing or invalid (host name or IP only)":                                                "Adresse fehlt oder ist ungültig (nur Rechnername oder IP)",
-	"admin account missing or invalid":                                                                 "Admin-Konto fehlt oder ist ungültig",
-	"child account missing or invalid":                                                                 "Kinderkonto fehlt oder ist ungültig",
-	"admin account and child account must be different":                                                "Admin-Konto und Kinderkonto müssen verschieden sein",
-	"the password must not contain a line break":                                                       "Passwort darf keinen Zeilenumbruch enthalten",
-	"\n\nSSH is not running on the child PC. Run this there once:\n  sudo systemctl enable --now sshd": "\n\nAuf dem Kinder-PC läuft kein SSH. Dort einmalig ausführen:\n  sudo systemctl enable --now sshd",
-	"\n\nThe admin account may not use sudo on the child PC, or the password is wrong.":                "\n\nDas Admin-Konto darf auf dem Kinder-PC kein sudo, oder das Passwort stimmt nicht.",
-	"\n\nWrong admin account or password.":                                                             "\n\nAdmin-Konto oder Passwort falsch.",
-	"setup failed: %s":                                                                                 "Einrichten fehlgeschlagen: %s",
-	"receives nothing from ":                                                                           "hört nichts von ",
-	" – check the firewall (UDP 47474) or network":                                                     " – Firewall (UDP 47474) oder Netz prüfen",
+	"program hearthguard-agent not found – it must be next to the main app":                              "Programm hearthguard-agent nicht gefunden – es muss neben der Haupt-App liegen",
+	"address missing or invalid (host name or IP only)":                                                  "Adresse fehlt oder ist ungültig (nur Rechnername oder IP)",
+	"admin account missing or invalid":                                                                   "Admin-Konto fehlt oder ist ungültig",
+	"managed account missing or invalid":                                                                 "Zielkonto fehlt oder ist ungültig",
+	"admin account and managed account must be different":                                                "Admin-Konto und Zielkonto müssen verschieden sein",
+	"the password must not contain a line break":                                                         "Passwort darf keinen Zeilenumbruch enthalten",
+	"\n\nSSH is not running on the managed PC. Run this there once:\n  sudo systemctl enable --now sshd": "\n\nAuf dem Ziel-PC läuft kein SSH. Dort einmalig ausführen:\n  sudo systemctl enable --now sshd",
+	"\n\nThe admin account may not use sudo on the managed PC, or the password is wrong.":                "\n\nDas Admin-Konto darf auf dem Ziel-PC kein sudo, oder das Passwort stimmt nicht.",
+	"\n\nWrong admin account or password.":                                                               "\n\nAdmin-Konto oder Passwort falsch.",
+	"setup failed: %s":                                                                                   "Einrichten fehlgeschlagen: %s",
+	"receives nothing from ":                                                                             "hört nichts von ",
+	" – check the firewall (UDP 47474) or network":                                                       " – Firewall (UDP 47474) oder Netz prüfen",
 	"not found":    "nicht gefunden",
 	"name missing": "Name fehlt",
-	"limit must be between 0 and 1440 minutes":                                             "Limit muss zwischen 0 und 1440 Minuten liegen",
-	"time window: give both times as HH:MM or leave both empty":                            "Zeitfenster: beide Uhrzeiten als HH:MM angeben oder beide leer lassen",
-	"remove the child's devices first":                                                     "zuerst die Geräte des Kindes entfernen",
+	"limit must be between 0 and 1440 minutes":                  "Limit muss zwischen 0 und 1440 Minuten liegen",
+	"time window: give both times as HH:MM or leave both empty": "Zeitfenster: beide Uhrzeiten als HH:MM angeben oder beide leer lassen",
 	"invalid address":                                                                      "ungültige Adresse",
 	"device did not report an ID":                                                          "Gerät hat keine Kennung gemeldet",
 	"device assigned, but not all devices were reachable":                                  "Gerät zugeordnet, aber nicht alle Geräte erreichbar",
 	"device not reachable, not removed (use force to remove it anyway): %w":                "Gerät nicht erreichbar, nicht entfernt (mit Erzwingen trotzdem): %w",
 	"no confirmation, the device stays registered (if it has already uninstalled itself, ": "keine Bestätigung, Gerät bleibt eingetragen (hat es sich schon entfernt, ",
 	"just force \"Remove\" here): %w":                                                      "hier nur noch „Entfernen“ erzwingen): %w",
-	"agent %s cannot uninstall itself yet – run \"Set up child PC\" ":                      "Agent %s kann sich noch nicht selbst entfernen – zuerst „Kinder-PC einrichten“ ",
+	"agent %s cannot uninstall itself yet – run \"Set up PC\" ":                            "Agent %s kann sich noch nicht selbst entfernen – zuerst „PC einrichten“ ",
 	"again (it updates the agent)":                                                         "wiederholen (aktualisiert ihn)",
 	"a different device answers at this address – please add it again":                     "anderes Gerät unter dieser Adresse – bitte neu hinzufügen",
 	"cannot read the agent's answer: %w":                                                   "Antwort des Agenten unlesbar: %w",
@@ -331,15 +324,13 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"not queried yet":                                                                      "noch nicht abgefragt",
 	"playing ":                                                                             "spielt ",
 	"logged in":                                                                            "angemeldet",
-	"on, child not logged in":                                                              "an, Kind nicht angemeldet",
-	"The child account has administrator rights – it could switch Hearthguard off.": "Das Kinderkonto hat Administrator-Rechte – damit kann Hearthguard abgeschaltet werden.",
-	"Sync with the child's other PCs is failing: ":                                  "Abgleich mit den anderen PCs des Kindes gestört: ",
-	"Sync problem: ":                      "Abgleich gestört: ",
-	"Shuts down at ":                      "Geht aus um ",
-	"Hearthguard – no children added yet": "Hearthguard – noch keine Kinder angelegt",
-	" has used up today's screen time.":   " hat die Bildschirmzeit für heute aufgebraucht.",
-	"Device not reachable":                "Gerät nicht erreichbar",
-	") is not responding. ":               ") antwortet nicht. ",
+	"Sync with the child's other PCs is failing: ":                                         "Abgleich mit den anderen PCs des Kindes gestört: ",
+	"Sync problem: ":                                                                       "Abgleich gestört: ",
+	"Shuts down at ":                                                                       "Geht aus um ",
+	"Hearthguard – no children added yet":                                                  "Hearthguard – noch keine Kinder angelegt",
+	" has used up today's screen time.":                                                    " hat die Bildschirmzeit für heute aufgebraucht.",
+	"Device not reachable":                                                                 "Gerät nicht erreichbar",
+	") is not responding. ":                                                                ") antwortet nicht. ",
 	"The rules still apply there; is it switched off or disconnected?": "Die Regeln gelten dort weiter; ausgeschaltet oder vom Netz getrennt?",
 	"CPU":                   "Prozessor",
 	"Graphics card":         "Grafikkarte",
@@ -347,11 +338,66 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Video memory":          "Grafikspeicher",
 	" of ":                  " von ",
 	"choose auto, de or en": "auto, de oder en angeben",
-	"unknown command %q – run \"hearthguard\" for a list":                       "unbekannter Befehl %q – „hearthguard“ ohne Angaben zeigt die Liste",
-	"Agent %s can freeze this PC – run \"Set up child PC\" again to update it.": "Agent %s kann diesen PC einfrieren – „Kinder-PC einrichten“ erneut ausführen (aktualisiert ihn).",
-	"start in the background only (system tray icon), e.g. for autostart":       "nur im Hintergrund starten (Symbol in der Kontrollleiste), z. B. für den Autostart",
-	": lock for the rest of the day? The child is logged out immediately.":      " für den Rest des Tages sperren? Das Kind wird sofort abgemeldet.",
-	"The language changes when Hearthguard is started again.":                   "Die Sprache wechselt beim nächsten Start von Hearthguard.",
-	"Automatic (system language)":                                               "Automatisch (Systemsprache)",
-	"The language changes when Hearthguard is started again. Restart it now?":   "Die Sprache wechselt beim nächsten Start von Hearthguard. Jetzt neu starten?",
+	"unknown command %q – run \"hearthguard\" for a list":                                                                        "unbekannter Befehl %q – „hearthguard“ ohne Angaben zeigt die Liste",
+	"Agent %s can freeze this PC – run \"Set up PC\" again to update it.":                                                        "Agent %s kann diesen PC einfrieren – „PC einrichten“ erneut ausführen (aktualisiert ihn).",
+	"start in the background only (system tray icon), e.g. for autostart":                                                        "nur im Hintergrund starten (Symbol in der Kontrollleiste), z. B. für den Autostart",
+	": lock for the rest of the day? The child is logged out immediately.":                                                       " für den Rest des Tages sperren? Das Kind wird sofort abgemeldet.",
+	"The language changes when Hearthguard is started again.":                                                                    "Die Sprache wechselt beim nächsten Start von Hearthguard.",
+	"Automatic (system language)":                                                                                                "Automatisch (Systemsprache)",
+	"The language changes when Hearthguard is started again. Restart it now?":                                                    "Die Sprache wechselt beim nächsten Start von Hearthguard. Jetzt neu starten?",
+	"no other admin account that can log in at this PC – create one first, otherwise nobody could manage it any more":            "kein weiteres Admin-Konto, das sich an diesem PC anmelden kann – zuerst eines anlegen, sonst könnte ihn niemand mehr verwalten",
+	"Hearthguard is switched on again – the rules apply.":                                                                        "Hearthguard ist wieder eingeschaltet – die Regeln gelten.",
+	"EMERGENCY OFF: Hearthguard restricts nothing on this PC any more.\nSwitch it on again: sudo hearthguard-agent emergency-on": "NOT-AUS: Hearthguard sperrt auf diesem PC nichts mehr.\nWieder einschalten: sudo hearthguard-agent not-aus-ende",
+	"WARNING: %s is an administrator (wheel/sudo). Admins are never locked, so NO rules apply.\n":                                "WARNUNG: %s ist Administrator (wheel/sudo). Admins werden nie gesperrt, es gelten also KEINE Regeln.\n",
+	"Use an account without admin rights, or run setup with -remove-admin.\n":                                                    "Ein Konto ohne Admin-Rechte verwenden oder beim Einrichten -remove-admin angeben.\n",
+	"NOTE: the emergency off is active, no rules apply. Switch on again: sudo hearthguard-agent emergency-on":                    "HINWEIS: Der Not-Aus ist aktiv, es gelten keine Regeln. Wieder einschalten: sudo hearthguard-agent not-aus-ende",
+	"Emergency off at this PC: start menu → \"Hearthguard Emergency Off\", or sudo hearthguard-agent emergency-off":              "Not-Aus an diesem PC: Startmenü → „Hearthguard Not-Aus“ oder sudo hearthguard-agent not-aus",
+	"yes": "ja",
+	"no":  "nein",
+	"Agent %s\nEmergency off: %s\nAccount locked: %s\nAccount is an admin (never locked): %s\n": "Agent %s\nNot-Aus: %s\nKonto gesperrt: %s\nKonto ist Admin (wird nie gesperrt): %s\n",
+	"Not everything worked:":           "Nicht alles hat geklappt:",
+	"office groups have no time rules": "Büro-Gruppen haben keine Zeitregeln",
+	"agent %s would record usage times – update it first with \"Set up PC\"":                                                "Agent %s würde Nutzungszeiten erfassen – zuerst über „PC einrichten“ aktualisieren",
+	"agent %s does not know the emergency off – run \"Set up PC\" again (it updates the agent)":                             "Agent %s kennt den Not-Aus noch nicht – „PC einrichten“ erneut ausführen (aktualisiert ihn)",
+	"%s: %w\nEmergency off at the PC itself: log in with the admin account and run\n  sudo hearthguard-agent emergency-off": "%s: %w\nNot-Aus direkt am PC: mit dem Admin-Konto anmelden und ausführen\n  sudo hearthguard-agent not-aus",
+	"Office": "Büro",
+	"no time rules, usage times are not recorded": "keine Zeitregeln, Nutzungszeiten werden nicht erfasst",
+	"on, nobody logged in":                        "an, nicht angemeldet",
+	"The account is an administrator. Admins are never locked, so no rules apply here.": "Das Konto ist Administrator. Admins werden nie gesperrt, hier gelten also keine Regeln.",
+	"EMERGENCY OFF is active – no rules apply on this PC.":                              "NOT-AUS ist aktiv – auf diesem PC gelten keine Regeln.",
+	"%d of %d GB free":                    "%d von %d GB frei",
+	"running for %d days":                 "läuft seit %d Tagen",
+	"running for %d h":                    "läuft seit %d Std",
+	"⟳ restart needed (update installed)": "⟳ Neustart nötig (Update installiert)",
+	"Add child / office":                  "Kind / Büro hinzufügen",
+	"EMERGENCY OFF (all)":                 "NOT-AUS (alle)",
+	"<p>1. Where are the PCs you want to manage? (You can add both.)</p>":                "<p>1. Wo stehen die PCs, die Sie verwalten möchten? (Beides geht auch zusammen.)</p>",
+	"<p>2. Then <b>Set up PC</b> – installs Hearthguard on the managed PC over SSH.</p>": "<p>2. Danach <b>PC einrichten</b> – installiert Hearthguard per SSH auf dem Ziel-PC.</p>",
+	"At home – screen time for children":                                                 "Zuhause – Bildschirmzeit für Kinder",
+	"In the office – no time limits":                                                     "Im Büro – ohne Zeitlimits",
+	"Shut down all":                                                                      "Alle ausschalten",
+	"Shut down all PCs of this group in 5 minutes":                                       "Alle PCs dieser Gruppe in 5 Minuten ausschalten",
+	"Shut down all PCs of \"%s\" in 5 minutes? The users are warned.":                    "Alle PCs von „%s“ in 5 Minuten ausschalten? Die Benutzer werden vorgewarnt.",
+	"Remove entry (remove all of its devices first)":                                     "Eintrag entfernen (erst alle Geräte entfernen)",
+	"Remove \"":    "„",
+	"Remove entry": "Eintrag entfernen",
+	"Lift all restrictions on this PC until you switch it on again":                         "Alle Sperren auf diesem PC aufheben, bis Sie wieder einschalten",
+	"EMERGENCY OFF for %s? All restrictions there are lifted until you switch it on again.": "NOT-AUS für %s? Alle Sperren dort sind aufgehoben, bis Sie wieder einschalten.",
+	"Emergency off":                    "Not-Aus",
+	"Switch the rules on %s on again?": "Regeln auf %s wieder einschalten?",
+	"Switch on again":                  "Wieder einschalten",
+	"EMERGENCY OFF for ALL PCs? All restrictions are lifted until you switch each PC on again.":                   "NOT-AUS für ALLE PCs? Alle Sperren sind aufgehoben, bis Sie jeden PC wieder einschalten.",
+	"In the office no usage times are recorded. Locking down, shutting down, console and overview work as usual.": "Im Büro werden keine Nutzungszeiten erfasst. Abriegeln, Ausschalten, Konsole und Übersicht funktionieren wie gewohnt.",
+	"e.g. Accounting":                        "z. B. Buchhaltung",
+	"Where?":                                 "Wo?",
+	"Please add a child or an office first.": "Bitte zuerst ein Kind oder ein Büro hinzufügen.",
+	"Installing software, system services, clock, firewall and admin programs then need the password\nof an admin. Wi-Fi, shutting down, USB sticks and sound stay allowed.\nSelf-installed Flatpaks (possible without admin) are closed when they start.": "Installieren, Systemdienste, Uhrzeit, Firewall und Admin-Programme brauchen dann das Passwort\neines Admins. WLAN, Ausschalten, USB-Sticks und Ton bleiben erlaubt.\nSelbst installierte Flatpaks (geht ohne Admin) werden beim Start geschlossen.",
+	"Admins are never locked, so rules only apply to accounts without admin rights.\nHappens only if there is another admin account on the managed PC (e.g. yours).":                                                                                       "Admins werden nie gesperrt, Regeln gelten also nur für Konten ohne Admin-Rechte.\nGeschieht nur, wenn es auf dem Ziel-PC noch ein anderes Admin-Konto gibt (z. B. Ihres).",
+	"User name on that PC, e.g. mia": "Benutzername auf diesem PC, z. B. mia",
+	"<li>The person at the PC needs their own account <b>without</b> administrator rights.</li>": "<li>Wer den PC benutzt, braucht ein eigenes Konto <b>ohne</b> Administrator-Rechte.</li>",
+	"user name of that account:</li></ol>":                                                       "Benutzernamen dieses Kontos ersetzen:</li></ol>",
+	"Linux user name of the account to manage":                                                   "Linux-Benutzername des verwalteten Kontos",
+	"remove the devices of this entry first":                                                     "zuerst die Geräte dieses Eintrags entfernen",
+	"\nDone. Hearthguard now manages the account %s.\n":                                          "\nFertig. Hearthguard verwaltet jetzt das Konto %s.\n",
+	"\nSet up, BUT NO RULES APPLY: %s still has admin rights, and admins are never locked.\n":    "\nEingerichtet, ABER ES GELTEN KEINE REGELN: %s hat noch Admin-Rechte, und Admins werden nie gesperrt.\n",
 }

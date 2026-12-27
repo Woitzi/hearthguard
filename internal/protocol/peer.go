@@ -11,9 +11,9 @@ import (
 	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
-// Sync between a child's PCs (without the parent PC): every agent sends its own counters
+// Sync between a child's PCs (without the main PC): every agent sends its own counters
 // to the others over UDP. The message is encrypted and signed (AES-256-GCM) with a key
-// per child that only the parent app and the agents know (stored root-only). Repeated or
+// per child that only the main app and the agents know (stored root-only). Repeated or
 // old messages do no harm: the highest total per device and day counts.
 
 // PeerPort: UDP port for syncing (above 1024 – open in the home network on

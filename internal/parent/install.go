@@ -20,14 +20,14 @@ import (
 	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
-// Remote setup of a child PC: the agent is copied over SSH using the child PC's admin
+// Remote setup of a managed PC: the agent is copied over SSH using the managed PC's admin
 // account and set up there with sudo – the same steps as by hand (scp + "sudo
 // ./hearthguard-agent setup").
 
 // InstallOptions: input for Install.
 type InstallOptions struct {
-	Host      string // address of the child PC
-	Admin     string // account with sudo rights on the child PC
+	Host      string // address of the managed PC
+	Admin     string // account with sudo rights on the managed PC
 	ChildUser string // the child's account
 	Password  string // password of the admin account (for SSH and sudo; not stored)
 	Agent     string // path to the hearthguard-agent program ("" = AgentBinary())
@@ -35,12 +35,12 @@ type InstallOptions struct {
 	AskPass   string // program that ssh runs to ask for the password (see AskPassMain)
 	// lockdown (stage 2)
 	Lockdown     bool   // block installing, system settings and admin programs
-	RemoveAdmin  bool   // take admin rights away from the child account
+	RemoveAdmin  bool   // take admin rights away from the managed account
 	GrubPassword string // boot menu password ("" = do not change)
 }
 
 // GrubHash creates a password hash like grub2-mkpasswd-pbkdf2 (PBKDF2-SHA512, 10000
-// rounds, 64-byte salt) – the password itself never leaves the parent PC.
+// rounds, 64-byte salt) – the password itself never leaves the main PC.
 func GrubHash(password string) (string, error) {
 	salt := make([]byte, 64)
 	if _, err := rand.Read(salt); err != nil {
@@ -93,13 +93,13 @@ func AgentBinary() (string, error) {
 	if p, err := exec.LookPath("hearthguard-agent"); err == nil {
 		return p, nil
 	}
-	return "", errors.New(i18n.T("program hearthguard-agent not found – it must be next to the parent app"))
+	return "", errors.New(i18n.T("program hearthguard-agent not found – it must be next to the main app"))
 }
 
 // shellQuote puts s in single quotes (for sh).
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// installScript runs on the child PC. Stdin carries the password and the GRUB hash first
+// installScript runs on the managed PC. Stdin carries the password and the GRUB hash first
 // (one line each, the hash may be empty), then size bytes of program. The password never
 // appears on a command line (printf is built into sh); the hash is written to a file in
 // the private working folder. sudo -v first checks ONLY the password – a typo then
@@ -126,7 +126,7 @@ func remoteCommand(script string) string {
 	return `sh -c 'eval "$(printf %s ` + base64.StdEncoding.EncodeToString([]byte(script)) + ` | base64 -d)"'`
 }
 
-// Install sets up a child PC over SSH and returns the output of "setup".
+// Install sets up a managed PC over SSH and returns the output of "setup".
 func Install(ctx context.Context, o InstallOptions) (string, error) {
 	o.Host, o.Admin, o.ChildUser = strings.TrimSpace(o.Host), strings.TrimSpace(o.Admin), strings.TrimSpace(o.ChildUser)
 	switch {
@@ -135,9 +135,9 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	case !userName.MatchString(o.Admin):
 		return "", errors.New(i18n.T("admin account missing or invalid"))
 	case !userName.MatchString(o.ChildUser):
-		return "", errors.New(i18n.T("child account missing or invalid"))
+		return "", errors.New(i18n.T("managed account missing or invalid"))
 	case o.Admin == o.ChildUser:
-		return "", errors.New(i18n.T("admin account and child account must be different"))
+		return "", errors.New(i18n.T("admin account and managed account must be different"))
 	case strings.ContainsAny(o.Password, "\n\r"):
 		return "", errors.New(i18n.T("the password must not contain a line break"))
 	}
@@ -202,10 +202,10 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	// hints only for the typical messages of ssh and sudo themselves
 	switch low := strings.ToLower(text); {
 	case strings.Contains(low, "connection refused"):
-		text += i18n.T("\n\nSSH is not running on the child PC. Run this there once:\n  sudo systemctl enable --now sshd")
+		text += i18n.T("\n\nSSH is not running on the managed PC. Run this there once:\n  sudo systemctl enable --now sshd")
 	case strings.Contains(low, "incorrect password") || strings.Contains(low, "sorry, try again") ||
 		strings.Contains(low, "not in the sudoers"):
-		text += i18n.T("\n\nThe admin account may not use sudo on the child PC, or the password is wrong.")
+		text += i18n.T("\n\nThe admin account may not use sudo on the managed PC, or the password is wrong.")
 	case strings.Contains(low, "permission denied (") || strings.Contains(low, "permission denied, please try again"):
 		text += i18n.T("\n\nWrong admin account or password.")
 	}

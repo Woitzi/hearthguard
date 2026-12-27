@@ -91,7 +91,7 @@ func TestPeersWithoutParent(t *testing.T) {
 		t.Fatal("pc-b did not count the time from pc-a")
 	}
 
-	// removed by the parent PC: key forgotten, nothing is accepted any more
+	// removed by the main PC: key forgotten, nothing is accepted any more
 	pb.Handle(protocol.Request{Seq: time.Now().UnixMilli() + 1, Release: true})
 	send(key, "pc-a", 1500)
 	time.Sleep(50 * time.Millisecond)

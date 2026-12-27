@@ -43,14 +43,15 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 	if _, err := user.Lookup(cfg.User); errors.As(err, &unknown) && cfg.User != "" {
 		fmt.Fprintf(out, i18n.T("Note: account %s no longer exists.\n"), cfg.User)
 	} else if cfg.User != "" {
-		try(run("usermod", "--expiredate", "", cfg.User))
+		try(unlockAccount(root, cfg.User, run))
 	} else {
-		fmt.Fprintln(out, i18n.T(`NOTE: child account unknown – unlock it yourself if necessary: usermod --expiredate "" ACCOUNT`))
+		fmt.Fprintln(out, i18n.T(`NOTE: managed account unknown – unlock it yourself if necessary: usermod --expiredate "" ACCOUNT`))
 	}
 	if len(errs) > 0 {
 		return errors.Join(append(errs, errors.New(i18n.T("aborted – please try again")))...)
 	}
 	try(os.Remove(path(polkitRule)))
+	try(os.Remove(path(offEntryPath)))
 	if cfg.GrubPassword {
 		try(removeGrubPassword(root))
 	} else if b, _ := os.ReadFile(path(grubUserCfg)); strings.Contains(string(b), "GRUB2_PASSWORD=") {

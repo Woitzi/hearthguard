@@ -5,22 +5,52 @@
 [![Lizenz: GPL-3.0](https://img.shields.io/badge/Lizenz-GPL--3.0-blue)](LICENSE)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/woitzi)
 
-Kinderschutz für Linux: Vom Eltern-PC aus mehrere Kinder-PCs verwalten – Tageslimit,
-erlaubte Uhrzeiten, „+30 Minuten“, „Jetzt sperren“, Ausschalten per Timer.
-Gesteuert wird per **SSH**; der Schutz wirkt auch, wenn der Eltern-PC aus ist.
+Mehrere Linux-PCs von einem Haupt-PC aus verwalten – **zuhause** (Kinderschutz: Tageslimit, erlaubte Uhrzeiten,
+„+30 Minuten“, „Jetzt sperren“) und **im Büro** (Übersicht, Abriegeln, Ausschalten, Konsole – ohne Zeitlimits
+und ohne Erfassung von Nutzungszeiten).
+Gesteuert wird per **SSH**; der Schutz wirkt auch, wenn der Haupt-PC aus ist.
 Zuerst für Bazzite, dann für Fedora und alle systemd-Distributionen.
 Konzept und Fahrplan: [KONZEPT.md](KONZEPT.md).
 
-> **Stand:** Eltern-App (Qt) und Kommandozeile, Steuerung per SSH; Zeitlimits und Sperrzeiten, die PCs eines
-> Kindes gleichen ihre Zeit direkt ab (UDP 47474), auch wenn der Eltern-PC aus ist; Abriegeln (keine
+> **Stand:** Haupt-App (Qt) und Kommandozeile, Steuerung per SSH; Zeitlimits und Sperrzeiten, die PCs eines
+> Kindes gleichen ihre Zeit direkt ab (UDP 47474), auch wenn der Haupt-PC aus ist; Abriegeln (keine
 > Admin-Rechte, keine Installationen, Startmenü-Passwort).
 > Noch jung und nur auf Bazzite/Fedora erprobt – erst im Prüfmodus testen, Nutzung auf eigene Verantwortung.
 
-> ⚠️ **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Kinder-PC
+> ⚠️ **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Ziel-PC
 > komplett blockieren – kein Programm startete mehr, auch nicht für den Admin. Ab 0.7.0 ist sie entfernt.
 > Betroffene PCs: neu einrichten (ersetzt den Agenten) oder dort `sudo systemctl disable --now hearthguard-agent`.
 
-**Sprachen:** Deutsch und Englisch. App, Kommandozeile und die Hinweise auf dem Kinder-PC richten sich nach der
+## Zuhause oder Büro
+
+Beim Anlegen fragt Hearthguard, wo die PCs stehen:
+
+| | Zuhause | Im Büro |
+|---|---|---|
+| Eintrag | ein Kind mit einem oder mehreren PCs | eine Gruppe von PCs |
+| Tageslimit, erlaubte Uhrzeiten, „Jetzt sperren“ | ja | nein |
+| Nutzungs- und Spielzeiten | werden gezählt | **werden nicht erfasst** (vorhandene gelöscht) |
+| Abriegeln, Ausschalten, Konsole, Auslastung, Übersicht | ja | ja |
+
+Die Übersicht zeigt Linux-Version, freien Speicherplatz, Laufzeit und ob ein installiertes Update einen Neustart braucht.
+
+## Admin-Zugang und Not-Aus
+
+- **Ein Administrator wird nie gesperrt** oder abgemeldet (Mitglied der Gruppe `wheel`, `sudo` oder `admin`), auch
+  wenn das Zielkonto es erst später wird. Andere Konten als das Zielkonto werden grundsätzlich nicht angefasst. Das
+  heißt auch: Für ein Konto mit Admin-Rechten gelten keine Regeln.
+- **Die Einrichtung verweigert sich**, wenn sich danach kein anderes Admin-Konto an diesem PC anmelden könnte.
+- **Ein Admin kann immer direkt am PC arbeiten:** dort anmelden oder im Zielkonto das Admin-Passwort eingeben,
+  wenn etwas abgeriegelt ist.
+- **Not-Aus** hebt alle Sperren auf, bis Sie wieder einschalten; er übersteht Neustarts und Abgleiche,
+  und die Zeit währenddessen zählt nicht:
+  - in der App: „Not-Aus“ je PC oder „NOT-AUS (alle)“; `hearthguard not-aus GERÄT|alle`
+  - am PC: Startmenü → „Hearthguard Not-Aus“ (Admin-Passwort) oder `sudo hearthguard-agent not-aus` –
+    geht ohne Netzwerk und auch, wenn der Agent hängt
+  - wieder ein: derselbe Knopf oder `sudo hearthguard-agent not-aus-ende`
+- `sudo hearthguard-agent status` zeigt, was am PC gerade gilt.
+
+**Sprachen:** Deutsch und Englisch. App, Kommandozeile und die Hinweise auf dem Ziel-PC richten sich nach der
 Systemsprache. Selbst wählen: Symbol in der Kontrollleiste → „Language / Sprache“ oder `hearthguard sprache de|en|auto`.
 Jeder Befehl hat auch einen englischen Namen (`hearthguard lock Mia`); beide funktionieren immer.
 
@@ -31,7 +61,7 @@ desktop/build.sh          # App + Kommandozeile + Agent nach dist/ (Qt-Teil in d
 go test ./...
 ```
 
-## Eltern-App
+## Haupt-App
 
 **Als AppImage** (eine Datei, nichts zu installieren; 64-Bit-Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 oder neuer,
 `ssh` muss vorhanden sein; meldet Ubuntu/Debian `libOpenGL.so.0`: `sudo apt install libopengl0`). Bauen braucht nur podman:
@@ -55,29 +85,29 @@ desktop/install.sh --autostart   # zusätzlich bei der Anmeldung im Hintergrund 
 Die App zeigt pro Kind Restzeit, Spielzeit und Geräte, mit Knöpfen für +15/+30/+60 Minuten,
 „Jetzt sperren“, Regeln (Tageslimit, Zeitfenster) und Ausschalten per Timer. Sie gleicht alle
 30 Sekunden ab, meldet „Zeit ist um“ und nicht erreichbare Geräte über die Kontrollleiste und
-läuft nach dem Schließen des Fensters dort weiter. „Kinder-PC einrichten“ überträgt den Agenten
-per SSH auf einen neuen Kinder-PC, richtet ihn dort mit sudo ein und ordnet ihn dem Kind zu
-(Admin-Konto und Passwort des Kinder-PCs werden abgefragt, nicht gespeichert). Voraussetzung:
-SSH ist auf dem Kinder-PC an (`sudo systemctl enable --now sshd`). Ohne SSH zeigt derselbe
+läuft nach dem Schließen des Fensters dort weiter. „PC einrichten“ überträgt den Agenten
+per SSH auf einen neuen Ziel-PC, richtet ihn dort mit sudo ein und ordnet ihn dem Kind zu
+(Admin-Konto und Passwort des Ziel-PCs werden abgefragt, nicht gespeichert). Voraussetzung:
+SSH ist auf dem Ziel-PC an (`sudo systemctl enable --now sshd`). Ohne SSH zeigt derselbe
 Dialog den Befehl zum Abtippen.
 
-Beim Einrichten lässt sich der Kinder-PC zusätzlich **abriegeln** (Installieren, Systemeinstellungen,
-Uhrzeit, Firewall und Admin-Programme gesperrt; Admin-Rechte des Kinderkontos entfernen) und ein
+Beim Einrichten lässt sich der Ziel-PC zusätzlich **abriegeln** (Installieren, Systemeinstellungen,
+Uhrzeit, Firewall und Admin-Programme nur mit Admin-Passwort; Admin-Rechte des Zielkontos entfernen) und ein
 **Startmenü-Passwort** (GRUB) setzen. Abgeriegelt kann das Kind ein neues WLAN nur für sich selbst
-anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Kinder-PC klappt „Auslastung“ Prozessor, Grafikkarte und
+anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Ziel-PC klappt „Auslastung“ Prozessor, Grafikkarte und
 Speicher auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
 
-**Konsole:** Je Kinder-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
+**Konsole:** Je Ziel-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
 dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.
 
-## Kinder-PC einrichten (einmalig, mit sudo)
+## PC einrichten (einmalig, mit sudo)
 
 Das Kind braucht ein **eigenes Konto ohne Administrator-Rechte** (nicht in `wheel`/`sudo`),
-sonst kann es Hearthguard abschalten. Auf dem Eltern-PC zeigt `hearthguard einrichten` den
-passenden Befehl samt Schlüssel. Dann `hearthguard-agent` auf den Kinder-PC kopieren und:
+sonst gelten dafür keine Regeln. Auf dem Haupt-PC zeigt `hearthguard einrichten` den
+passenden Befehl samt Schlüssel. Dann `hearthguard-agent` auf den Ziel-PC kopieren und:
 
 ```sh
-sudo ./hearthguard-agent setup -user <kinderkonto> -key 'ssh-ed25519 AAAA… eltern@pc'
+sudo ./hearthguard-agent setup -user <konto> -key 'ssh-ed25519 AAAA… eltern@pc'
 ```
 
 Das richtet ein:
@@ -87,26 +117,27 @@ Das richtet ein:
 | Programm | `/usr/local/bin/hearthguard-agent` (auf Bazzite/Atomic beschreibbar) |
 | Dienst | `/etc/systemd/system/hearthguard-agent.service`, gestartet |
 | Konto und Geräte-ID | `/etc/hearthguard/agent.json` |
-| Eltern-Schlüssel, **nur** für Hearthguard-Befehle | `/root/.ssh/authorized_keys`: `command="/usr/local/bin/hearthguard-agent ssh",restrict …` |
+| Haupt-Schlüssel, **nur** für Hearthguard-Befehle | `/root/.ssh/authorized_keys`: `command="/usr/local/bin/hearthguard-agent ssh",restrict …` |
 | root nur mit erzwungenem Befehl | `/etc/ssh/sshd_config.d/00-hearthguard.conf` |
 | SSH-Dienst an, Firewall offen | `systemctl enable --now sshd`, `firewall-cmd --add-service=ssh` |
 
 Mehrfach ausführen ist harmlos (Geräte-ID bleibt gleich). Mit `-lock` wird der PC abgeriegelt, `-unlock` hebt das
-wieder auf, `-remove-admin` nimmt dem Kinderkonto die Admin-Rechte.
+wieder auf, `-remove-admin` nimmt dem Zielkonto die Admin-Rechte.
 
 **Wieder entfernen:** in der App „Deinstallieren“ (ein PC) oder „Alle deinstallieren“, auf der Kommandozeile
 `hearthguard deinstallieren GERÄT` bzw. `hearthguard alle-deinstallieren ja`. Der Agent löscht dann Sperren, Dienst,
-Einstellungen, Startmenü-Passwort und den SSH-Zugang der Eltern-App; nicht erreichbare PCs bleiben eingetragen.
-Am Kinder-PC selbst geht es mit `sudo hearthguard-agent entfernen`. Der SSH-Dienst bleibt an, und entzogene
+Einstellungen, Startmenü-Passwort und den SSH-Zugang der Haupt-App; nicht erreichbare PCs bleiben eingetragen.
+Am Ziel-PC selbst geht es mit `sudo hearthguard-agent entfernen`. Der SSH-Dienst bleibt an, und entzogene
 Admin-Rechte bleiben entzogen (zurückgeben: `sudo usermod -aG wheel KONTO`), ebenso ein vor 0.6.0
 gesetztes Startmenü-Passwort (`sudo rm /boot/grub2/user.cfg`). Agenten vor 0.6.0 zuerst über
-„Kinder-PC einrichten“ aktualisieren.
+„PC einrichten“ aktualisieren.
 
-## Kommandozeile (Eltern-PC)
+## Kommandozeile (Haupt-PC)
 
 ```sh
 hearthguard kind-neu Mia 90              # Kind mit 90 Minuten am Tag
 hearthguard regeln Mia 90 08:00 20:00    # plus erlaubtes Zeitfenster
+hearthguard buero-neu Buchhaltung        # Büro-Gruppe ohne Zeitregeln
 hearthguard geraet-neu kinder-pc Mia     # eingerichteten PC zuordnen (Name oder IP)
 hearthguard status                       # alles abgleichen und anzeigen
 hearthguard zeit Mia +30 | sperren Mia | freigeben Mia
@@ -114,7 +145,7 @@ hearthguard aus kinder-pc 15 | aus-abbrechen kinder-pc
 ```
 
 Daten: `~/.config/hearthguard/household.json`. Tageswechsel und Sperrzeiten richten sich nach
-der Zeitzone des Eltern-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Kinder-PCs übernehmen sie.
+der Zeitzone des Haupt-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Ziel-PCs übernehmen sie.
 
 ## Was der Agent tut
 
@@ -124,7 +155,7 @@ der Zeitzone des Eltern-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Kinder
 | Zeit aufgebraucht, Sperrzeit oder „sperren“ | Konto wird gesperrt (Ablaufdatum, wirkt auch gegen Auto-Login) und abgemeldet – bei „sperren“ sofort |
 | „zeit +30“ oder „freigeben“ | Konto wird sofort wieder entsperrt |
 | „aus“ | Hinweise 5/1 Minute vorher, dann `systemctl poweroff` |
-| Eltern-PC aus | arbeitet mit den letzten Regeln weiter (Limit, Sperrzeit, Ausschalt-Termin) |
+| Haupt-PC aus | arbeitet mit den letzten Regeln weiter (Limit, Sperrzeit, Ausschalt-Termin) |
 | Zustandsdatei kaputt | sperrt vorsichtshalber, bis neue Regeln kommen |
 
 Spiele werden über Steams Startprozess (`reaper SteamLaunch AppId=…`) erkannt.
