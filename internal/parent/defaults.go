@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
 // SystemZone determines the IANA name of the system time zone (TZ or the /etc/localtime
@@ -35,7 +37,7 @@ func OpenDefault(tz string, t Transport) (*Household, error) {
 		tz = SystemZone()
 	}
 	if tz == "" {
-		return nil, errors.New("time zone not detectable – please specify one, e.g. Europe/Berlin")
+		return nil, errors.New(i18n.T("time zone not detectable – please specify one, e.g. Europe/Berlin"))
 	}
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -77,11 +79,11 @@ func find[T any](s string, items []T, match func(T) (string, bool)) (string, err
 	}
 	switch len(ids) {
 	case 0:
-		return "", fmt.Errorf("%q not found", s)
+		return "", fmt.Errorf(i18n.T("%q not found"), s)
 	case 1:
 		return ids[0], nil
 	}
-	return "", fmt.Errorf("%q is ambiguous – please give the ID: %s", s, strings.Join(ids, ", "))
+	return "", fmt.Errorf(i18n.T("%q is ambiguous – please give the ID: %s"), s, strings.Join(ids, ", "))
 }
 
 // PublicKey returns this PC's public SSH key (ed25519 preferred). If there is none, the
@@ -96,10 +98,10 @@ func PublicKey() (string, error) {
 			return strings.TrimSpace(string(b)), nil
 		}
 	}
-	return "", errors.New("no SSH key found – create one with \"ssh-keygen -t ed25519\"")
+	return "", errors.New(i18n.T("no SSH key found – create one with \"ssh-keygen -t ed25519\""))
 }
 
 // gameName: name of a Steam game (otherwise "Steam game <AppID>").
 func (h *Household) gameName(app string) string {
-	return cmp.Or(h.d.GameNames[app], "Steam game "+app)
+	return cmp.Or(h.d.GameNames[app], i18n.T("Steam game ")+app)
 }

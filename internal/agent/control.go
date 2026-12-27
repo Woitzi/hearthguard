@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
@@ -76,7 +77,7 @@ func (a *Agent) serveConn(conn net.Conn) {
 	// Ignore unknown fields: a newer parent app may send more than this agent knows.
 	dec := json.NewDecoder(io.LimitReader(conn, maxRequest))
 	if err := dec.Decode(&req); err != nil {
-		json.NewEncoder(conn).Encode(protocol.Status{Error: "invalid command: " + err.Error()})
+		json.NewEncoder(conn).Encode(protocol.Status{Error: i18n.T("invalid command: ") + err.Error()})
 		return
 	}
 	json.NewEncoder(conn).Encode(a.Handle(req))
@@ -90,14 +91,14 @@ func Forward(in io.Reader, out io.Writer, socket string) error {
 		return err
 	}
 	if len(body) > maxRequest {
-		return errors.New("command too large")
+		return errors.New(i18n.T("command too large"))
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
 		body = []byte("{}")
 	}
 	conn, err := net.DialTimeout("unix", socket, connTimeout)
 	if err != nil {
-		return fmt.Errorf("agent not running? %w", err)
+		return fmt.Errorf(i18n.T("agent not running? %w"), err)
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(connTimeout))

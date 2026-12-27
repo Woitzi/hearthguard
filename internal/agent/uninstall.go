@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Woitzi/hearthguard/internal/fsutil"
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
@@ -31,7 +32,7 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 	}
 	var cfg Config
 	if err := fsutil.ReadJSON(path(ConfigPath), &cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(out, "Note: settings not readable: %v\n", err) // damaged: remove anyway
+		fmt.Fprintf(out, i18n.T("Note: settings not readable: %v\n"), err) // damaged: remove anyway
 	}
 
 	// Stop the service first: otherwise it could lock the account again.
@@ -40,20 +41,20 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 	}
 	var unknown user.UnknownUserError
 	if _, err := user.Lookup(cfg.User); errors.As(err, &unknown) && cfg.User != "" {
-		fmt.Fprintf(out, "Note: account %s no longer exists.\n", cfg.User)
+		fmt.Fprintf(out, i18n.T("Note: account %s no longer exists.\n"), cfg.User)
 	} else if cfg.User != "" {
 		try(run("usermod", "--expiredate", "", cfg.User))
 	} else {
-		fmt.Fprintln(out, `NOTE: child account unknown – unlock it yourself if necessary: usermod --expiredate "" ACCOUNT`)
+		fmt.Fprintln(out, i18n.T(`NOTE: child account unknown – unlock it yourself if necessary: usermod --expiredate "" ACCOUNT`))
 	}
 	if len(errs) > 0 {
-		return errors.Join(append(errs, errors.New("aborted – please try again"))...)
+		return errors.Join(append(errs, errors.New(i18n.T("aborted – please try again")))...)
 	}
 	try(os.Remove(path(polkitRule)))
 	if cfg.GrubPassword {
 		try(removeGrubPassword(root))
 	} else if b, _ := os.ReadFile(path(grubUserCfg)); strings.Contains(string(b), "GRUB2_PASSWORD=") {
-		fmt.Fprintf(out, "NOTE: the boot menu password stays set. To remove it: sudo rm %s\n", grubUserCfg)
+		fmt.Fprintf(out, i18n.T("NOTE: the boot menu password stays set. To remove it: sudo rm %s\n"), grubUserCfg)
 	}
 	if _, err := os.Stat(path(unitPath)); err == nil {
 		try(run("systemctl", "disable", "hearthguard-agent.service"))
@@ -64,7 +65,7 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 		// only a note: the firewall may be off
 		if err := errors.Join(run("firewall-cmd", "--permanent", fmt.Sprintf("--remove-port=%d/udp", protocol.PeerPort)),
 			run("firewall-cmd", "--reload")); err != nil {
-			fmt.Fprintf(out, "Note: %v\n", err)
+			fmt.Fprintf(out, i18n.T("Note: %v\n"), err)
 		}
 	}
 	rootHome := "/root"
@@ -116,7 +117,7 @@ func removeGrubPassword(root string) error {
 		return err
 	}
 	if !grubCfgLine.Match(b) {
-		return fmt.Errorf("%s contains entries of your own – please remove the boot menu password by hand", grubUserCfg)
+		return fmt.Errorf(i18n.T("%s contains entries of your own – please remove the boot menu password by hand"), grubUserCfg)
 	}
 	return os.Remove(file)
 }

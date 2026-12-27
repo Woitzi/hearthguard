@@ -14,11 +14,12 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
-const usage = `Hearthguard – parent program
+var usage = i18n.T(`Hearthguard – parent program
 
   hearthguard status                      sync and show all devices
   hearthguard add-child NAME MINUTES      add a child with a daily limit
@@ -36,15 +37,24 @@ const usage = `Hearthguard – parent program
   hearthguard console DEVICE [ADMIN]      SSH console to the child PC's admin account
                                           (give ADMIN once, it is remembered)
   hearthguard setup-command               show the command for a new child PC
+  hearthguard language auto|de|en         language of the app and the command line
 
 CHILD/DEVICE: name, ID or (for devices) address.
-`
+`)
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
+		fmt.Fprintln(os.Stderr, i18n.T("Error:"), err)
 		os.Exit(1)
 	}
+}
+
+// German names of the commands (both work, whatever the language).
+var german = map[string]string{
+	"kind-neu": "add-child", "kind-weg": "remove-child", "regeln": "rules", "zeit": "time",
+	"geraet-neu": "add-device", "geraet-weg": "remove-device", "sperren": "lock", "freigeben": "unlock",
+	"aus": "shutdown", "aus-abbrechen": "cancel-shutdown", "konsole": "console", "einrichten": "setup-command",
+	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language",
 }
 
 // args reads the arguments of a command; missing ones are reported as an error.
@@ -52,7 +62,7 @@ type args []string
 
 func (a args) at(i int) (string, error) {
 	if i >= len(a) {
-		return "", errors.New("too few arguments – run \"hearthguard\" without arguments for help")
+		return "", errors.New(i18n.T("too few arguments – run \"hearthguard\" without arguments for help"))
 	}
 	return a[i], nil
 }
@@ -64,7 +74,7 @@ func (a args) minutes(i int) (int, error) {
 	}
 	m, err := strconv.Atoi(s)
 	if err != nil {
-		return 0, fmt.Errorf("%q: give the minutes as a number", s)
+		return 0, fmt.Errorf(i18n.T("%q: give the minutes as a number"), s)
 	}
 	return m, nil
 }
@@ -75,14 +85,28 @@ func run(cmdline []string) error {
 		return nil
 	}
 	cmd, a := cmdline[0], args(cmdline)
+	if en, ok := german[cmd]; ok {
+		cmd = en
+	}
+	if cmd == "language" {
+		l, err := a.at(1)
+		if err != nil {
+			fmt.Println(i18n.Setting())
+			return nil
+		}
+		if !slices.Contains(i18n.Languages, l) {
+			return errors.New(i18n.T("choose auto, de or en"))
+		}
+		return i18n.SaveSetting(l)
+	}
 	if cmd == "setup-command" { // does not need the household
 		key, err := parent.PublicKey()
 		if err != nil {
 			return err
 		}
-		fmt.Printf("On the child PC (copy the hearthguard-agent program there, then run):\n\n"+
-			"  sudo ./hearthguard-agent setup -lock -remove-admin -user CHILDACCOUNT -key '%s'\n\n"+
-			"Then here: hearthguard add-device ADDRESS CHILD\n", key)
+		fmt.Printf(i18n.T("On the child PC (copy the hearthguard-agent program there, then run):\n\n")+
+			i18n.T("  sudo ./hearthguard-agent setup -lock -remove-admin -user CHILDACCOUNT -key '%s'\n\n")+
+			i18n.T("Then here: hearthguard add-device ADDRESS CHILD\n"), key)
 		return nil
 	}
 	h, err := parent.OpenDefault(os.Getenv("HEARTHGUARD_TZ"), parent.SSH{})
@@ -127,7 +151,7 @@ func run(cmdline []string) error {
 		h.LookupGameNames()
 		printStatus(h)
 		if syncErr != nil {
-			fmt.Println("\nNot reachable (the rules still apply there):\n ", strings.ReplaceAll(syncErr.Error(), "\n", "\n  "))
+			fmt.Println(i18n.T("\nNot reachable (the rules still apply there):\n "), strings.ReplaceAll(syncErr.Error(), "\n", "\n  "))
 		}
 		return nil
 	case "add-child":
@@ -181,7 +205,7 @@ func run(cmdline []string) error {
 			if len(a) > 2 {
 				var err error
 				if m, err = a.minutes(2); err != nil || m < 0 {
-					return cmpErr(err, "minutes must be 0 or more")
+					return cmpErr(err, i18n.T("minutes must be 0 or more"))
 				}
 			}
 			return h.Shutdown(ctx, id, m)
@@ -197,7 +221,7 @@ func run(cmdline []string) error {
 			}
 			argv, err := h.ConsoleCommand(id)
 			if errors.Is(err, parent.ErrNoAdmin) {
-				return errors.New("admin account unknown – give it once: hearthguard console DEVICE ADMINACCOUNT")
+				return errors.New(i18n.T("admin account unknown – give it once: hearthguard console DEVICE ADMINACCOUNT"))
 			} else if err != nil {
 				return err
 			}
@@ -208,17 +232,17 @@ func run(cmdline []string) error {
 	case "uninstall":
 		return withDevice(func(id string) error { return h.UninstallDevice(ctx, id) })
 	case "uninstall-all":
-		if ok, _ := a.at(1); ok != "yes" {
-			return errors.New("this removes Hearthguard from ALL child PCs – confirm with: hearthguard uninstall-all yes")
+		if ok, _ := a.at(1); ok != "yes" && ok != "ja" {
+			return errors.New(i18n.T("this removes Hearthguard from ALL child PCs – confirm with: hearthguard uninstall-all yes"))
 		}
 		return h.UninstallAll(ctx)
 	case "remove-device":
 		return withDevice(func(id string) error {
 			force, _ := a.at(2)
-			return h.RemoveDevice(ctx, id, force == "force")
+			return h.RemoveDevice(ctx, id, force == "force" || force == "erzwingen")
 		})
 	}
-	return fmt.Errorf("unknown command %q – run \"hearthguard\" for a list (since 0.7.0 all commands are in English)", cmd)
+	return fmt.Errorf(i18n.T("unknown command %q – run \"hearthguard\" for a list"), cmd)
 }
 
 func cmpErr(err error, msg string) error {

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Woitzi/hearthguard/internal/fsutil"
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
@@ -70,34 +71,34 @@ func Setup(o SetupOptions) error {
 	}
 	if o.Root == "" {
 		if _, err := exec.LookPath("sshd"); err != nil {
-			return errors.New("SSH server missing – please install the package openssh-server first")
+			return errors.New(i18n.T("SSH server missing – please install the package openssh-server first"))
 		}
 	}
 	u, err := user.Lookup(o.User)
 	if err != nil {
-		return fmt.Errorf("child account %q does not exist: %w", o.User, err)
+		return fmt.Errorf(i18n.T("child account %q does not exist: %w"), o.User, err)
 	}
 	if o.RemoveAdmin {
 		removed, err := RemoveAdmin(o.Root, o.User, run)
 		switch {
 		case err != nil:
-			fmt.Fprintf(out, "WARNING: admin rights not removed: %v\n", err)
+			fmt.Fprintf(out, i18n.T("WARNING: admin rights not removed: %v\n"), err)
 		case len(removed) > 0:
-			fmt.Fprintf(out, "Admin rights removed from %s (groups: %s) – takes effect at the next login.\n",
+			fmt.Fprintf(out, i18n.T("Admin rights removed from %s (groups: %s) – takes effect at the next login.\n"),
 				o.User, strings.Join(removed, ", "))
 		}
 		if o.Root == "" && IsAdmin(u) { // reads the groups again
 			// e.g. primary group wheel, or group only in /usr/lib/group
-			fmt.Fprintf(out, "WARNING: %s still has admin rights – please check by hand (Settings → Users).\n", o.User)
+			fmt.Fprintf(out, i18n.T("WARNING: %s still has admin rights – please check by hand (Settings → Users).\n"), o.User)
 		}
 	} else if IsAdmin(u) {
-		fmt.Fprintf(out, "WARNING: %s is an administrator (wheel/sudo) – the child could switch Hearthguard\n"+
-			"off. For real protection use an account without admin rights.\n", o.User)
+		fmt.Fprintf(out, i18n.T("WARNING: %s is an administrator (wheel/sudo) – the child could switch Hearthguard\n")+
+			i18n.T("off. For real protection use an account without admin rights.\n"), o.User)
 	}
 
 	// 1. Program to /usr/local/bin (writable on Bazzite/Fedora Atomic)
 	if err := installBinary(path(BinPath)); err != nil {
-		return fmt.Errorf("copying the program: %w", err)
+		return fmt.Errorf(i18n.T("copying the program: %w"), err)
 	}
 	// 2. Configuration (the device ID stays the same when setup is run again)
 	var cfg Config
@@ -108,9 +109,9 @@ func Setup(o SetupOptions) error {
 		// different child account: unlock the old account and register as a new device
 		// (new ID → the agent starts with an empty state)
 		if err := run("usermod", "--expiredate", "", cfg.User); err != nil {
-			fmt.Fprintf(out, "Note: unlocking old account %s: %v\n", cfg.User, err)
+			fmt.Fprintf(out, i18n.T("Note: unlocking old account %s: %v\n"), cfg.User, err)
 		}
-		fmt.Fprintf(out, "Account changed (%s → %s): please add the device again in the parent app.\n", cfg.User, o.User)
+		fmt.Fprintf(out, i18n.T("Account changed (%s → %s): please add the device again in the parent app.\n"), cfg.User, o.User)
 		cfg.DeviceID = ""
 	}
 	if cfg.DeviceID == "" {
@@ -126,17 +127,17 @@ func Setup(o SetupOptions) error {
 		if _, err := PolkitRules(o.User); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Locked down for %s: installing, system services, clock, firewall, admin programs\n"+
-			"(takes effect once the device is registered in the parent app).\n", o.User)
+		fmt.Fprintf(out, i18n.T("Locked down for %s: installing, system services, clock, firewall, admin programs\n")+
+			i18n.T("(takes effect once the device is registered in the parent app).\n"), o.User)
 	} else {
-		fmt.Fprintln(out, "Not locked down (enable with -lock).")
+		fmt.Fprintln(out, i18n.T("Not locked down (enable with -lock)."))
 	}
 	if o.GrubHash != "" {
 		if err := SetGrubPassword(o.Root, o.GrubHash); err != nil {
-			fmt.Fprintf(out, "WARNING: %v\n", err)
+			fmt.Fprintf(out, i18n.T("WARNING: %v\n"), err)
 		} else {
 			cfg.GrubPassword = true
-			fmt.Fprintln(out, "Boot menu password (GRUB) set – starting still works without it, editing needs the password.")
+			fmt.Fprintln(out, i18n.T("Boot menu password (GRUB) set – starting still works without it, editing needs the password."))
 		}
 	}
 	if err := fsutil.WriteJSON(path(ConfigPath), &cfg); err != nil {
@@ -149,7 +150,7 @@ func Setup(o SetupOptions) error {
 		// otherwise the service, which is still running, would write the file again right
 		// away
 		if err := run("systemctl", "stop", "hearthguard-agent.service"); err != nil {
-			fmt.Fprintf(out, "Note: %v\n", err)
+			fmt.Fprintf(out, i18n.T("Note: %v\n"), err)
 		}
 		if err := os.Remove(path(stateDir + "/state.json")); err != nil {
 			return err
@@ -165,7 +166,7 @@ func Setup(o SetupOptions) error {
 		rootHome = ru.HomeDir
 	}
 	if err := addAuthorizedKey(path(filepath.Join(rootHome, ".ssh", "authorized_keys")), key); err != nil {
-		return fmt.Errorf("registering the key: %w", err)
+		return fmt.Errorf(i18n.T("registering the key: %w"), err)
 	}
 	// 5. sshd: root only with a forced command (otherwise not at all)
 	if err := fsutil.WriteFile(path(sshdDropIn), []byte("# Hearthguard: root may only log in with a forced command\n"+
@@ -173,8 +174,8 @@ func Setup(o SetupOptions) error {
 		return err
 	}
 	if b, err := os.ReadFile(path("/etc/ssh/sshd_config")); err == nil && !strings.Contains(string(b), "sshd_config.d") {
-		fmt.Fprintf(out, "NOTE: /etc/ssh/sshd_config does not include sshd_config.d – please add\n"+
-			"\"PermitRootLogin forced-commands-only\" there yourself.\n")
+		fmt.Fprint(out, i18n.T("NOTE: /etc/ssh/sshd_config does not include sshd_config.d – please add\n")+
+			i18n.T("\"PermitRootLogin forced-commands-only\" there yourself.\n"))
 	}
 
 	// 6. System services (errors with the firewall/SELinux are only notes)
@@ -202,13 +203,13 @@ func Setup(o SetupOptions) error {
 			if s.must {
 				return err
 			}
-			fmt.Fprintf(out, "Note: %v\n", err)
+			fmt.Fprintf(out, i18n.T("Note: %v\n"), err)
 		}
 	}
 
 	host, _ := os.Hostname()
-	fmt.Fprintf(out, "\nDone. Hearthguard now protects the account %s.\n"+
-		"Add this device in the parent app:\n  Address: %s%s\n  Device ID: %s\n",
+	fmt.Fprintf(out, i18n.T("\nDone. Hearthguard now protects the account %s.\n")+
+		i18n.T("Add this device in the parent app:\n  Address: %s%s\n  Device ID: %s\n"),
 		o.User, host, ipList(), cfg.DeviceID)
 	return nil
 }
@@ -218,16 +219,16 @@ func Setup(o SetupOptions) error {
 func parseKey(k string) (string, error) {
 	f := strings.Fields(k)
 	if len(f) < 2 || strings.ContainsAny(k, "\n\r\"") {
-		return "", errors.New("not a public SSH key (expected e.g. \"ssh-ed25519 AAAA…\")")
+		return "", errors.New(i18n.T("not a public SSH key (expected e.g. \"ssh-ed25519 AAAA…\")"))
 	}
 	switch f[0] {
 	case "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
 		"ssh-rsa", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
 	default:
-		return "", fmt.Errorf("unknown key type %q", f[0])
+		return "", fmt.Errorf(i18n.T("unknown key type %q"), f[0])
 	}
 	if _, err := base64.StdEncoding.DecodeString(f[1]); err != nil {
-		return "", fmt.Errorf("key damaged: %w", err)
+		return "", fmt.Errorf(i18n.T("key damaged: %w"), err)
 	}
 	return f[0] + " " + f[1], nil
 }

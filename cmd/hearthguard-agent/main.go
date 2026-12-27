@@ -14,10 +14,11 @@ import (
 
 	"github.com/Woitzi/hearthguard/internal/agent"
 	"github.com/Woitzi/hearthguard/internal/fsutil"
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-const usage = `Hearthguard agent ` + agent.Version + `
+var usage = i18n.T(`Hearthguard agent `) + agent.Version + i18n.T(`
 
   sudo hearthguard-agent setup -user CHILDACCOUNT -key "ssh-ed25519 AAAA…"
         set up a child PC: service, SSH access for Hearthguard commands only
@@ -25,7 +26,7 @@ const usage = `Hearthguard agent ` + agent.Version + `
   hearthguard-agent run [-dry-run]     service (started by systemd)
   hearthguard-agent ssh                pass on a command from the parent app
                                        (called over SSH, not by hand)
-`
+`)
 
 func main() {
 	log.SetFlags(log.LstdFlags)
@@ -39,7 +40,7 @@ func main() {
 	case "uninstall", "entfernen": // old name: agents 0.6.0 still call it after an update of the file
 		fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
 		fs.Usage = func() {
-			fmt.Fprintln(os.Stderr, "sudo hearthguard-agent uninstall – removes Hearthguard from this PC immediately (takes no arguments)")
+			fmt.Fprintln(os.Stderr, i18n.T("sudo hearthguard-agent uninstall – removes Hearthguard from this PC immediately (takes no arguments)"))
 		}
 		fs.Parse(os.Args[2:])
 		if fs.NArg() > 0 {
@@ -47,17 +48,17 @@ func main() {
 			os.Exit(2)
 		}
 		if os.Geteuid() != 0 {
-			log.Fatal("Please run with sudo.")
+			log.Fatal(i18n.T("Please run with sudo."))
 		}
 		if err := agent.Uninstall("", agent.RunCommand, os.Stdout); err != nil {
-			log.Fatalf("Not everything was removed:\n%v", err)
+			log.Fatalf(i18n.T("Not everything was removed:\n%v"), err)
 		}
-		fmt.Println("Hearthguard has been removed.")
+		fmt.Println(i18n.T("Hearthguard has been removed."))
 	case "run":
 		runAgent(os.Args[2:])
 	case "ssh":
 		fs := flag.NewFlagSet("ssh", flag.ExitOnError)
-		socket := fs.String("socket", agent.SocketPath(), "control socket of the agent")
+		socket := fs.String("socket", agent.SocketPath(), i18n.T("control socket of the agent"))
 		fs.Parse(os.Args[2:])
 		if err := agent.Forward(os.Stdin, os.Stdout, *socket); err != nil {
 			fmt.Fprintln(os.Stderr, "hearthguard:", err)
@@ -71,19 +72,19 @@ func main() {
 
 func setup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
-	username := fs.String("user", "", "Linux user name of the child")
-	key := fs.String("key", "", "public SSH key of the parent PC (contents of ~/.ssh/id_ed25519.pub)")
-	lock := fs.Bool("lock", false, "lock down: block installing software, system settings and admin programs")
-	unlock := fs.Bool("unlock", false, "lift the lockdown (without either switch it stays as it is)")
-	rmAdmin := fs.Bool("remove-admin", false, "remove admin rights from the child account (only if there is another admin account)")
-	grub := fs.String("grub-password-file", "", "set the GRUB password: file containing the hash (grub.pbkdf2.sha512…, e.g. from grub2-mkpasswd-pbkdf2)")
+	username := fs.String("user", "", i18n.T("Linux user name of the child"))
+	key := fs.String("key", "", i18n.T("public SSH key of the parent PC (contents of ~/.ssh/id_ed25519.pub)"))
+	lock := fs.Bool("lock", false, i18n.T("lock down: block installing software, system settings and admin programs"))
+	unlock := fs.Bool("unlock", false, i18n.T("lift the lockdown (without either switch it stays as it is)"))
+	rmAdmin := fs.Bool("remove-admin", false, i18n.T("remove admin rights from the child account (only if there is another admin account)"))
+	grub := fs.String("grub-password-file", "", i18n.T("set the GRUB password: file containing the hash (grub.pbkdf2.sha512…, e.g. from grub2-mkpasswd-pbkdf2)"))
 	fs.Parse(args)
 	if *username == "" || *key == "" {
 		fs.Usage()
 		os.Exit(2)
 	}
 	if os.Geteuid() != 0 {
-		log.Fatal("Please run with sudo.")
+		log.Fatal(i18n.T("Please run with sudo."))
 	}
 	o := agent.SetupOptions{User: *username, Key: *key, Run: agent.RunCommand, Out: os.Stdout, RemoveAdmin: *rmAdmin}
 	if *lock || *unlock {
@@ -103,26 +104,26 @@ func setup(args []string) {
 	}
 	err := agent.Setup(o)
 	if err != nil {
-		log.Fatalf("Setup failed: %v", err)
+		log.Fatalf(i18n.T("Setup failed: %v"), err)
 	}
 }
 
 func runAgent(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	cfgPath := fs.String("config", agent.ConfigPath, "configuration file")
-	statePath := fs.String("state", "/var/lib/hearthguard/state.json", "state file")
-	socket := fs.String("socket", agent.SocketPath(), "control socket")
-	dryRun := fs.Bool("dry-run", false, "dry run: only log, never log out, lock or shut down")
-	interval := fs.Duration("interval", 15*time.Second, "check interval")
-	peerPort := fs.Int("peer-port", protocol.PeerPort, "UDP port for syncing with the child's other PCs (0 = off)")
+	cfgPath := fs.String("config", agent.ConfigPath, i18n.T("configuration file"))
+	statePath := fs.String("state", "/var/lib/hearthguard/state.json", i18n.T("state file"))
+	socket := fs.String("socket", agent.SocketPath(), i18n.T("control socket"))
+	dryRun := fs.Bool("dry-run", false, i18n.T("dry run: only log, never log out, lock or shut down"))
+	interval := fs.Duration("interval", 15*time.Second, i18n.T("check interval"))
+	peerPort := fs.Int("peer-port", protocol.PeerPort, i18n.T("UDP port for syncing with the child's other PCs (0 = off)"))
 	fs.Parse(args)
 
 	var cfg agent.Config
 	if err := fsutil.ReadJSON(*cfgPath, &cfg); err != nil {
-		log.Fatalf("Configuration %s: %v (run \"hearthguard-agent setup\" first)", *cfgPath, err)
+		log.Fatalf(i18n.T("Configuration %s: %v (run \"hearthguard-agent setup\" first)"), *cfgPath, err)
 	}
 	if !*dryRun && os.Geteuid() != 0 {
-		log.Fatal("The agent must run as root (or use -dry-run for testing).")
+		log.Fatal(i18n.T("The agent must run as root (or use -dry-run for testing)."))
 	}
 	a := &agent.Agent{Cfg: cfg, StatePath: *statePath, Sys: agent.LinuxSystem{DryRun: *dryRun}, Interval: *interval}
 	if err := a.Init(); err != nil {
@@ -130,7 +131,7 @@ func runAgent(args []string) {
 	}
 	ln, err := agent.Listen(*socket)
 	if err != nil {
-		log.Fatalf("Control socket %s: %v", *socket, err)
+		log.Fatalf(i18n.T("Control socket %s: %v"), *socket, err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

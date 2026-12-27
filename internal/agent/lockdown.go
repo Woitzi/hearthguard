@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Woitzi/hearthguard/internal/fsutil"
+	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
 // Lockdown (stage 2): what a normal account may still do under Linux is blocked for the
@@ -69,7 +70,7 @@ var safeUser = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*\$?$`)
 // PolkitRules: rule file for the child account.
 func PolkitRules(user string) (string, error) {
 	if !safeUser.MatchString(user) {
-		return "", fmt.Errorf("invalid account name %q", user)
+		return "", fmt.Errorf(i18n.T("invalid account name %q"), user)
 	}
 	// JSON is valid JavaScript – safely quoted
 	name, _ := json.Marshal(user)
@@ -155,7 +156,7 @@ func RemoveAdmin(root, user string, run func(string, ...string) error) (removed 
 		return nil, nil
 	}
 	if !others {
-		return nil, errors.New("no other usable admin account – please create your own parent account with admin rights first")
+		return nil, errors.New(i18n.T("no other usable admin account – please create your own parent account with admin rights first"))
 	}
 	for _, g := range mine {
 		if err := run("gpasswd", "-d", user, g); err != nil {
@@ -181,7 +182,7 @@ func ReadGrubHash(r io.Reader) (string, error) {
 			}
 		}
 	}
-	return "", errors.New("no GRUB password hash found")
+	return "", errors.New(i18n.T("no GRUB password hash found"))
 }
 
 // grubSupportsUserCfg: does the boot loader evaluate /boot/grub2/user.cfg? (Fedora and
@@ -199,10 +200,10 @@ func grubSupportsUserCfg(root string) bool {
 // possible without a password, editing entries does not.
 func SetGrubPassword(root, hash string) error {
 	if !grubHash.MatchString(hash) {
-		return errors.New("invalid GRUB password hash")
+		return errors.New(i18n.T("invalid GRUB password hash"))
 	}
 	if !grubSupportsUserCfg(root) {
-		return errors.New("this boot loader does not read /boot/grub2/user.cfg – please set the GRUB password by hand")
+		return errors.New(i18n.T("this boot loader does not read /boot/grub2/user.cfg – please set the GRUB password by hand"))
 	}
 	return fsutil.WriteFile(filepath.Join(root, grubUserCfg), []byte("GRUB2_PASSWORD="+hash+"\n"), 0o600)
 }

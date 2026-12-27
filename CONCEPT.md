@@ -1,5 +1,7 @@
 # Hearthguard – parental controls for Linux (concept)
 
+**English** · [Deutsch](KONZEPT.md)
+
 As of 27 Dec 2026 · Markers: **[fixed]** = decided, **[proposal]** = still to be confirmed.
 
 ## Goal
@@ -111,6 +113,7 @@ The agent relies only on **systemd/logind, polkit and D-Bus** – practically al
 
 ## Distribution (later) **[proposal]**
 - AppImage of the parent app ✔ (`packaging/appimage.sh`).
+- German and English ✔ (app, command line, README, concept).
 - `.rpm` / `.deb` packages (e.g. with nfpm/goreleaser), Fedora COPR, AUR.
 - Atomic systems (Bazzite, Bluefin, Silverblue): install script to `/usr/local` + `/etc`; possibly suggest a `ujust` command.
 - Parent app as a Flatpak.

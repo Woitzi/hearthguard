@@ -19,11 +19,12 @@ import (
 	"time"
 
 	"github.com/Woitzi/hearthguard/internal/fsutil"
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
 // Version of the agent (reported to the parent app).
-const Version = "0.7.0"
+const Version = "0.8.0"
 
 const (
 	saveEvery = time.Minute // write pure counter changes at most this often
@@ -117,7 +118,7 @@ type Agent struct {
 func (a *Agent) Init() error {
 	u, err := user.Lookup(a.Cfg.User)
 	if err != nil {
-		return fmt.Errorf("child account %q: %w", a.Cfg.User, err)
+		return fmt.Errorf(i18n.T("child account %q: %w"), a.Cfg.User, err)
 	}
 	uid, err := strconv.ParseUint(u.Uid, 10, 32)
 	if err != nil {
@@ -274,7 +275,7 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 	defer a.mu.Unlock()
 	now := a.Now()
 	if req.DeviceID != "" && req.DeviceID != a.Cfg.DeviceID {
-		return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: "command is meant for a different device"}
+		return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: i18n.T("command is meant for a different device")}
 	}
 	a.measure(now) // count the time up to now under the old rule
 	stale := req.Seq != 0 && req.Seq < a.st.LastSeq
@@ -286,7 +287,7 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 	uninstall := req.Uninstall && req.DeviceID != ""
 	if uninstall { // first: if this fails, the rules stay in force unchanged
 		if err := a.Sys.Uninstall(); err != nil {
-			return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: "uninstall not started: " + err.Error()}
+			return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: i18n.T("uninstall not started: ") + err.Error()}
 		}
 	}
 	switch d := req.Desired; {
@@ -433,8 +434,8 @@ func (a *Agent) blockUserFlatpaks() {
 		defer a.flatpakScan.Store(false)
 		for _, app := range a.Sys.KillUserFlatpaks(a.uid) {
 			a.mu.Lock()
-			a.warnOnce("flatpak:"+app, "Program not allowed",
-				app+" was installed without permission and has therefore been closed.")
+			a.warnOnce("flatpak:"+app, i18n.T("Program not allowed"),
+				app+i18n.T(" was installed without permission and has therefore been closed."))
 			a.mu.Unlock()
 		}
 	})
@@ -472,16 +473,16 @@ func (a *Agent) enforce(now time.Time) {
 	case rem <= 0:
 		a.setLocked(true)
 		if active {
-			a.warnOnce("timeup", "Time is up", "Your screen time for today is used up.")
+			a.warnOnce("timeup", i18n.T("Time is up"), i18n.T("Your screen time for today is used up."))
 			a.logout()
 		}
 	default:
 		a.setLocked(false)
 		delete(a.warned, "timeup")
 		if active && rem <= 60 {
-			a.warnOnce("time1@"+end, "1 minute left", "Your time is almost up – please save!")
+			a.warnOnce("time1@"+end, i18n.T("1 minute left"), i18n.T("Your time is almost up – please save!"))
 		} else if active && rem <= 300 {
-			a.warnOnce("time5@"+end, "5 minutes left", "Your screen time is ending soon.")
+			a.warnOnce("time5@"+end, i18n.T("5 minutes left"), i18n.T("Your screen time is ending soon."))
 		}
 	}
 	a.handleShutdown(now)
@@ -499,7 +500,7 @@ func (a *Agent) handleShutdown(now time.Time) {
 		log.Printf("Scheduled shutdown %s has expired (PC was off)", at.In(a.loc).Format("15:04"))
 		a.st.ShutdownDone, a.st.ShutdownAt = at, nil
 	case left <= 0:
-		a.notify("Shut down", "The PC is shutting down now.")
+		a.notify(i18n.T("Shut down"), i18n.T("The PC is shutting down now."))
 		if a.active {
 			a.logout()
 		}
@@ -509,9 +510,9 @@ func (a *Agent) handleShutdown(now time.Time) {
 			log.Printf("Shut down: %v", err)
 		}
 	case left <= time.Minute:
-		a.warnOnce("off1@"+key, "PC is about to shut down", "The PC will shut down in one minute – please save!")
+		a.warnOnce("off1@"+key, i18n.T("PC is about to shut down"), i18n.T("The PC will shut down in one minute – please save!"))
 	case left <= 5*time.Minute:
-		a.warnOnce("off5@"+key, "PC will shut down soon", "The PC will shut down in 5 minutes.")
+		a.warnOnce("off5@"+key, i18n.T("PC will shut down soon"), i18n.T("The PC will shut down in 5 minutes."))
 	}
 }
 

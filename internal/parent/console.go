@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+
+	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
 // Console: a terminal with SSH to the admin account of a child PC – to install or check
@@ -14,7 +16,7 @@ import (
 func (h *Household) SetAdmin(id, admin string) error {
 	admin = strings.TrimSpace(admin)
 	if !userName.MatchString(admin) {
-		return errors.New("invalid account name")
+		return errors.New(i18n.T("invalid account name"))
 	}
 	return h.change(func() error {
 		d := h.device(id)
@@ -58,7 +60,7 @@ func (h *Household) ConsoleCommand(id string) ([]string, error) {
 }
 
 // ErrNoAdmin: no admin account is known for the device yet.
-var ErrNoAdmin = errors.New("admin account of the child PC unknown")
+var ErrNoAdmin = errors.New(i18n.T("admin account of the child PC unknown"))
 
 // terminals: known terminal programs and how to hand them a command.
 var terminals = []struct{ name, flag string }{
@@ -74,7 +76,7 @@ func TerminalCommand(lookPath func(string) (string, error), argv []string) ([]st
 	if lookPath == nil {
 		lookPath = exec.LookPath
 	}
-	hold := append([]string{"sh", "-c", `"$@"; s=$?; [ $s -eq 0 ] || { printf '\nConnection ended (error %s) – press Enter to close this window.\n' $s; read x; }`, "sh"}, argv...)
+	hold := append([]string{"sh", "-c", i18n.T(`"$@"; s=$?; [ $s -eq 0 ] || { printf '\nConnection ended (error %s) – press Enter to close this window.\n' $s; read x; }`), "sh"}, argv...)
 	for _, t := range terminals {
 		path, err := lookPath(t.name)
 		if err != nil {
@@ -82,5 +84,5 @@ func TerminalCommand(lookPath func(string) (string, error), argv []string) ([]st
 		}
 		return append(append([]string{path}, strings.Fields(t.flag)...), hold...), nil
 	}
-	return nil, errors.New("no terminal program found (install e.g. konsole or gnome-terminal)")
+	return nil, errors.New(i18n.T("no terminal program found (install e.g. konsole or gnome-terminal)"))
 }

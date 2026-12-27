@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
 var steamClient = &http.Client{Timeout: 10 * time.Second}
@@ -27,7 +29,7 @@ func steamGameName(appID string) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Steam answered %s", resp.Status)
+		return "", fmt.Errorf(i18n.T("Steam answered %s"), resp.Status)
 	}
 	var body map[string]struct {
 		Success bool `json:"success"`
@@ -40,7 +42,7 @@ func steamGameName(appID string) (string, error) {
 	}
 	e, ok := body[appID]
 	if !ok || !e.Success || e.Data.Name == "" {
-		return "", errors.New("unknown in the Steam store")
+		return "", errors.New(i18n.T("unknown in the Steam store"))
 	}
 	return cleanName(e.Data.Name), nil
 }

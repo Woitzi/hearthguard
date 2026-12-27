@@ -1,5 +1,7 @@
 <h1 align="center"><img src="docs/wordmark.png" alt="Hearthguard" width="640"></h1>
 
+<p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a></p>
+
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/woitzi)
 
@@ -18,7 +20,9 @@ Concept and roadmap: [CONCEPT.md](CONCEPT.md).
 > completely – no program would start any more, not even for the admin. It was removed in 0.7.0.
 > Affected PCs: run the setup again (replaces the agent), or run `sudo systemctl disable --now hearthguard-agent` there.
 
-Since 0.7.0 the interface, all commands and all options are in English (`hearthguard` lists them).
+**Languages:** English and German. App, command line and the notices on the child PC follow the system language.
+To choose one yourself: tray icon → "Language / Sprache", or `hearthguard language de|en|auto`.
+Every command also has a German name (`hearthguard sperren Mia`); both always work.
 
 ## Building
 

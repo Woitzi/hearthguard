@@ -3,7 +3,7 @@
 FROM docker.io/library/debian:12
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl file g++ pkg-config desktop-file-utils patchelf \
-      qt6-base-dev libqt6svg6-dev qt6-wayland libgl-dev libxcb-cursor0 \
+      qt6-base-dev libqt6svg6-dev qt6-wayland qt6-translations-l10n libgl-dev libxcb-cursor0 \
     && rm -rf /var/lib/apt/lists/*
 # Pinned versions with checksums: nobody can slip us different tools
 RUN set -e; cd /opt; \

@@ -22,6 +22,7 @@ import (
 	qt "github.com/mappu/miqt/qt6"
 	"github.com/mappu/miqt/qt6/mainthread"
 
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 	"github.com/Woitzi/hearthguard/internal/view"
@@ -52,6 +53,8 @@ type app struct {
 	syncing  bool
 	polling  bool            // load is being queried right now
 	expanded map[string]bool // devices whose load panel is expanded
+	running  int             // parent actions in the background
+	restart  bool            // start again after quitting (new language)
 	trayHint bool            // the "keeps running in the background" hint was already shown
 	shot     string          // for tests only: picture of the window after the first sync
 }
@@ -92,17 +95,32 @@ func main() {
 		fmt.Fprintln(os.Stderr, "hearthguard:", syscall.Exec(cli, append([]string{cli}, os.Args[2:]...), os.Environ()))
 		os.Exit(1)
 	}
-	hidden := flag.Bool("hidden", false, "start in the background only (system tray icon), e.g. for autostart")
-	flag.BoolVar(hidden, "versteckt", false, "old name of -hidden (autostart entries from before 0.7.0)")
+	hidden := flag.Bool("hidden", false, i18n.T("start in the background only (system tray icon), e.g. for autostart"))
+	flag.BoolVar(hidden, "versteckt", false, "old name of -hidden")
 	flag.Parse()
+	sysLanguage := os.Getenv("LANGUAGE")
+	os.Setenv("LANGUAGE", i18n.Lang()) // the desktop theme (KDE) loads its own button texts
 	qt.NewQApplication(os.Args)
 	qt.QGuiApplication_SetQuitOnLastWindowClosed(false)
+	if i18n.Lang() == "de" { // standard buttons: Yes, Cancel, Close …
+		tr := qt.NewQTranslator()
+		dirs := []string{qt.QLibraryInfo_Path(qt.QLibraryInfo__TranslationsPath)}
+		if exe, err := os.Executable(); err == nil { // inside the AppImage
+			dirs = append([]string{filepath.Join(filepath.Dir(exe), "..", "translations")}, dirs...)
+		}
+		for _, dir := range dirs {
+			if tr.Load(filepath.Join(dir, "qtbase_de.qm")) {
+				qt.QCoreApplication_InstallTranslator(tr)
+				break
+			}
+		}
+	}
 	qt.QCoreApplication_SetApplicationName("hearthguard")
 	qt.QGuiApplication_SetApplicationDisplayName(title)
 
 	h, err := parent.OpenDefault(os.Getenv("HEARTHGUARD_TZ"), parent.SSH{})
 	if err != nil {
-		qt.QMessageBox_Critical(nil, title, "Cannot open the household:\n"+err.Error())
+		qt.QMessageBox_Critical(nil, title, i18n.T("Cannot open the household:\n")+err.Error())
 		os.Exit(1)
 	}
 	a := &app{h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT"),
@@ -120,6 +138,43 @@ func main() {
 	poll.OnTimeout(func() { a.pollLoads(nil) })
 	poll.Start(int(loadPoll / time.Millisecond))
 	qt.QApplication_Exec()
+	if a.restart {
+		a.tray.Hide()
+		os.Setenv("LANGUAGE", sysLanguage) // "Automatic" needs the original value
+		if exe, err := os.Executable(); err == nil {
+			fmt.Fprintln(os.Stderr, "hearthguard:", syscall.Exec(exe, []string{exe}, os.Environ()))
+		}
+	}
+}
+
+// languageMenu: choose the language; it applies after a restart of the app.
+func (a *app) languageMenu(menu *qt.QMenu) {
+	sub := menu.AddMenuWithTitle("Language / Sprache")
+	group := qt.NewQActionGroup(sub.QObject)
+	for _, l := range i18n.Languages {
+		name := map[string]string{i18n.Auto: i18n.T("Automatic (system language)"), "de": "Deutsch", "en": "English"}[l]
+		act := sub.AddActionWithText(name)
+		act.SetCheckable(true)
+		act.SetChecked(l == i18n.Setting())
+		group.AddAction(act)
+		act.OnTriggered(func() {
+			if l == i18n.Setting() {
+				return
+			}
+			if err := i18n.SaveSetting(l); err != nil {
+				qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
+				return
+			}
+			if a.running > 0 { // e.g. a child PC is being set up: do not cut it off
+				qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("The language changes when Hearthguard is started again."))
+				return
+			}
+			if a.confirm(i18n.T("The language changes when Hearthguard is started again. Restart it now?")) && a.running == 0 {
+				a.restart = true
+				qt.QCoreApplication_Exit()
+			}
+		})
+	}
 }
 
 func (a *app) build() {
@@ -133,18 +188,18 @@ func (a *app) build() {
 	a.win.SetWindowIcon(icon)
 	a.win.Resize(800, 680)
 
-	tb := a.win.AddToolBarWithTitle("Actions")
+	tb := a.win.AddToolBarWithTitle(i18n.T("Actions"))
 	tb.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
 	tb.SetMovable(false)
 	for _, t := range []struct {
 		text, icon string
 		fn         func()
 	}{
-		{"Refresh", "view-refresh", a.syncNow},
-		{"Add child", "list-add-user", a.addChildDialog},
-		{"Add device", "list-add", a.addDeviceDialog},
-		{"Set up child PC", "network-connect", a.installDialog},
-		{"Uninstall all", "edit-delete", a.uninstallAll},
+		{i18n.T("Refresh"), "view-refresh", a.syncNow},
+		{i18n.T("Add child"), "list-add-user", a.addChildDialog},
+		{i18n.T("Add device"), "list-add", a.addDeviceDialog},
+		{i18n.T("Set up child PC"), "network-connect", a.installDialog},
+		{i18n.T("Uninstall all"), "edit-delete", a.uninstallAll},
 	} {
 		tb.AddAction2(qt.QIcon_FromTheme(t.icon), t.text).OnTriggered(t.fn)
 	}
@@ -161,21 +216,21 @@ func (a *app) build() {
 	a.win.OnCloseEvent(func(super func(*qt.QCloseEvent), ev *qt.QCloseEvent) {
 		if !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 			super(ev)
-			qt.QCoreApplication_Quit()
+			qt.QCoreApplication_Exit()
 			return
 		}
 		ev.Ignore()
 		a.win.Hide()
 		if !a.trayHint {
 			a.trayHint = true
-			a.tray.ShowMessage2(title, "Hearthguard keeps running in the background. Quit it from the system tray icon.")
+			a.tray.ShowMessage2(title, i18n.T("Hearthguard keeps running in the background. Quit it from the system tray icon."))
 		}
 	})
 
 	menu := qt.NewQMenu(a.win.QWidget)
-	menu.AddActionWithText("Open").OnTriggered(a.showWindow)
-	menu.AddActionWithText("Refresh").OnTriggered(a.syncNow)
-	auto := menu.AddActionWithText("Start at login")
+	menu.AddActionWithText(i18n.T("Open")).OnTriggered(a.showWindow)
+	menu.AddActionWithText(i18n.T("Refresh")).OnTriggered(a.syncNow)
+	auto := menu.AddActionWithText(i18n.T("Start at login"))
 	auto.SetCheckable(true)
 	auto.SetChecked(parent.Autostart())
 	auto.OnTriggeredWithChecked(func(on bool) {
@@ -184,8 +239,9 @@ func (a *app) build() {
 			qt.QMessageBox_Warning(a.win.QWidget, title, plain("Autostart: "+err.Error()))
 		}
 	})
+	a.languageMenu(menu)
 	menu.AddSeparator()
-	menu.AddActionWithText("Quit").OnTriggered(qt.QCoreApplication_Quit)
+	menu.AddActionWithText(i18n.T("Quit")).OnTriggered(qt.QCoreApplication_Exit)
 	a.tray = qt.NewQSystemTrayIcon4(icon, a.win.QObject)
 	a.tray.SetContextMenu(menu)
 	a.tray.OnActivated(func(r qt.QSystemTrayIcon__ActivationReason) {
@@ -225,11 +281,11 @@ func (a *app) syncNow() {
 		mainthread.Start(func() {
 			a.syncing = false
 			a.render()
-			a.status("Synced at "+time.Now().Format("15:04:05"), 0)
+			a.status(i18n.T("Synced at ")+time.Now().Format("15:04:05"), 0)
 			if a.shot != "" { // for tests only: picture after the first load query
 				a.pollLoads(func() {
 					a.win.Grab().Save(a.shot)
-					qt.QCoreApplication_Quit()
+					qt.QCoreApplication_Exit()
 				})
 			}
 		})
@@ -277,27 +333,29 @@ func (a *app) pollLoads(done func()) {
 // do runs a parent action in the background (SSH takes a few seconds) and then shows the
 // result or the error.
 func (a *app) do(what string, fn func(ctx context.Context) error, onErr func(error)) {
-	a.doHint(what, "Saved rules reach unreachable devices at the next sync.", fn, onErr)
+	a.doHint(what, i18n.T("Saved rules reach unreachable devices at the next sync."), fn, onErr)
 }
 
 // doHint is like do, with its own hint below an error message ("" = none).
 func (a *app) doHint(what, hint string, fn func(ctx context.Context) error, onErr func(error)) {
 	a.status(what+" …", 0)
 	qt.QGuiApplication_SetOverrideCursor(qt.NewQCursor2(qt.BusyCursor))
+	a.running++
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), actionTime)
 		err := fn(ctx)
 		cancel()
 		mainthread.Start(func() {
+			a.running--
 			qt.QGuiApplication_RestoreOverrideCursor()
 			a.render()
 			switch {
 			case err == nil:
-				a.status(what+" – done", 5000)
+				a.status(what+i18n.T(" – done"), 5000)
 			case onErr != nil:
 				onErr(err)
 			default:
-				a.status(what+" – not everything worked", 5000)
+				a.status(what+i18n.T(" – not everything worked"), 5000)
 				msg := what + ":\n\n" + err.Error()
 				if hint != "" {
 					msg += "\n\n" + hint
@@ -347,10 +405,10 @@ func (a *app) rebuild(children []parent.ChildView) {
 	list := qt.NewQVBoxLayout(content)
 	a.cards = map[string]*card{}
 	if len(children) == 0 {
-		hint := qt.NewQLabel3("<h3>Welcome to Hearthguard</h3>" +
-			"<p>1. <b>Add child</b> – name and daily screen time.</p>" +
-			"<p>2. <b>Set up child PC</b> – installs Hearthguard on the child PC over SSH and assigns it to the child.</p>" +
-			"<p>(<b>Add device</b> is only for PCs that are already set up.)</p>")
+		hint := qt.NewQLabel3(i18n.T("<h3>Welcome to Hearthguard</h3>") +
+			i18n.T("<p>1. <b>Add child</b> – name and daily screen time.</p>") +
+			i18n.T("<p>2. <b>Set up child PC</b> – installs Hearthguard on the child PC over SSH and assigns it to the child.</p>") +
+			i18n.T("<p>(<b>Add device</b> is only for PCs that are already set up.)</p>"))
 		hint.SetWordWrap(true)
 		list.AddWidget(hint.QWidget)
 	}
@@ -397,20 +455,20 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 
 	buttons := qt.NewQHBoxLayout2()
 	for _, m := range []int{15, 30, 60, -15} {
-		text, what := fmt.Sprintf("+%d min", m), fmt.Sprintf("Give %d minutes", m)
+		text, what := fmt.Sprintf(i18n.T("+%d min"), m), fmt.Sprintf(i18n.T("Give %d minutes"), m)
 		if m < 0 {
-			text, what = fmt.Sprintf("−%d min", -m), fmt.Sprintf("Take away %d minutes", -m)
+			text, what = fmt.Sprintf(i18n.T("−%d min"), -m), fmt.Sprintf(i18n.T("Take away %d minutes"), -m)
 		}
-		buttons.AddWidget(button("", text, "for today", func() {
+		buttons.AddWidget(button("", text, i18n.T("for today"), func() {
 			a.do(what, func(ctx context.Context) error { return a.h.AddTime(ctx, id, m) }, nil)
 		}).QWidget)
 	}
 	k.block = button("", "", "", func() { a.toggleBlock(id) })
 	buttons.AddWidget(k.block.QWidget)
-	buttons.AddWidget(button("configure", "Rules …", "Daily limit and allowed hours", func() { a.rulesDialog(id) }).QWidget)
-	k.remove = button("edit-delete", "Remove", "Remove child (remove all of its devices first)", func() {
-		if a.confirm("Remove child \"" + name + "\"?") {
-			a.do("Remove child", func(context.Context) error { return a.h.RemoveChild(id) }, nil)
+	buttons.AddWidget(button("configure", i18n.T("Rules …"), i18n.T("Daily limit and allowed hours"), func() { a.rulesDialog(id) }).QWidget)
+	k.remove = button("edit-delete", i18n.T("Remove"), i18n.T("Remove child (remove all of its devices first)"), func() {
+		if a.confirm(i18n.T("Remove child \"") + name + i18n.T("\"?")) {
+			a.do(i18n.T("Remove child"), func(context.Context) error { return a.h.RemoveChild(id) }, nil)
 		}
 	})
 	buttons.AddStretch()
@@ -418,7 +476,7 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 	lay.AddLayout(buttons.QLayout)
 
 	if len(c.Devices) == 0 {
-		lay.AddWidget(qt.NewQLabel3("<i>No device yet – assign one with \"Add device\".</i>").QWidget)
+		lay.AddWidget(qt.NewQLabel3(i18n.T("<i>No device yet – assign one with \"Add device\".</i>")).QWidget)
 	}
 	for _, d := range c.Devices {
 		lay.AddWidget(a.newDeviceRow(k, d).QWidget)
@@ -438,27 +496,27 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 	r.warn.SetStyleSheet("color: #c62828;")
 	top.AddStretch()
 
-	r.combo.AddItems([]string{"now", "in 5 min", "in 15 min", "in 30 min", "in 60 min"})
+	r.combo.AddItems([]string{i18n.T("now"), i18n.T("in 5 min"), i18n.T("in 15 min"), i18n.T("in 30 min"), i18n.T("in 60 min")})
 	minutes := []int{0, 5, 15, 30, 60}
-	r.offBtn = button("system-shutdown", "Shut down", "", func() {
+	r.offBtn = button("system-shutdown", i18n.T("Shut down"), "", func() {
 		m := minutes[max(r.combo.CurrentIndex(), 0)]
-		q := fmt.Sprintf("Shut down %s in %d minutes?", name, m)
+		q := fmt.Sprintf(i18n.T("Shut down %s in %d minutes?"), name, m)
 		if m == 0 {
-			q = name + ": shut down now? Unsaved game progress will be lost."
+			q = name + i18n.T(": shut down now? Unsaved game progress will be lost.")
 		}
 		if a.confirm(q) {
-			a.do("Schedule shutdown", func(ctx context.Context) error { return a.h.Shutdown(ctx, id, m) }, nil)
+			a.do(i18n.T("Schedule shutdown"), func(ctx context.Context) error { return a.h.Shutdown(ctx, id, m) }, nil)
 		}
 	})
-	r.cancelBtn = button("", "Cancel", "", func() {
-		a.do("Cancel shutdown", func(ctx context.Context) error { return a.h.CancelShutdown(ctx, id) }, nil)
+	r.cancelBtn = button("", i18n.T("Cancel"), "", func() {
+		a.do(i18n.T("Cancel shutdown"), func(ctx context.Context) error { return a.h.CancelShutdown(ctx, id) }, nil)
 	})
-	rm := button("edit-delete", "Remove", "Remove device (the child PC is released)",
+	rm := button("edit-delete", i18n.T("Remove"), i18n.T("Remove device (the child PC is released)"),
 		func() { a.removeDevice(id, name) })
-	uninstall := button("edit-delete", "Uninstall", "Remove Hearthguard from this PC completely",
+	uninstall := button("edit-delete", i18n.T("Uninstall"), i18n.T("Remove Hearthguard from this PC completely"),
 		func() { a.uninstallDevice(id, name) })
-	console := button("utilities-terminal", "Console", "Open a terminal with SSH to this PC's admin account "+
-		"(e.g. to install something there)", func() { a.openConsole(id, name) })
+	console := button("utilities-terminal", i18n.T("Console"), i18n.T("Open a terminal with SSH to this PC's admin account ")+
+		i18n.T("(e.g. to install something there)"), func() { a.openConsole(id, name) })
 	for _, w := range []*qt.QWidget{r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.cancelBtn.QWidget, console.QWidget, rm.QWidget, uninstall.QWidget} {
 		top.AddWidget(w)
 	}
@@ -473,7 +531,7 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 		a.expanded[id] = true // the test picture shows the load
 	}
 	r.loadBtn.SetChecked(a.expanded[id])
-	r.loadBtn.SetToolTip("Show CPU, graphics card and memory of this PC")
+	r.loadBtn.SetToolTip(i18n.T("Show CPU, graphics card and memory of this PC"))
 	r.loadPanel = qt.NewQWidget2()
 	panel := qt.NewQVBoxLayout(r.loadPanel)
 	panel.SetContentsMargins(0, 0, 0, 0)
@@ -490,7 +548,7 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 	}
 	show := func(on bool) {
 		r.loadPanel.SetVisible(on)
-		r.loadBtn.SetText(map[bool]string{true: "Load ▾", false: "Load ▸"}[on])
+		r.loadBtn.SetText(map[bool]string{true: i18n.T("Load ▾"), false: i18n.T("Load ▸")}[on])
 	}
 	show(a.expanded[id])
 	r.loadBtn.OnToggled(func(on bool) {
@@ -516,14 +574,14 @@ func (a *app) update(k *card, c parent.ChildView) {
 	limit := max(s.LimitMin, 1)
 	k.bar.SetRange(0, limit)
 	k.bar.SetValue(min(s.UsedMin, limit))
-	k.bar.SetFormat(fmt.Sprintf("%d of %d min", s.UsedMin, s.LimitMin))
+	k.bar.SetFormat(fmt.Sprintf(i18n.T("%d of %d min"), s.UsedMin, s.LimitMin))
 	k.games.SetText(s.Games)
 	k.games.SetVisible(s.Games != "")
 	if c.Blocked {
-		k.block.SetText("Unlock again")
+		k.block.SetText(i18n.T("Unlock again"))
 		k.block.SetIcon(a.openIcon)
 	} else {
-		k.block.SetText("Lock now")
+		k.block.SetText(i18n.T("Lock now"))
 		k.block.SetIcon(a.lockIcon)
 	}
 	k.remove.SetEnabled(len(c.Devices) == 0)
@@ -553,7 +611,7 @@ func (a *app) update(k *card, c parent.ChildView) {
 			bars = view.Loads(d.Status.Load)
 		}
 		if len(bars) == 0 {
-			bars = []view.LoadBar{{Label: "not available", Text: "PC not reachable or agent too old"}}
+			bars = []view.LoadBar{{Label: i18n.T("not available"), Text: i18n.T("PC not reachable or agent too old")}}
 		}
 		for i, lr := range r.loadRows {
 			lr.box.SetVisible(i < len(bars))
@@ -588,9 +646,9 @@ func (a *app) toggleBlock(id string) {
 	switch {
 	case !ok:
 	case c.Blocked:
-		a.do("Unlock", func(ctx context.Context) error { return a.h.Unblock(ctx, id) }, nil)
-	case a.confirm(c.Name + ": lock for the rest of the day? The child is logged out immediately."):
-		a.do("Lock", func(ctx context.Context) error { return a.h.Block(ctx, id) }, nil)
+		a.do(i18n.T("Unlock"), func(ctx context.Context) error { return a.h.Unblock(ctx, id) }, nil)
+	case a.confirm(c.Name + i18n.T(": lock for the rest of the day? The child is logged out immediately.")):
+		a.do(i18n.T("Lock"), func(ctx context.Context) error { return a.h.Block(ctx, id) }, nil)
 	}
 }
 
@@ -600,8 +658,8 @@ func (a *app) openConsole(id, name string) {
 	argv, err := a.h.ConsoleCommand(id)
 	if errors.Is(err, parent.ErrNoAdmin) {
 		var ok bool
-		admin := qt.QInputDialog_GetText4(a.win.QWidget, title, "Admin account on "+name+
-			" (the same one as during setup):", qt.QLineEdit__Normal, "", &ok)
+		admin := qt.QInputDialog_GetText4(a.win.QWidget, title, i18n.T("Admin account on ")+name+
+			i18n.T(" (the same one as during setup):"), qt.QLineEdit__Normal, "", &ok)
 		if !ok || strings.TrimSpace(admin) == "" {
 			return
 		}
@@ -617,20 +675,20 @@ func (a *app) openConsole(id, name string) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // independent window
 		if err = cmd.Start(); err == nil {
 			go cmd.Wait()
-			a.status("Console for "+name+" opened – enter the password in the terminal", 8000)
+			a.status(i18n.T("Console for ")+name+i18n.T(" opened – enter the password in the terminal"), 8000)
 			return
 		}
 	}
-	qt.QMessageBox_Warning(a.win.QWidget, title, plain("Open console: "+err.Error()))
+	qt.QMessageBox_Warning(a.win.QWidget, title, plain(i18n.T("Open console: ")+err.Error()))
 }
 
-const uninstallNote = "\n\nAll locks, the service and this app's access will be deleted there. " +
-	"SSH stays on, and admin rights taken from the child account are not given back. " +
-	"A boot menu password set before version 0.6.0 stays as well."
+var uninstallNote = i18n.T("\n\nAll locks, the service and this app's access will be deleted there. ") +
+	i18n.T("SSH stays on, and admin rights taken from the child account are not given back. ") +
+	i18n.T("A boot menu password set before version 0.6.0 stays as well.")
 
 func (a *app) uninstallDevice(id, name string) {
-	if a.confirm("Uninstall Hearthguard from " + name + "?" + uninstallNote) {
-		a.doHint("Uninstall", "", func(ctx context.Context) error { return a.h.UninstallDevice(ctx, id) }, nil)
+	if a.confirm(i18n.T("Uninstall Hearthguard from ") + name + i18n.T("?") + uninstallNote) {
+		a.doHint(i18n.T("Uninstall"), "", func(ctx context.Context) error { return a.h.UninstallDevice(ctx, id) }, nil)
 	}
 }
 
@@ -642,22 +700,22 @@ func (a *app) uninstallAll() {
 		}
 	}
 	if len(names) == 0 {
-		qt.QMessageBox_Information(a.win.QWidget, title, "No child PC is registered.")
+		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("No child PC is registered."))
 		return
 	}
-	if a.confirm("Uninstall Hearthguard from ALL child PCs?\n\n" + strings.Join(names, "\n") + uninstallNote) {
-		a.doHint("Uninstall all", "", a.h.UninstallAll, nil)
+	if a.confirm(i18n.T("Uninstall Hearthguard from ALL child PCs?\n\n") + strings.Join(names, "\n") + uninstallNote) {
+		a.doHint(i18n.T("Uninstall all"), "", a.h.UninstallAll, nil)
 	}
 }
 
 func (a *app) removeDevice(id, name string) {
-	if !a.confirm(name + ": remove this device? The child PC is released (no more rules).") {
+	if !a.confirm(name + i18n.T(": remove this device? The child PC is released (no more rules).")) {
 		return
 	}
-	a.do("Remove device", func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, false) }, func(err error) {
-		if a.confirm(err.Error() + "\n\nRemove it anyway? The child PC then keeps enforcing the " +
-			"last rules until Hearthguard is uninstalled there.") {
-			a.do("Remove device", func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, true) }, nil)
+	a.do(i18n.T("Remove device"), func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, false) }, func(err error) {
+		if a.confirm(err.Error() + i18n.T("\n\nRemove it anyway? The child PC then keeps enforcing the ") +
+			i18n.T("last rules until Hearthguard is uninstalled there.")) {
+			a.do(i18n.T("Remove device"), func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, true) }, nil)
 		}
 	})
 }
@@ -691,23 +749,23 @@ func minutesBox(val int) *qt.QSpinBox {
 	sp := qt.NewQSpinBox2()
 	sp.SetRange(0, 24*60)
 	sp.SetSingleStep(15)
-	sp.SetSuffix(" min")
+	sp.SetSuffix(i18n.T(" min"))
 	sp.SetValue(val)
 	return sp
 }
 
 func (a *app) addChildDialog() {
 	name := qt.NewQLineEdit2()
-	name.SetPlaceholderText("e.g. Mia")
+	name.SetPlaceholderText(i18n.T("e.g. Mia"))
 	limit := minutesBox(90)
-	if !a.form("Add child", func(f *qt.QFormLayout) {
+	if !a.form(i18n.T("Add child"), func(f *qt.QFormLayout) {
 		f.AddRow3("Name:", name.QWidget)
-		f.AddRow3("Screen time per day:", limit.QWidget)
+		f.AddRow3(i18n.T("Screen time per day:"), limit.QWidget)
 	}) {
 		return
 	}
 	n, m := name.Text(), limit.Value()
-	a.do("Add child", func(context.Context) error { _, err := a.h.AddChild(n, m); return err }, nil)
+	a.do(i18n.T("Add child"), func(context.Context) error { _, err := a.h.AddChild(n, m); return err }, nil)
 }
 
 func (a *app) rulesDialog(id string) {
@@ -716,7 +774,7 @@ func (a *app) rulesDialog(id string) {
 		return
 	}
 	limit := minutesBox(c.Rules.LimitSeconds / 60)
-	window := qt.NewQCheckBox3("Only within this time window")
+	window := qt.NewQCheckBox3(i18n.T("Only within this time window"))
 	window.SetChecked(c.Rules.From != "")
 	timeEdit := func(hm string, defHour int) *qt.QTimeEdit {
 		te := qt.NewQTimeEdit2()
@@ -729,11 +787,11 @@ func (a *app) rulesDialog(id string) {
 		return te
 	}
 	from, until := timeEdit(c.Rules.From, 8), timeEdit(c.Rules.Until, 20)
-	if !a.form("Rules for "+c.Name, func(f *qt.QFormLayout) {
-		f.AddRow3("Screen time per day:", limit.QWidget)
+	if !a.form(i18n.T("Rules for ")+c.Name, func(f *qt.QFormLayout) {
+		f.AddRow3(i18n.T("Screen time per day:"), limit.QWidget)
 		f.AddRowWithWidget(window.QWidget)
-		f.AddRow3("Allowed from:", from.QWidget)
-		f.AddRow3("Allowed until:", until.QWidget)
+		f.AddRow3(i18n.T("Allowed from:"), from.QWidget)
+		f.AddRow3(i18n.T("Allowed until:"), until.QWidget)
 	}) {
 		return
 	}
@@ -741,32 +799,32 @@ func (a *app) rulesDialog(id string) {
 	if window.IsChecked() {
 		fromS, untilS = from.Time().ToStringWithFormat("HH:mm"), until.Time().ToStringWithFormat("HH:mm")
 	}
-	a.do("Save rules", func(ctx context.Context) error { return a.h.SetRules(ctx, id, m, fromS, untilS) }, nil)
+	a.do(i18n.T("Save rules"), func(ctx context.Context) error { return a.h.SetRules(ctx, id, m, fromS, untilS) }, nil)
 }
 
 func (a *app) addDeviceDialog() {
 	children := a.prev
 	if len(children) == 0 {
-		qt.QMessageBox_Information(a.win.QWidget, title, "Please add a child first.")
+		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("Please add a child first."))
 		return
 	}
 	host := qt.NewQLineEdit2()
-	host.SetPlaceholderText("Host name or IP, e.g. 192.168.1.50")
+	host.SetPlaceholderText(i18n.T("Host name or IP, e.g. 192.168.1.50"))
 	combo := qt.NewQComboBox2()
 	for _, c := range children {
 		combo.AddItem(c.Name)
 	}
-	if !a.form("Add device", func(f *qt.QFormLayout) {
-		hint := qt.NewQLabel3("The child PC must already be set up (see \"Set up child PC\").")
+	if !a.form(i18n.T("Add device"), func(f *qt.QFormLayout) {
+		hint := qt.NewQLabel3(i18n.T("The child PC must already be set up (see \"Set up child PC\")."))
 		hint.SetWordWrap(true)
 		f.AddRowWithWidget(hint.QWidget)
-		f.AddRow3("Address:", host.QWidget)
-		f.AddRow3("Belongs to:", combo.QWidget)
+		f.AddRow3(i18n.T("Address:"), host.QWidget)
+		f.AddRow3(i18n.T("Belongs to:"), combo.QWidget)
 	}) {
 		return
 	}
 	h, id := host.Text(), children[max(combo.CurrentIndex(), 0)].ID
-	a.do("Add device", func(ctx context.Context) error { return a.h.AddDevice(ctx, h, id) }, nil)
+	a.do(i18n.T("Add device"), func(ctx context.Context) error { return a.h.AddDevice(ctx, h, id) }, nil)
 }
 
 // installDialog sets up a child PC over SSH (copy the agent, run "setup" with sudo) and
@@ -774,53 +832,53 @@ func (a *app) addDeviceDialog() {
 func (a *app) installDialog() {
 	children := a.prev
 	if len(children) == 0 {
-		qt.QMessageBox_Information(a.win.QWidget, title, "Please add a child first.")
+		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("Please add a child first."))
 		return
 	}
 	host, admin, pass, child := qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2()
-	host.SetPlaceholderText("Host name or IP, e.g. 192.168.1.50")
+	host.SetPlaceholderText(i18n.T("Host name or IP, e.g. 192.168.1.50"))
 	admin.SetText(os.Getenv("USER")) // exactly like this, upper/lower case matters
-	admin.SetPlaceholderText("Your account on the child PC (with sudo rights)")
+	admin.SetPlaceholderText(i18n.T("Your account on the child PC (with sudo rights)"))
 	pass.SetEchoMode(qt.QLineEdit__Password)
-	pass.SetPlaceholderText("is not stored")
-	child.SetPlaceholderText("The child's user name, e.g. mia")
+	pass.SetPlaceholderText(i18n.T("is not stored"))
+	child.SetPlaceholderText(i18n.T("The child's user name, e.g. mia"))
 	combo := qt.NewQComboBox2()
 	for _, c := range children {
 		combo.AddItem(c.Name)
 	}
-	lock := qt.NewQCheckBox3("Block installing software and system settings (recommended)")
+	lock := qt.NewQCheckBox3(i18n.T("Block installing software and system settings (recommended)"))
 	lock.SetChecked(true)
-	lock.SetToolTip("The child cannot install anything, change system services, the clock or the firewall, or start\n" +
-		"admin programs. Wi-Fi, shutting down, USB sticks and sound stay allowed.\n" +
-		"Self-installed Flatpaks (possible without admin) are closed when they start.")
-	rmAdmin := qt.NewQCheckBox3("Remove admin rights from the child account")
+	lock.SetToolTip(i18n.T("The child cannot install anything, change system services, the clock or the firewall, or start\n") +
+		i18n.T("admin programs. Wi-Fi, shutting down, USB sticks and sound stay allowed.\n") +
+		i18n.T("Self-installed Flatpaks (possible without admin) are closed when they start."))
+	rmAdmin := qt.NewQCheckBox3(i18n.T("Remove admin rights from the child account"))
 	rmAdmin.SetChecked(true)
-	rmAdmin.SetToolTip("Only if there is another admin account on the child PC (e.g. yours).")
+	rmAdmin.SetToolTip(i18n.T("Only if there is another admin account on the child PC (e.g. yours)."))
 	grub1, grub2 := qt.NewQLineEdit2(), qt.NewQLineEdit2()
 	for _, g := range []*qt.QLineEdit{grub1, grub2} {
 		g.SetEchoMode(qt.QLineEdit__Password)
 	}
-	grub1.SetPlaceholderText("leave empty = do not change")
-	grub1.SetToolTip("Protects the boot menu: starting needs no password, but editing entries (and thereby\n" +
-		"bypassing Hearthguard) does. Keep it safe – it can only be reset at the child PC.")
-	grub2.SetPlaceholderText("Repeat the boot menu password")
+	grub1.SetPlaceholderText(i18n.T("leave empty = do not change"))
+	grub1.SetToolTip(i18n.T("Protects the boot menu: starting needs no password, but editing entries (and thereby\n") +
+		i18n.T("bypassing Hearthguard) does. Keep it safe – it can only be reset at the child PC."))
+	grub2.SetPlaceholderText(i18n.T("Repeat the boot menu password"))
 	manual := false
-	if !a.form("Set up child PC", func(f *qt.QFormLayout) {
-		hint := qt.NewQLabel3("Hearthguard is copied to the child PC over SSH and set up there. " +
-			"SSH must be enabled on the child PC – run this once in a terminal there:<br>" +
+	if !a.form(i18n.T("Set up child PC"), func(f *qt.QFormLayout) {
+		hint := qt.NewQLabel3(i18n.T("Hearthguard is copied to the child PC over SSH and set up there. ") +
+			i18n.T("SSH must be enabled on the child PC – run this once in a terminal there:<br>") +
 			"<code>sudo systemctl enable --now sshd</code>")
 		hint.SetWordWrap(true)
 		f.AddRowWithWidget(hint.QWidget)
-		f.AddRow3("Address:", host.QWidget)
-		f.AddRow3("Admin account:", admin.QWidget)
-		f.AddRow3("Password:", pass.QWidget)
-		f.AddRow3("Child account:", child.QWidget)
-		f.AddRow3("Belongs to:", combo.QWidget)
+		f.AddRow3(i18n.T("Address:"), host.QWidget)
+		f.AddRow3(i18n.T("Admin account:"), admin.QWidget)
+		f.AddRow3(i18n.T("Password:"), pass.QWidget)
+		f.AddRow3(i18n.T("Child account:"), child.QWidget)
+		f.AddRow3(i18n.T("Belongs to:"), combo.QWidget)
 		f.AddRowWithWidget(lock.QWidget)
 		f.AddRowWithWidget(rmAdmin.QWidget)
-		f.AddRow3("Boot menu password:", grub1.QWidget)
+		f.AddRow3(i18n.T("Boot menu password:"), grub1.QWidget)
 		f.AddRow3("", grub2.QWidget)
-		f.AddRowWithWidget(button("", "Set up without SSH (show command) …", "", func() {
+		f.AddRowWithWidget(button("", i18n.T("Set up without SSH (show command) …"), "", func() {
 			manual = true
 			qt.QApplication_ActiveModalWidget().Close()
 		}).QWidget)
@@ -831,7 +889,7 @@ func (a *app) installDialog() {
 		return
 	}
 	if grub1.Text() != grub2.Text() {
-		qt.QMessageBox_Warning(a.win.QWidget, title, "The two boot menu passwords do not match.")
+		qt.QMessageBox_Warning(a.win.QWidget, title, i18n.T("The two boot menu passwords do not match."))
 		return
 	}
 	askpass, _ := os.Executable()
@@ -839,7 +897,7 @@ func (a *app) installDialog() {
 		Password: pass.Text(), AskPass: askpass, Lockdown: lock.IsChecked(), RemoveAdmin: rmAdmin.IsChecked(),
 		GrubPassword: grub1.Text()}
 	id := children[max(combo.CurrentIndex(), 0)].ID
-	a.doHint("Set up child PC", "", func(ctx context.Context) error {
+	a.doHint(i18n.T("Set up child PC"), "", func(ctx context.Context) error {
 		out, err := parent.Install(ctx, o)
 		if err != nil {
 			return err
@@ -857,11 +915,11 @@ func (a *app) installDialog() {
 			time.Sleep(2 * time.Second)
 		}
 		if err != nil {
-			return fmt.Errorf("set up, but assigning it failed (do it later with \"Add device\"): %w", err)
+			return fmt.Errorf(i18n.T("set up, but assigning it failed (do it later with \"Add device\"): %w"), err)
 		}
 		a.h.SetAdminForHost(o.Host, o.Admin) // for the console
 		mainthread.Start(func() {
-			qt.QMessageBox_Information(a.win.QWidget, title, plain("Child PC set up and assigned.\n\n"+out))
+			qt.QMessageBox_Information(a.win.QWidget, title, plain(i18n.T("Child PC set up and assigned.\n\n")+out))
 		})
 		return nil
 	}, nil)
@@ -870,32 +928,32 @@ func (a *app) installDialog() {
 func (a *app) setupDialog() {
 	key, err := parent.PublicKey()
 	if err != nil {
-		qt.QMessageBox_Information(a.win.QWidget, title, "To connect to the child PCs, this PC needs "+
-			"an SSH key.\n\nCreate one in a terminal with:\n  ssh-keygen -t ed25519\n\n(Confirm the questions with Enter.) "+
-			"Then open this dialog again.")
+		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("To connect to the child PCs, this PC needs ")+
+			i18n.T("an SSH key.\n\nCreate one in a terminal with:\n  ssh-keygen -t ed25519\n\n(Confirm the questions with Enter.) ")+
+			i18n.T("Then open this dialog again."))
 		return
 	}
-	cmd := "sudo ./hearthguard-agent setup -lock -remove-admin -user CHILDACCOUNT -key '" + key + "'"
-	a.dialog("Set up child PC", qt.QDialogButtonBox__Close, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
+	cmd := i18n.T("sudo ./hearthguard-agent setup -lock -remove-admin -user CHILDACCOUNT -key '") + key + "'"
+	a.dialog(i18n.T("Set up child PC"), qt.QDialogButtonBox__Close, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
 		dlg.Resize(640, 360)
-		text := qt.NewQLabel3("<p><b>Once on every child PC:</b></p><ol>" +
-			"<li>The child needs its own account <b>without</b> administrator rights.</li>" +
-			"<li>Copy the program <code>hearthguard-agent</code> to the child PC (e.g. on a USB stick).</li>" +
-			"<li>Run this command in a terminal in that folder – replace <code>CHILDACCOUNT</code> with the " +
-			"child's user name:</li></ol>")
+		text := qt.NewQLabel3(i18n.T("<p><b>Once on every child PC:</b></p><ol>") +
+			i18n.T("<li>The child needs its own account <b>without</b> administrator rights.</li>") +
+			i18n.T("<li>Copy the program <code>hearthguard-agent</code> to the child PC (e.g. on a USB stick).</li>") +
+			i18n.T("<li>Run this command in a terminal in that folder – replace <code>CHILDACCOUNT</code> with the ") +
+			i18n.T("child's user name:</li></ol>"))
 		text.SetWordWrap(true)
 		lay.AddWidget(text.QWidget)
 		box := qt.NewQPlainTextEdit3(cmd)
 		box.SetReadOnly(true)
 		lay.AddWidget(box.QWidget)
-		after := qt.NewQLabel3("The command sets up the service and allows this PC to run <b>only</b> " +
-			"Hearthguard commands over SSH – no login, no command line. Then use \"Add device\" here.")
+		after := qt.NewQLabel3(i18n.T("The command sets up the service and allows this PC to run <b>only</b> ") +
+			i18n.T("Hearthguard commands over SSH – no login, no command line. Then use \"Add device\" here."))
 		after.SetWordWrap(true)
 		lay.AddWidget(after.QWidget)
 		var copyBtn *qt.QPushButton
-		copyBtn = button("edit-copy", "Copy command", "", func() {
+		copyBtn = button("edit-copy", i18n.T("Copy command"), "", func() {
 			qt.QGuiApplication_Clipboard().SetText(cmd)
-			copyBtn.SetText("Copied ✓")
+			copyBtn.SetText(i18n.T("Copied ✓"))
 		})
 		lay.AddWidget(copyBtn.QWidget)
 	})

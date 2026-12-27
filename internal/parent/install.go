@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
 // Remote setup of a child PC: the agent is copied over SSH using the child PC's admin
@@ -91,7 +93,7 @@ func AgentBinary() (string, error) {
 	if p, err := exec.LookPath("hearthguard-agent"); err == nil {
 		return p, nil
 	}
-	return "", errors.New("program hearthguard-agent not found – it must be next to the parent app")
+	return "", errors.New(i18n.T("program hearthguard-agent not found – it must be next to the parent app"))
 }
 
 // shellQuote puts s in single quotes (for sh).
@@ -129,15 +131,15 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	o.Host, o.Admin, o.ChildUser = strings.TrimSpace(o.Host), strings.TrimSpace(o.Admin), strings.TrimSpace(o.ChildUser)
 	switch {
 	case o.Host == "" || strings.HasPrefix(o.Host, "-") || strings.ContainsAny(o.Host, " @"):
-		return "", errors.New("address missing or invalid (host name or IP only)")
+		return "", errors.New(i18n.T("address missing or invalid (host name or IP only)"))
 	case !userName.MatchString(o.Admin):
-		return "", errors.New("admin account missing or invalid")
+		return "", errors.New(i18n.T("admin account missing or invalid"))
 	case !userName.MatchString(o.ChildUser):
-		return "", errors.New("child account missing or invalid")
+		return "", errors.New(i18n.T("child account missing or invalid"))
 	case o.Admin == o.ChildUser:
-		return "", errors.New("admin account and child account must be different")
+		return "", errors.New(i18n.T("admin account and child account must be different"))
 	case strings.ContainsAny(o.Password, "\n\r"):
-		return "", errors.New("the password must not contain a line break")
+		return "", errors.New(i18n.T("the password must not contain a line break"))
 	}
 	var err error
 	if o.Agent == "" {
@@ -200,12 +202,12 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	// hints only for the typical messages of ssh and sudo themselves
 	switch low := strings.ToLower(text); {
 	case strings.Contains(low, "connection refused"):
-		text += "\n\nSSH is not running on the child PC. Run this there once:\n  sudo systemctl enable --now sshd"
+		text += i18n.T("\n\nSSH is not running on the child PC. Run this there once:\n  sudo systemctl enable --now sshd")
 	case strings.Contains(low, "incorrect password") || strings.Contains(low, "sorry, try again") ||
 		strings.Contains(low, "not in the sudoers"):
-		text += "\n\nThe admin account may not use sudo on the child PC, or the password is wrong."
+		text += i18n.T("\n\nThe admin account may not use sudo on the child PC, or the password is wrong.")
 	case strings.Contains(low, "permission denied (") || strings.Contains(low, "permission denied, please try again"):
-		text += "\n\nWrong admin account or password."
+		text += i18n.T("\n\nWrong admin account or password.")
 	}
-	return "", fmt.Errorf("setup failed: %s", cmp.Or(text, err.Error()))
+	return "", fmt.Errorf(i18n.T("setup failed: %s"), cmp.Or(text, err.Error()))
 }

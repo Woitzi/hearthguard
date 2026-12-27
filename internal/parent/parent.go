@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
@@ -195,7 +196,7 @@ func (h *Household) peerWarning(d *Device, devs []*Device, now time.Time) string
 	if len(deaf) == 0 {
 		return ""
 	}
-	return "receives nothing from " + strings.Join(deaf, ", ") + " – check the firewall (UDP 47474) or network"
+	return i18n.T("receives nothing from ") + strings.Join(deaf, ", ") + i18n.T(" – check the firewall (UDP 47474) or network")
 }
 
 func (h *Household) child(id string) *Child {
@@ -226,14 +227,14 @@ func (h *Household) devicesOf(childID string) []*Device {
 	return out
 }
 
-var ErrNotFound = errors.New("not found")
+var ErrNotFound = errors.New(i18n.T("not found"))
 
 // ── Changes ──
 
 func (h *Household) AddChild(name string, limitMin int) (string, error) {
 	name = cleanName(name)
 	if name == "" {
-		return "", errors.New("name missing")
+		return "", errors.New(i18n.T("name missing"))
 	}
 	c := &Child{ID: protocol.NewID(6), Name: name, Rules: protocol.ChildRules{LimitSeconds: limitMin * 60}, Bonus: map[string]int{}}
 	return c.ID, h.change(func() error { h.d.Children = append(h.d.Children, c); return nil })
@@ -242,12 +243,12 @@ func (h *Household) AddChild(name string, limitMin int) (string, error) {
 // SetRules: daily limit in minutes and time window ("HH:MM", both empty = all day).
 func (h *Household) SetRules(ctx context.Context, childID string, limitMin int, from, until string) error {
 	if limitMin < 0 || limitMin > 24*60 {
-		return errors.New("limit must be between 0 and 1440 minutes")
+		return errors.New(i18n.T("limit must be between 0 and 1440 minutes"))
 	}
 	_, okF := protocol.ParseHM(from)
 	_, okU := protocol.ParseHM(until)
 	if (from == "") != (until == "") || (from != "" && (!okF || !okU)) {
-		return errors.New("time window: give both times as HH:MM or leave both empty")
+		return errors.New(i18n.T("time window: give both times as HH:MM or leave both empty"))
 	}
 	return h.withChild(ctx, childID, func(c *Child) {
 		c.Rules.LimitSeconds, c.Rules.From, c.Rules.Until = limitMin*60, from, until
@@ -283,7 +284,7 @@ func (h *Household) RemoveChild(childID string) error {
 			return ErrNotFound
 		}
 		if len(h.devicesOf(childID)) > 0 {
-			return errors.New("remove the child's devices first")
+			return errors.New(i18n.T("remove the child's devices first"))
 		}
 		h.d.Children = slices.DeleteFunc(h.d.Children, func(c *Child) bool { return c.ID == childID })
 		return nil
@@ -313,7 +314,7 @@ func (h *Household) withChild(ctx context.Context, id string, fn func(*Child)) e
 func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	host = strings.TrimSpace(host)
 	if host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, " \t\n") {
-		return errors.New("invalid address")
+		return errors.New(i18n.T("invalid address"))
 	}
 	h.mu.Lock()
 	h.refresh()
@@ -327,7 +328,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 		return err
 	}
 	if st.DeviceID == "" {
-		return errors.New("device did not report an ID")
+		return errors.New(i18n.T("device did not report an ID"))
 	}
 	oldChild := ""
 	err = h.change(func() error {
@@ -364,7 +365,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 
 // ErrPartlySynced: the device is assigned, but not all of the child's devices were
 // reachable (they get the state at the next sync).
-var ErrPartlySynced = errors.New("device assigned, but not all devices were reachable")
+var ErrPartlySynced = errors.New(i18n.T("device assigned, but not all devices were reachable"))
 
 // RemoveDevice releases the device (the agent forgets the rules, the account is unlocked)
 // and removes it. If it is not reachable, it stays registered – except with force (the
@@ -397,7 +398,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 			}
 			return nil
 		})
-		return fmt.Errorf("device not reachable, not removed (use force to remove it anyway): %w", err)
+		return fmt.Errorf(i18n.T("device not reachable, not removed (use force to remove it anyway): %w"), err)
 	}
 	return h.SyncChild(ctx, removed.ChildID) // other devices forget its time
 }
@@ -455,12 +456,12 @@ func (h *Household) uninstall(ctx context.Context, id string) (childID string, e
 	}
 	st, err := h.call(ctx, host, protocol.Request{Seq: seq, DeviceID: id, Uninstall: true})
 	if err != nil {
-		return "", fmt.Errorf("no confirmation, the device stays registered (if it has already uninstalled itself, "+
-			"just force \"Remove\" here): %w", err)
+		return "", fmt.Errorf(i18n.T("no confirmation, the device stays registered (if it has already uninstalled itself, ")+
+			i18n.T("just force \"Remove\" here): %w"), err)
 	}
 	if !st.Uninstalling {
-		return "", fmt.Errorf("agent %s cannot uninstall itself yet – run \"Set up child PC\" "+
-			"again (it updates the agent)", st.Version)
+		return "", fmt.Errorf(i18n.T("agent %s cannot uninstall itself yet – run \"Set up child PC\" ")+
+			i18n.T("again (it updates the agent)"), st.Version)
 	}
 	err = h.change(func() error {
 		if d := h.device(id); d != nil {
@@ -612,7 +613,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 				continue
 			}
 			if errs[i] == nil && st.DeviceID != d.ID {
-				errs[i] = errors.New("a different device answers at this address – please add it again")
+				errs[i] = errors.New(i18n.T("a different device answers at this address – please add it again"))
 			}
 			if errs[i] != nil {
 				l := h.live[d.ID]
@@ -703,7 +704,7 @@ func (s SSH) Call(ctx context.Context, host string, req protocol.Request) (proto
 func DecodeStatus(b []byte) (protocol.Status, error) {
 	var st protocol.Status
 	if err := json.Unmarshal(b, &st); err != nil {
-		return st, fmt.Errorf("cannot read the agent's answer: %w", err)
+		return st, fmt.Errorf(i18n.T("cannot read the agent's answer: %w"), err)
 	}
 	if st.Error != "" {
 		return st, errors.New(st.Error)

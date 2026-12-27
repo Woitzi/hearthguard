@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
 // Sync between a child's PCs (without the parent PC): every agent sends its own counters
@@ -46,7 +48,7 @@ func SealReport(key []byte, r PeerReport) ([]byte, error) {
 	}
 	pkt := aead.Seal(nonce, nonce, body, nil)
 	if len(pkt) > MaxPeerPacket {
-		return nil, errors.New("report too large")
+		return nil, errors.New(i18n.T("report too large"))
 	}
 	return pkt, nil
 }
@@ -59,11 +61,11 @@ func OpenReport(key, pkt []byte) (PeerReport, error) {
 		return r, err
 	}
 	if len(pkt) <= aead.NonceSize()+aead.Overhead() || len(pkt) > MaxPeerPacket {
-		return r, errors.New("invalid report")
+		return r, errors.New(i18n.T("invalid report"))
 	}
 	body, err := aead.Open(nil, pkt[:aead.NonceSize()], pkt[aead.NonceSize():], nil)
 	if err != nil {
-		return r, errors.New("report not from this child or modified")
+		return r, errors.New(i18n.T("report not from this child or modified"))
 	}
 	err = json.Unmarshal(body, &r)
 	return r, err
@@ -71,7 +73,7 @@ func OpenReport(key, pkt []byte) (PeerReport, error) {
 
 func newAEAD(key []byte) (cipher.AEAD, error) {
 	if len(key) != 32 {
-		return nil, errors.New("not a valid key")
+		return nil, errors.New(i18n.T("not a valid key"))
 	}
 	b, err := aes.NewCipher(key)
 	if err != nil {

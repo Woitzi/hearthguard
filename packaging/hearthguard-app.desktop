@@ -2,9 +2,12 @@
 Type=Application
 Name=Hearthguard
 GenericName=Parental Controls
+GenericName[de]=Kinderschutz
 Comment=Manage screen time and children's PCs
+Comment[de]=Bildschirmzeit und Kinder-PCs verwalten
 Exec=hearthguard-app
 Icon=hearthguard
 Categories=System;Security;Qt;
-Keywords=parental;screen time;children;Kinderschutz;
+Keywords=parental;screen time;children;
+Keywords[de]=Kinderschutz;Bildschirmzeit;Eltern;
 StartupWMClass=hearthguard

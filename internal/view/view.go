@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
@@ -46,23 +47,23 @@ func Child(v parent.ChildView) ChildState {
 	s := ChildState{UsedMin: v.UsedToday / 60, LimitMin: v.LimitToday / 60}
 	switch {
 	case v.Blocked:
-		s.Headline, s.Kind = "Locked for today", Blocked
+		s.Headline, s.Kind = i18n.T("Locked for today"), Blocked
 	case v.OutsideWindow:
-		s.Headline, s.Kind = "Outside allowed hours", Blocked
+		s.Headline, s.Kind = i18n.T("Outside allowed hours"), Blocked
 	case v.Remaining == 0:
-		s.Headline, s.Kind = "Time used up", Blocked
+		s.Headline, s.Kind = i18n.T("Time used up"), Blocked
 	default:
-		s.Headline = fmt.Sprintf("%s left", Duration(v.Remaining))
+		s.Headline = fmt.Sprintf(i18n.T("%s left"), Duration(v.Remaining))
 		if v.Remaining <= 15*60 {
 			s.Kind = Low
 		}
 	}
-	s.Detail = fmt.Sprintf("%d of %d min used · limit %d min", s.UsedMin, s.LimitMin, v.Rules.LimitSeconds/60)
+	s.Detail = fmt.Sprintf(i18n.T("%d of %d min used · limit %d min"), s.UsedMin, s.LimitMin, v.Rules.LimitSeconds/60)
 	if extra := (v.LimitToday - v.Rules.LimitSeconds) / 60; extra != 0 {
-		s.Detail += fmt.Sprintf(" (%+d today)", extra)
+		s.Detail += fmt.Sprintf(i18n.T(" (%+d today)"), extra)
 	}
 	if v.Rules.From != "" {
-		s.Detail += fmt.Sprintf(" · allowed %s–%s", v.Rules.From, v.Rules.Until)
+		s.Detail += fmt.Sprintf(i18n.T(" · allowed %s–%s"), v.Rules.From, v.Rules.Until)
 	}
 	if len(v.Games) > 0 {
 		names := slices.SortedFunc(maps.Keys(v.Games), func(a, b string) int { return v.Games[b] - v.Games[a] })
@@ -70,7 +71,7 @@ func Child(v parent.ChildView) ChildState {
 		for _, n := range names {
 			parts = append(parts, fmt.Sprintf("%s %s", n, Duration(v.Games[n])))
 		}
-		s.Games = "Played today: " + strings.Join(parts, ", ")
+		s.Games = i18n.T("Played today: ") + strings.Join(parts, ", ")
 	}
 	return s
 }
@@ -79,9 +80,9 @@ func Child(v parent.ChildView) ChildState {
 func Duration(sec int) string {
 	m := sec / 60
 	if m >= 60 {
-		return fmt.Sprintf("%d h %d min", m/60, m%60)
+		return fmt.Sprintf(i18n.T("%d h %d min"), m/60, m%60)
 	}
-	return fmt.Sprintf("%d min", m)
+	return fmt.Sprintf(i18n.T("%d min"), m)
 }
 
 type DeviceState struct {
@@ -97,31 +98,31 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	var s DeviceState
 	switch {
 	case d.Err != "":
-		s.Line, s.Error = "not reachable", d.Err
+		s.Line, s.Error = i18n.T("not reachable"), d.Err
 		if !d.LastSeen.IsZero() {
-			s.Line += " (last seen " + d.LastSeen.In(loc).Format("Jan 2 15:04") + ")"
+			s.Line += i18n.T(" (last seen ") + d.LastSeen.In(loc).Format(i18n.T("Jan 2 15:04")) + ")"
 		}
 	case d.Status == nil:
-		s.Line = "not queried yet"
+		s.Line = i18n.T("not queried yet")
 	case d.Game != "":
-		s.Line, s.Online = "playing "+d.Game, true
+		s.Line, s.Online = i18n.T("playing ")+d.Game, true
 	case d.Status.Active:
-		s.Line, s.Online = "logged in", true
+		s.Line, s.Online = i18n.T("logged in"), true
 	default:
-		s.Line, s.Online = "on, child not logged in", true
+		s.Line, s.Online = i18n.T("on, child not logged in"), true
 	}
 	if strings.HasPrefix(d.Version, "0.5.") || strings.HasPrefix(d.Version, "0.6.") {
 		// their program-start lock can deadlock and block every program start
-		s.Warning = "Agent " + d.Version + " can freeze this PC – run \"Set up child PC\" again to update it."
+		s.Warning = fmt.Sprintf(i18n.T("Agent %s can freeze this PC – run \"Set up child PC\" again to update it."), d.Version)
 	} else if d.Status != nil && d.Status.ChildIsAdmin {
-		s.Warning = "The child account has administrator rights – it could switch Hearthguard off."
+		s.Warning = i18n.T("The child account has administrator rights – it could switch Hearthguard off.")
 	} else if d.Status != nil && d.Status.PeerError != "" {
-		s.Warning = "Sync with the child's other PCs is failing: " + d.Status.PeerError
+		s.Warning = i18n.T("Sync with the child's other PCs is failing: ") + d.Status.PeerError
 	} else if d.PeerWarning != "" {
-		s.Warning = "Sync problem: " + d.PeerWarning
+		s.Warning = i18n.T("Sync problem: ") + d.PeerWarning
 	}
 	if d.ShutdownAt != nil {
-		s.Shutdown = "Shuts down at " + d.ShutdownAt.In(loc).Format("15:04")
+		s.Shutdown = i18n.T("Shuts down at ") + d.ShutdownAt.In(loc).Format("15:04")
 	}
 	return s
 }
@@ -143,7 +144,7 @@ func Layout(children []parent.ChildView) string {
 // Tooltip: short overview for the system tray icon.
 func Tooltip(children []parent.ChildView) string {
 	if len(children) == 0 {
-		return "Hearthguard – no children added yet"
+		return i18n.T("Hearthguard – no children added yet")
 	}
 	lines := []string{"Hearthguard"}
 	for _, c := range children {
@@ -186,12 +187,12 @@ func Notices(prev, cur []parent.ChildView) []Notice {
 	for _, c := range cur {
 		p, ok := before[c.ID]
 		if ok && p.Remaining > 0 && c.Remaining == 0 && !c.Blocked && !c.OutsideWindow {
-			out = append(out, Notice{"Time is up", c.Name + " has used up today's screen time."})
+			out = append(out, Notice{i18n.T("Time is up"), c.Name + i18n.T(" has used up today's screen time.")})
 		}
 		for _, d := range c.Devices {
 			if p, ok := devBefore[d.ID]; ok && p.Err == "" && p.Status != nil && d.Err != "" {
-				out = append(out, Notice{"Device not reachable", d.Name + " (" + c.Name + ") is not responding. " +
-					"The rules still apply there; is it switched off or disconnected?"})
+				out = append(out, Notice{i18n.T("Device not reachable"), d.Name + " (" + c.Name + i18n.T(") is not responding. ") +
+					i18n.T("The rules still apply there; is it switched off or disconnected?")})
 			}
 		}
 	}
@@ -221,26 +222,30 @@ func Loads(l *protocol.Load) []LoadBar {
 	for _, b := range []struct {
 		label string
 		v     float64
-	}{{"CPU", l.CPU}, {"Graphics card", l.GPU}} {
+	}{{i18n.T("CPU"), l.CPU}, {i18n.T("Graphics card"), l.GPU}} {
 		if b.v >= 0 {
 			p := int(math.Round(b.v))
 			out = append(out, LoadBar{b.label, p, fmt.Sprintf("%d %%", p)})
 		}
 	}
 	if l.MemTotal > 0 {
-		out = append(out, LoadBar{"Memory", pct(l.MemUsed, l.MemTotal), gb(l.MemUsed, l.MemTotal)})
+		out = append(out, LoadBar{i18n.T("Memory"), pct(l.MemUsed, l.MemTotal), gb(l.MemUsed, l.MemTotal)})
 	}
 	if l.VRAMTotal > 0 {
-		out = append(out, LoadBar{"Video memory", pct(l.VRAMUsed, l.VRAMTotal), gb(l.VRAMUsed, l.VRAMTotal)})
+		out = append(out, LoadBar{i18n.T("Video memory"), pct(l.VRAMUsed, l.VRAMTotal), gb(l.VRAMUsed, l.VRAMTotal)})
 	}
 	return out
 }
 
 func gb(used, total uint64) string {
 	f := func(b uint64) string {
-		return fmt.Sprintf("%.1f", float64(b)/(1<<30))
+		s := fmt.Sprintf("%.1f", float64(b)/(1<<30))
+		if i18n.Lang() == "de" {
+			s = strings.Replace(s, ".", ",", 1)
+		}
+		return s
 	}
-	return f(used) + " of " + f(total) + " GB"
+	return f(used) + i18n.T(" of ") + f(total) + " GB"
 }
 
 // LoadLine: load in a single line (command line).

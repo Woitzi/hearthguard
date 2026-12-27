@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Woitzi/hearthguard/internal/fsutil"
+	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
 // Several parent programs at the same time (Qt app in the background, a command in the
@@ -43,7 +44,7 @@ func (h *Household) change(fn func() error) error {
 func (h *Household) refresh() {
 	if !modTime(h.Path).Equal(h.loadedMod) {
 		if err := h.load(); err != nil {
-			fmt.Fprintln(os.Stderr, "Re-reading household:", err)
+			fmt.Fprintln(os.Stderr, i18n.T("Re-reading household:"), err)
 		}
 	}
 }

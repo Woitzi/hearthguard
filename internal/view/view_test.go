@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
@@ -93,5 +94,16 @@ func TestLoads(t *testing.T) {
 	got := LoadLine(l)
 	if got != "CPU 23 % · Memory 6.0 of 16.0 GB" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestGerman(t *testing.T) {
+	i18n.Use("de")
+	defer i18n.Use("en")
+	if s := Child(child(35*60, nil)); s.Headline != "Noch 35 Min" {
+		t.Errorf("%+v", s)
+	}
+	if s := LoadLine(&protocol.Load{CPU: 23, GPU: -1, MemUsed: 6 << 30, MemTotal: 16 << 30}); s != "Prozessor 23 % · Arbeitsspeicher 6,0 von 16,0 GB" {
+		t.Error(s)
 	}
 }
