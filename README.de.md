@@ -64,12 +64,22 @@ go test ./...
 ## Haupt-App
 
 **Als AppImage** (eine Datei, nichts zu installieren; 64-Bit-Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 oder neuer,
-`ssh` muss vorhanden sein; meldet Ubuntu/Debian `libOpenGL.so.0`: `sudo apt install libopengl0`). Bauen braucht nur podman:
+`ssh` muss vorhanden sein; meldet Ubuntu/Debian `libOpenGL.so.0`: `sudo apt install libopengl0`).
+
+**[⬇ AppImage herunterladen](https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage)** ([alle Versionen](https://github.com/Woitzi/hearthguard/releases)), dann:
 
 ```sh
-packaging/appimage.sh                            # → dist/Hearthguard-x86_64.AppImage
-./dist/Hearthguard-x86_64.AppImage               # App starten
-./dist/Hearthguard-x86_64.AppImage cli status    # Kommandozeile
+chmod +x Hearthguard-x86_64.AppImage             # ausführbar machen (einmalig)
+./Hearthguard-x86_64.AppImage                    # App starten
+./Hearthguard-x86_64.AppImage cli status         # Kommandozeile
+```
+
+Nötig ist sie nur auf dem Haupt-PC; den Agenten installiert die App selbst auf den anderen PCs („PC einrichten“).
+
+Selbst bauen (braucht nur podman):
+
+```sh
+packaging/appimage.sh    # → dist/Hearthguard-x86_64.AppImage
 ```
 
 Autostart: Rechtsklick auf das Symbol in der Kontrollleiste → „Bei der Anmeldung starten“. Wird die
