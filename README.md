@@ -1,25 +1,65 @@
-<h1 align="center"><img src="docs/wordmark.png" alt="Hearthguard" width="640"></h1>
+<p align="center"><img src="docs/wordmark.png" alt="Hearthguard" width="640"></p>
+
+<h3 align="center">Manage Linux PCs from one place – at home and in the office</h3>
 
 <p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a></p>
 
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/woitzi)
+<p align="center">
+  <a href="https://github.com/Woitzi/hearthguard/releases/latest"><img src="https://img.shields.io/github/v/release/Woitzi/hearthguard?label=Release&color=f4683c" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/Linux-Bazzite%20%C2%B7%20Fedora-3c4f63?logo=linux&logoColor=white" alt="Linux: Bazzite, Fedora">
+  <a href="https://buymeacoffee.com/woitzi"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
+</p>
 
-Manage several Linux PCs from one main PC – **at home** (parental controls: daily limit, allowed hours,
-"+30 minutes", "Lock now") and **in the office** (overview, lockdown, shutdown, console – without time
-limits and without recording usage times).
-Everything is controlled over **SSH**; protection keeps working while the main PC is off.
-Bazzite first, then Fedora and all systemd distributions.
-Concept and roadmap: [CONCEPT.md](CONCEPT.md).
+<p align="center">
+  <a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage"><b>⬇ Download the AppImage</b></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="CONCEPT.md">Concept and roadmap</a>
+</p>
 
-> **Status:** main app (Qt) and command line, controlled over SSH; time limits and bedtimes; the PCs of one
-> child sync their time directly (UDP 47474), even while the main PC is off; lockdown (no admin rights,
-> no installing software, boot menu password).
-> Still young and only tried on Bazzite/Fedora – test with a dry run first, use at your own risk.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/app-en-dark.png">
+    <img src="docs/app-en-light.png" alt="Hearthguard main window: a child with screen time and an office PC (sample data)" width="820">
+  </picture>
+</p>
 
-> ⚠️ **Do not use agent versions 0.5.0 and 0.6.0:** their program-start lock could freeze the managed PC
-> completely – no program would start any more, not even for the admin. It was removed in 0.7.0.
-> Affected PCs: run the setup again (replaces the agent), or run `sudo systemctl disable --now hearthguard-agent` there.
+## What it does
+
+| | |
+|---|---|
+| ⏱️ **Screen time** | Daily limit, allowed hours, "+30 min", "Lock now", play time per game |
+| 🏢 **Office mode** | Groups of PCs without time limits; usage times are not recorded at all |
+| 🖥️ **Overview** | Linux version, storage, uptime, restart needed, CPU, graphics card, memory |
+| 🔒 **Lockdown** | Installing software and system settings only with an admin password |
+| ⏻ **Remote control** | Shut down now or by timer, open an SSH console |
+| 🛑 **Emergency off** | Lifts all restrictions at once – in the app or at the PC itself |
+| 🌍 **English and German** | App, command line and notices |
+
+Everything runs over **SSH**, without a cloud, an account or a server. The rules keep working while the main PC is off.
+
+> [!NOTE]
+> Hearthguard is still young and has only been tried on Bazzite and Fedora. Use it at your own risk.
+
+## Quick start
+
+**1. On your main PC:** [download the AppImage](https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage), make it executable and start it:
+
+```sh
+chmod +x Hearthguard-x86_64.AppImage
+./Hearthguard-x86_64.AppImage
+```
+
+**2. On the PC you want to manage:** switch on SSH and note the address. The person using it needs their own
+account **without** admin rights; your admin account stays as it is.
+
+```sh
+sudo systemctl enable --now sshd    # Debian/Ubuntu: ssh instead of sshd
+hostname -I
+```
+
+**3. In the app:** "Add child / office", then "Set up PC" – enter the address, your admin account there and the
+account to manage. Hearthguard installs everything else itself.
 
 ## Home or office
 
@@ -50,18 +90,15 @@ The overview shows the Linux version, free disk space, uptime and whether an ins
   - back on: the same button, or `sudo hearthguard-agent emergency-on`
 - `sudo hearthguard-agent status` shows what applies at the PC right now.
 
-**Languages:** English and German. App, command line and the notices on the managed PC follow the system language.
-To choose one yourself: tray icon → "Language / Sprache", or `hearthguard language de|en|auto`.
-Every command also has a German name (`hearthguard sperren Mia`); both always work.
+> [!WARNING]
+> **Do not use agent versions 0.5.0 and 0.6.0:** their program-start lock could freeze the managed PC
+> completely – no program would start any more, not even for the admin. It was removed in 0.7.0.
+> Affected PCs: run the setup again (replaces the agent), or run `sudo systemctl disable --now hearthguard-agent` there.
 
-## Building
+## More details
 
-```sh
-desktop/build.sh          # app + command line + agent into dist/ (Qt part in a Distrobox, see the script)
-go test ./...
-```
-
-## Main app
+<details>
+<summary><b>The app in detail: AppImage, autostart, lockdown, console</b></summary>
 
 **As an AppImage** (one file, nothing to install; 64-bit Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 or newer,
 `ssh` must be available; if Ubuntu/Debian reports `libOpenGL.so.0`: `sudo apt install libopengl0`).
@@ -109,7 +146,10 @@ graphics card, memory and storage (updated every 3 seconds while expanded).
 **Console:** for each managed PC, "Console" opens a terminal with SSH to that PC's admin account (e.g. to
 install something there); on the command line `hearthguard console DEVICE [ADMINACCOUNT]`.
 
-## Setting up a PC (once, with sudo)
+</details>
+
+<details>
+<summary><b>Setting up by hand, what gets installed, removing</b></summary>
 
 The child needs its **own account without administrator rights** (not in `wheel`/`sudo`), otherwise
 no rules apply to it. On the main PC, `hearthguard setup-command` shows the matching
@@ -140,7 +180,10 @@ On the managed PC itself, use `sudo hearthguard-agent uninstall`. The SSH servic
 rights stay removed (to give them back: `sudo usermod -aG wheel ACCOUNT`), as does a boot menu password set
 before 0.6.0 (`sudo rm /boot/grub2/user.cfg`). Update agents older than 0.6.0 with "Set up PC" first.
 
-## Command line (main PC)
+</details>
+
+<details>
+<summary><b>Command line (main PC)</b></summary>
 
 ```sh
 hearthguard add-child Mia 90             # child with 90 minutes a day
@@ -155,7 +198,10 @@ hearthguard shutdown child-pc 15 | cancel-shutdown child-pc
 Data: `~/.config/hearthguard/household.json`. Day changes and bedtimes follow the time zone of the
 main PC (to override: `HEARTHGUARD_TZ=Europe/Berlin`); the managed PCs adopt it.
 
-## What the agent does
+</details>
+
+<details>
+<summary><b>What the agent does</b></summary>
 
 | Event | Effect |
 |---|---|
@@ -168,6 +214,27 @@ main PC (to override: `HEARTHGUARD_TZ=Europe/Berlin`); the managed PCs adopt it.
 
 Games are recognized by Steam's launch process (`reaper SteamLaunch AppId=…`).
 Testing without any effect: `hearthguard-agent run -dry-run -config … -state … -socket …` (also without root).
+
+</details>
+
+<details>
+<summary><b>Languages</b></summary>
+
+English and German. App, command line and the notices on the managed PC follow the system language.
+To choose one yourself: tray icon → "Language / Sprache", or `hearthguard language de|en|auto`.
+Every command also has a German name (`hearthguard sperren Mia`); both always work.
+
+</details>
+
+<details>
+<summary><b>Building</b></summary>
+
+```sh
+desktop/build.sh          # app + command line + agent into dist/ (Qt part in a Distrobox, see the script)
+go test ./...
+```
+
+</details>
 
 ## Contributing and security
 

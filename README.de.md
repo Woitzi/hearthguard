@@ -1,25 +1,65 @@
-<h1 align="center"><img src="docs/wordmark.png" alt="Hearthguard" width="640"></h1>
+<p align="center"><img src="docs/wordmark.png" alt="Hearthguard" width="640"></p>
+
+<h3 align="center">Linux-PCs zentral verwalten – zuhause und im Büro</h3>
 
 <p align="center"><a href="README.md">English</a> · <b>Deutsch</b></p>
 
-[![Lizenz: GPL-3.0](https://img.shields.io/badge/Lizenz-GPL--3.0-blue)](LICENSE)
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/woitzi)
+<p align="center">
+  <a href="https://github.com/Woitzi/hearthguard/releases/latest"><img src="https://img.shields.io/github/v/release/Woitzi/hearthguard?label=Version&color=f4683c" alt="Neueste Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-GPL--3.0-blue" alt="GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/Linux-Bazzite%20%C2%B7%20Fedora-3c4f63?logo=linux&logoColor=white" alt="Linux: Bazzite, Fedora">
+  <a href="https://buymeacoffee.com/woitzi"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
+</p>
 
-Mehrere Linux-PCs von einem Haupt-PC aus verwalten – **zuhause** (Kinderschutz: Tageslimit, erlaubte Uhrzeiten,
-„+30 Minuten“, „Jetzt sperren“) und **im Büro** (Übersicht, Abriegeln, Ausschalten, Konsole – ohne Zeitlimits
-und ohne Erfassung von Nutzungszeiten).
-Gesteuert wird per **SSH**; der Schutz wirkt auch, wenn der Haupt-PC aus ist.
-Zuerst für Bazzite, dann für Fedora und alle systemd-Distributionen.
-Konzept und Fahrplan: [KONZEPT.md](KONZEPT.md).
+<p align="center">
+  <a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage"><b>⬇ AppImage herunterladen</b></a> ·
+  <a href="#schnellstart">Schnellstart</a> ·
+  <a href="KONZEPT.md">Konzept und Fahrplan</a>
+</p>
 
-> **Stand:** Haupt-App (Qt) und Kommandozeile, Steuerung per SSH; Zeitlimits und Sperrzeiten, die PCs eines
-> Kindes gleichen ihre Zeit direkt ab (UDP 47474), auch wenn der Haupt-PC aus ist; Abriegeln (keine
-> Admin-Rechte, keine Installationen, Startmenü-Passwort).
-> Noch jung und nur auf Bazzite/Fedora erprobt – erst im Prüfmodus testen, Nutzung auf eigene Verantwortung.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/app-de-dark.png">
+    <img src="docs/app-de-light.png" alt="Hauptfenster von Hearthguard: ein Kind mit Bildschirmzeit und ein Büro-PC (Beispieldaten)" width="820">
+  </picture>
+</p>
 
-> ⚠️ **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Ziel-PC
-> komplett blockieren – kein Programm startete mehr, auch nicht für den Admin. Ab 0.7.0 ist sie entfernt.
-> Betroffene PCs: neu einrichten (ersetzt den Agenten) oder dort `sudo systemctl disable --now hearthguard-agent`.
+## Was es kann
+
+| | |
+|---|---|
+| ⏱️ **Bildschirmzeit** | Tageslimit, erlaubte Uhrzeiten, „+30 Min“, „Jetzt sperren“, Spielzeit je Spiel |
+| 🏢 **Büro-Modus** | Gruppen von PCs ohne Zeitlimits; Nutzungszeiten werden gar nicht erfasst |
+| 🖥️ **Übersicht** | Linux-Version, Speicherplatz, Laufzeit, Neustart nötig, Prozessor, Grafikkarte, Arbeitsspeicher |
+| 🔒 **Abriegeln** | Installieren und Systemeinstellungen nur mit Admin-Passwort |
+| ⏻ **Fernsteuerung** | Ausschalten sofort oder per Timer, SSH-Konsole öffnen |
+| 🛑 **Not-Aus** | Hebt alle Sperren sofort auf – in der App oder direkt am PC |
+| 🌍 **Deutsch und Englisch** | App, Kommandozeile und Hinweise |
+
+Alles läuft über **SSH**, ohne Cloud, Konto oder Server. Die Regeln gelten auch, wenn der Haupt-PC aus ist.
+
+> [!NOTE]
+> Hearthguard ist noch jung und nur auf Bazzite und Fedora erprobt. Nutzung auf eigene Verantwortung.
+
+## Schnellstart
+
+**1. Auf Ihrem Haupt-PC:** [AppImage herunterladen](https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage), ausführbar machen und starten:
+
+```sh
+chmod +x Hearthguard-x86_64.AppImage
+./Hearthguard-x86_64.AppImage
+```
+
+**2. Auf dem PC, den Sie verwalten möchten:** SSH einschalten und die Adresse notieren. Wer ihn benutzt, braucht ein
+eigenes Konto **ohne** Admin-Rechte; Ihr Admin-Konto bleibt, wie es ist.
+
+```sh
+sudo systemctl enable --now sshd    # Debian/Ubuntu: ssh statt sshd
+hostname -I
+```
+
+**3. In der App:** „Kind / Büro hinzufügen“, dann „PC einrichten“ – Adresse, Ihr Admin-Konto dort und das
+Zielkonto eintragen. Den Rest installiert Hearthguard selbst.
 
 ## Zuhause oder Büro
 
@@ -50,18 +90,15 @@ Die Übersicht zeigt Linux-Version, freien Speicherplatz, Laufzeit und ob ein in
   - wieder ein: derselbe Knopf oder `sudo hearthguard-agent not-aus-ende`
 - `sudo hearthguard-agent status` zeigt, was am PC gerade gilt.
 
-**Sprachen:** Deutsch und Englisch. App, Kommandozeile und die Hinweise auf dem Ziel-PC richten sich nach der
-Systemsprache. Selbst wählen: Symbol in der Kontrollleiste → „Language / Sprache“ oder `hearthguard sprache de|en|auto`.
-Jeder Befehl hat auch einen englischen Namen (`hearthguard lock Mia`); beide funktionieren immer.
+> [!WARNING]
+> **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Ziel-PC
+> komplett blockieren – kein Programm startete mehr, auch nicht für den Admin. Ab 0.7.0 ist sie entfernt.
+> Betroffene PCs: neu einrichten (ersetzt den Agenten) oder dort `sudo systemctl disable --now hearthguard-agent`.
 
-## Bauen
+## Mehr Einzelheiten
 
-```sh
-desktop/build.sh          # App + Kommandozeile + Agent nach dist/ (Qt-Teil in der Distrobox, siehe Skript)
-go test ./...
-```
-
-## Haupt-App
+<details>
+<summary><b>Die App im Einzelnen: AppImage, Autostart, Abriegeln, Konsole</b></summary>
 
 **Als AppImage** (eine Datei, nichts zu installieren; 64-Bit-Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 oder neuer,
 `ssh` muss vorhanden sein; meldet Ubuntu/Debian `libOpenGL.so.0`: `sudo apt install libopengl0`).
@@ -110,7 +147,10 @@ Arbeitsspeicher und Speicherplatz auf (alle 3 Sekunden aktualisiert, solange auf
 **Konsole:** Je Ziel-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
 dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.
 
-## PC einrichten (einmalig, mit sudo)
+</details>
+
+<details>
+<summary><b>Von Hand einrichten, was installiert wird, wieder entfernen</b></summary>
 
 Das Kind braucht ein **eigenes Konto ohne Administrator-Rechte** (nicht in `wheel`/`sudo`),
 sonst gelten dafür keine Regeln. Auf dem Haupt-PC zeigt `hearthguard einrichten` den
@@ -142,7 +182,10 @@ Admin-Rechte bleiben entzogen (zurückgeben: `sudo usermod -aG wheel KONTO`), eb
 gesetztes Startmenü-Passwort (`sudo rm /boot/grub2/user.cfg`). Agenten vor 0.6.0 zuerst über
 „PC einrichten“ aktualisieren.
 
-## Kommandozeile (Haupt-PC)
+</details>
+
+<details>
+<summary><b>Kommandozeile (Haupt-PC)</b></summary>
 
 ```sh
 hearthguard kind-neu Mia 90              # Kind mit 90 Minuten am Tag
@@ -157,7 +200,10 @@ hearthguard aus kinder-pc 15 | aus-abbrechen kinder-pc
 Daten: `~/.config/hearthguard/household.json`. Tageswechsel und Sperrzeiten richten sich nach
 der Zeitzone des Haupt-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Ziel-PCs übernehmen sie.
 
-## Was der Agent tut
+</details>
+
+<details>
+<summary><b>Was der Agent tut</b></summary>
 
 | Ereignis | Wirkung |
 |---|---|
@@ -170,6 +216,27 @@ der Zeitzone des Haupt-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Ziel-PC
 
 Spiele werden über Steams Startprozess (`reaper SteamLaunch AppId=…`) erkannt.
 Testen ohne Eingriffe: `hearthguard-agent run -dry-run -config … -state … -socket …` (auch ohne root).
+
+</details>
+
+<details>
+<summary><b>Sprachen</b></summary>
+
+Deutsch und Englisch. App, Kommandozeile und die Hinweise auf dem Ziel-PC richten sich nach der
+Systemsprache. Selbst wählen: Symbol in der Kontrollleiste → „Language / Sprache“ oder `hearthguard sprache de|en|auto`.
+Jeder Befehl hat auch einen englischen Namen (`hearthguard lock Mia`); beide funktionieren immer.
+
+</details>
+
+<details>
+<summary><b>Bauen</b></summary>
+
+```sh
+desktop/build.sh          # App + Kommandozeile + Agent nach dist/ (Qt-Teil in der Distrobox, siehe Skript)
+go test ./...
+```
+
+</details>
 
 ## Mitmachen und Sicherheit
 

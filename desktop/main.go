@@ -190,6 +190,9 @@ func (a *app) build() {
 	a.win.SetWindowTitle(title)
 	a.win.SetWindowIcon(icon)
 	a.win.Resize(960, 720)
+	if a.shot != "" {
+		a.win.Resize(960, 890) // docs/app-*.png: two entries without scrolling
+	}
 
 	tb := a.win.AddToolBarWithTitle(i18n.T("Actions"))
 	tb.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
@@ -288,8 +291,13 @@ func (a *app) syncNow() {
 			a.status(i18n.T("Synced at ")+time.Now().Format("15:04:05"), 0)
 			if a.shot != "" { // for tests only: picture after the first load query
 				a.pollLoads(func() {
-					a.win.Grab().Save(a.shot)
-					qt.QCoreApplication_Exit()
+					t := qt.NewQTimer2(a.win.QObject) // let the layout settle first
+					t.SetSingleShot(true)
+					t.OnTimeout(func() {
+						a.win.Grab().Save(a.shot)
+						qt.QCoreApplication_Exit()
+					})
+					t.Start(1000)
 				})
 			}
 		})
