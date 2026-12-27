@@ -26,6 +26,20 @@ go test ./...
 
 ## Eltern-App
 
+**Als AppImage** (eine Datei, nichts zu installieren; 64-Bit-Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 oder neuer,
+`ssh` muss vorhanden sein; meldet Ubuntu/Debian `libOpenGL.so.0`: `sudo apt install libopengl0`). Bauen braucht nur podman:
+
+```sh
+packaging/appimage.sh                            # → dist/Hearthguard-x86_64.AppImage
+./dist/Hearthguard-x86_64.AppImage               # App starten
+./dist/Hearthguard-x86_64.AppImage cli status    # Kommandozeile
+```
+
+Autostart: Rechtsklick auf das Symbol in der Kontrollleiste → „Bei der Anmeldung starten“. Wird die
+AppImage-Datei danach verschoben, den Haken einmal aus- und wieder einschalten.
+
+**Oder fest installieren:**
+
 ```sh
 desktop/installieren.sh               # nach ~/.local/bin, Eintrag im Startmenü
 desktop/installieren.sh --autostart   # zusätzlich bei der Anmeldung im Hintergrund starten
@@ -88,6 +102,9 @@ Das richtet ein:
 | SSH-Dienst an, Firewall offen | `systemctl enable --now sshd`, `firewall-cmd --add-service=ssh` |
 
 Mehrfach ausführen ist harmlos (Geräte-ID bleibt gleich).
+
+**Wieder entfernen:** [packaging/entfernen.sh](packaging/entfernen.sh) auf den Kinder-PC kopieren und dort
+`sudo bash entfernen.sh` ausführen.
 
 ## Kommandozeile (Eltern-PC)
 

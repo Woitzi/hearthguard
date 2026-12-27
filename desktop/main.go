@@ -13,6 +13,7 @@ import (
 	"html"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -85,6 +86,13 @@ const loadPoll = 3 * time.Second // Abfrage bei aufgeklappter Auslastung
 func main() {
 	if parent.AskPassMain() { // von ssh als Passwortabfrage gestartet
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "cli" {
+		// Kommandozeile im AppImage: „Hearthguard-x86_64.AppImage cli status“
+		exe, _ := os.Executable()
+		cli := filepath.Join(filepath.Dir(exe), "hearthguard")
+		fmt.Fprintln(os.Stderr, "hearthguard:", syscall.Exec(cli, append([]string{cli}, os.Args[2:]...), os.Environ()))
+		os.Exit(1)
 	}
 	hidden := flag.Bool("versteckt", false, "nur im Hintergrund starten (Symbol in der Kontrollleiste), z. B. für den Autostart")
 	flag.Parse()
@@ -167,6 +175,15 @@ func (a *app) build() {
 	menu := qt.NewQMenu(a.win.QWidget)
 	menu.AddActionWithText("Öffnen").OnTriggered(a.showWindow)
 	menu.AddActionWithText("Aktualisieren").OnTriggered(a.syncNow)
+	auto := menu.AddActionWithText("Bei der Anmeldung starten")
+	auto.SetCheckable(true)
+	auto.SetChecked(parent.Autostart())
+	auto.OnTriggeredWithChecked(func(on bool) {
+		if err := parent.SetAutostart(on); err != nil {
+			auto.SetChecked(parent.Autostart())
+			qt.QMessageBox_Warning(a.win.QWidget, title, plain("Autostart: "+err.Error()))
+		}
+	})
 	menu.AddSeparator()
 	menu.AddActionWithText("Beenden").OnTriggered(qt.QCoreApplication_Quit)
 	a.tray = qt.NewQSystemTrayIcon4(icon, a.win.QObject)
