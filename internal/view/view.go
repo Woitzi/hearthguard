@@ -270,6 +270,17 @@ func Loads(l *protocol.Load) []LoadBar {
 	return out
 }
 
+// Storage: bar for the system drive (nil if unknown). Its values come with every status, not
+// with the load.
+func Storage(i *protocol.SysInfo) []LoadBar {
+	if i == nil || i.DiskTotal == 0 {
+		return nil
+	}
+	used := i.DiskTotal - min(i.DiskFree, i.DiskTotal)
+	return []LoadBar{{i18n.T("Storage"), int(used * 100 / i.DiskTotal),
+		fmt.Sprintf(i18n.T("%d of %d GB used"), used/1e9, i.DiskTotal/1e9)}}
+}
+
 func gb(used, total uint64) string {
 	f := func(b uint64) string {
 		s := fmt.Sprintf("%.1f", float64(b)/(1<<30))

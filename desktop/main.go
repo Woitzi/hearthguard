@@ -568,11 +568,11 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 		a.expanded[id] = true // the test picture shows the load
 	}
 	r.loadBtn.SetChecked(a.expanded[id])
-	r.loadBtn.SetToolTip(i18n.T("Show CPU, graphics card and memory of this PC"))
+	r.loadBtn.SetToolTip(i18n.T("Show CPU, graphics card, memory and storage of this PC"))
 	r.loadPanel = qt.NewQWidget2()
 	panel := qt.NewQVBoxLayout(r.loadPanel)
 	panel.SetContentsMargins(0, 0, 0, 0)
-	for range 4 {
+	for range 5 { // CPU, graphics card, memory, video memory, storage
 		lr := loadRow{box: qt.NewQWidget2(), label: qt.NewQLabel3(""), bar: qt.NewQProgressBar2()}
 		row := qt.NewQHBoxLayout(lr.box)
 		row.SetContentsMargins(0, 0, 0, 0)
@@ -649,7 +649,7 @@ func (a *app) update(k *card, c parent.ChildView) {
 		r.offBtn.SetVisible(!planned)
 		var bars []view.LoadBar
 		if d.Status != nil && d.Err == "" {
-			bars = view.Loads(d.Status.Load)
+			bars = append(view.Loads(d.Status.Load), view.Storage(d.Status.Info)...)
 		}
 		if len(bars) == 0 {
 			bars = []view.LoadBar{{Label: i18n.T("not available"), Text: i18n.T("PC not reachable or agent too old")}}

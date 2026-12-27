@@ -97,6 +97,16 @@ func TestLoads(t *testing.T) {
 	}
 }
 
+func TestStorage(t *testing.T) {
+	if Storage(nil) != nil || Storage(&protocol.SysInfo{}) != nil {
+		t.Error("bar without values")
+	}
+	b := Storage(&protocol.SysInfo{DiskFree: 120e9, DiskTotal: 480e9})
+	if len(b) != 1 || b[0] != (LoadBar{"Storage", 75, "360 of 480 GB used"}) {
+		t.Errorf("%+v", b)
+	}
+}
+
 func TestGerman(t *testing.T) {
 	i18n.Use("de")
 	defer i18n.Use("en")

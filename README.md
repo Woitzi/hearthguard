@@ -94,7 +94,7 @@ During setup you can also **lock down** the managed PC (installing software, sys
 firewall and admin programs only with an admin password; admin rights removed from the managed account) and set a
 **boot menu password** (GRUB). When locked down, the child can only add a new Wi-Fi network for
 itself – untick "available to all users" in the Wi-Fi dialog. For each managed PC, "Load" shows CPU,
-graphics card and memory (updated every 3 seconds while expanded).
+graphics card, memory and storage (updated every 3 seconds while expanded).
 
 **Console:** for each managed PC, "Console" opens a terminal with SSH to that PC's admin account (e.g. to
 install something there); on the command line `hearthguard console DEVICE [ADMINACCOUNT]`.

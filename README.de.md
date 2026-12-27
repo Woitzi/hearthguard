@@ -94,8 +94,8 @@ Dialog den Befehl zum Abtippen.
 Beim Einrichten lässt sich der Ziel-PC zusätzlich **abriegeln** (Installieren, Systemeinstellungen,
 Uhrzeit, Firewall und Admin-Programme nur mit Admin-Passwort; Admin-Rechte des Zielkontos entfernen) und ein
 **Startmenü-Passwort** (GRUB) setzen. Abgeriegelt kann das Kind ein neues WLAN nur für sich selbst
-anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Ziel-PC klappt „Auslastung“ Prozessor, Grafikkarte und
-Speicher auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
+anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Ziel-PC klappt „Auslastung“ Prozessor, Grafikkarte,
+Arbeitsspeicher und Speicherplatz auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
 
 **Konsole:** Je Ziel-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
 dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.
