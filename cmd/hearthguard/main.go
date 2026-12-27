@@ -3,7 +3,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,10 +32,6 @@ const usage = `Hearthguard – Eltern-Programm
   hearthguard deinstallieren GERÄT        Hearthguard ganz vom Kinder-PC entfernen
   hearthguard alle-deinstallieren ja      … von allen Kinder-PCs
   hearthguard kind-weg KIND
-  hearthguard anfragen                    gesperrte Programmstarts und Freigaben zeigen
-  hearthguard erlauben KIND KENNUNG       Programm freigeben (Kennung aus „anfragen“)
-  hearthguard ablehnen KIND KENNUNG       Anfrage verwerfen (bleibt gesperrt)
-  hearthguard entziehen KIND KENNUNG      Freigabe zurücknehmen
   hearthguard konsole GERÄT [ADMIN]       SSH-Konsole zum Admin-Konto des Kinder-PCs
                                           (ADMIN einmal angeben, wird gemerkt)
   hearthguard einrichten                  Befehl für einen neuen Kinder-PC zeigen
@@ -192,32 +187,6 @@ func run(cmdline []string) error {
 		})
 	case "aus-abbrechen":
 		return withDevice(func(id string) error { return h.CancelShutdown(ctx, id) })
-	case "anfragen":
-		syncErr := h.SyncAll(ctx)
-		printRequests(h)
-		if syncErr != nil {
-			fmt.Println("\nNicht erreichbar (dortige Anfragen fehlen):\n ", strings.ReplaceAll(syncErr.Error(), "\n", "\n  "))
-		}
-		return nil
-	case "erlauben", "ablehnen", "entziehen":
-		return withChild(func(id string) error {
-			key, err := a.at(2)
-			if err != nil {
-				return err
-			}
-			switch cmd {
-			case "erlauben":
-				err = h.AllowExec(ctx, id, key)
-			case "ablehnen":
-				err = h.DismissExec(ctx, id, key)
-			default:
-				err = h.RevokeExec(ctx, id, key)
-			}
-			if err == nil {
-				fmt.Println("Erledigt.")
-			}
-			return err
-		})
 	case "konsole":
 		return withDevice(func(id string) error {
 			if admin, err := a.at(2); err == nil {
@@ -266,9 +235,6 @@ func printStatus(h *parent.Household) {
 		if s.Games != "" {
 			fmt.Println("  " + s.Games)
 		}
-		if n := len(c.Requests); n > 0 {
-			fmt.Printf("  %d gesperrte Programmstarts warten auf Entscheidung – „hearthguard anfragen“\n", n)
-		}
 		for _, d := range c.Devices {
 			ds := view.Device(d, h.Loc)
 			line := fmt.Sprintf("  %s (%s): %s", d.Name, d.Host, ds.Line)
@@ -287,28 +253,6 @@ func printStatus(h *parent.Household) {
 					fmt.Println("    " + l)
 				}
 			}
-		}
-	}
-}
-
-// printRequests zeigt je Kind die gesperrten Programmstarts und Freigaben.
-func printRequests(h *parent.Household) {
-	now := h.Now()
-	for _, c := range h.Children() {
-		fmt.Printf("%s:\n", c.Name)
-		if len(c.Requests) == 0 {
-			fmt.Println("  keine offenen Anfragen")
-		}
-		for _, r := range c.Requests {
-			hint := "erlauben/ablehnen"
-			if !r.CanAllow() {
-				hint = "nur ablehnen"
-			}
-			fmt.Printf("  [%s] %s – %s, %d×, %s auf %s (%s)\n      %s\n", r.ID, r.Name, r.Reason, r.Count,
-				parent.RequestAge(r.At.In(h.Loc), now.In(h.Loc)), strings.Join(r.Devices, ", "), hint, r.Path)
-		}
-		for _, ap := range c.Approvals {
-			fmt.Printf("  freigegeben [%s] %s\n", ap.ID, cmp.Or(ap.Name, ap.SHA256))
 		}
 	}
 }

@@ -34,8 +34,7 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 		fmt.Fprintf(out, "Hinweis: Einstellungen nicht lesbar: %v\n", err) // beschädigt: trotzdem entfernen
 	}
 
-	// Zuerst den Dienst beenden: Damit endet die Programmstart-Sperre, und er
-	// kann das Konto nicht erneut sperren.
+	// Zuerst den Dienst beenden: Er könnte das Konto sonst erneut sperren.
 	if _, err := os.Stat(path(unitPath)); err == nil {
 		try(run("systemctl", "stop", "hearthguard-agent.service"))
 	}

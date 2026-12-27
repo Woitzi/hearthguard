@@ -8,8 +8,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"os/user"
-	"strconv"
 	"syscall"
 	"time"
 	_ "time/tzdata" // Zeitzone des Haushalts auch ohne Systemdaten
@@ -27,9 +25,6 @@ const usage = `Hearthguard-Agent ` + agent.Version + `
   hearthguard-agent run [-dry-run]     Dienst (startet systemd)
   hearthguard-agent ssh                Befehl der Eltern-App weiterreichen
                                        (wird per SSH aufgerufen, nicht von Hand)
-  sudo hearthguard-agent pruefe-start -user KONTO [-sperren] [-sekunden 120]
-        Programmstart-Sperre ausprobieren: zeigt, was für KONTO gesperrt
-        würde (mit -sperren wirklich sperren), endet nach der Zeit von selbst
 `
 
 func main() {
@@ -60,8 +55,6 @@ func main() {
 		fmt.Println("Hearthguard ist entfernt.")
 	case "run":
 		runAgent(os.Args[2:])
-	case "pruefe-start":
-		checkExec(os.Args[2:])
 	case "ssh":
 		fs := flag.NewFlagSet("ssh", flag.ExitOnError)
 		socket := fs.String("socket", agent.SocketPath(), "Steuer-Socket des Agenten")
@@ -146,53 +139,6 @@ func runAgent(args []string) {
 		// ohne Abgleich läuft der Schutz weiter (Eltern-App verteilt die Stände)
 		go a.RunPeers(ctx, *peerPort, 2*a.Interval) // Interval erst nach Init gültig
 	}
-	if !*dryRun {
-		go func() { // Programmstart-Sperre; wirkt nur, solange abgeriegelt
-			for {
-				a.SetExecError(agent.RunExecGuard(a.ExecPolicy(), a.SetExecError))
-				time.Sleep(time.Minute)
-			}
-		}()
-	}
 	log.Printf("Hearthguard-Agent %s läuft für %s, Socket %s%s", agent.Version, cfg.User, *socket, map[bool]string{true: " – PROBELAUF"}[*dryRun])
 	a.Run(ctx)
-}
-
-// checkExec: Programmstart-Sperre befristet für ein Konto ausprobieren – ohne
-// Einrichtung, ohne Dienst. Endet sie, gibt der Kernel wieder alles frei.
-func checkExec(args []string) {
-	fs := flag.NewFlagSet("pruefe-start", flag.ExitOnError)
-	username := fs.String("user", "", "Konto, dessen Programmstarts geprüft werden")
-	enforce := fs.Bool("sperren", false, "wirklich sperren (sonst nur anzeigen)")
-	secs := fs.Int("sekunden", 120, "so lange läuft die Prüfung")
-	fs.Parse(args)
-	if *username == "" {
-		fs.Usage()
-		os.Exit(2)
-	}
-	if os.Geteuid() != 0 {
-		log.Fatal("Bitte mit sudo ausführen.")
-	}
-	u, err := user.Lookup(*username)
-	if err != nil {
-		log.Fatal(err)
-	}
-	uid, _ := strconv.ParseUint(u.Uid, 10, 32)
-	p := agent.NewExecPolicy("/proc")
-	p.SetChild(uint32(uid), u.Username, u.HomeDir)
-	p.Set(true, nil)
-	p.SetAudit(!*enforce)
-	p.Report = func(b protocol.Blocked) {
-		if *enforce {
-			log.Printf("GESPERRT: %s (%s)", b.Path, b.Reason)
-		}
-	}
-	go func() { log.Fatal(agent.RunExecGuard(p, nil)) }()
-	mode := "nur anzeigen"
-	if *enforce {
-		mode = "SPERRT"
-	}
-	log.Printf("Programmstart-Prüfung für %s (%s) – %d Sekunden. Jetzt als %s Programme starten.", u.Username, mode, *secs, u.Username)
-	time.Sleep(time.Duration(*secs) * time.Second)
-	log.Print("Prüfung beendet – alles wieder frei.")
 }

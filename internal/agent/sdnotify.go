@@ -7,7 +7,7 @@ import (
 
 // Watchdog meldet systemd „lebe noch“ (WatchdogSec in der Dienstdatei).
 // Bleibt die Meldung aus – etwa weil der Agent hängt –, startet systemd ihn
-// neu; dabei gibt der Kernel auch alle angehaltenen Programmstarts frei.
+// neu.
 func Watchdog() {
 	addr := os.Getenv("NOTIFY_SOCKET")
 	if addr == "" {

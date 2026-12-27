@@ -4,7 +4,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	_ "embed"
 	"errors"
@@ -410,8 +409,6 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 	k.block = button("", "", "", func() { a.toggleBlock(id) })
 	buttons.AddWidget(k.block.QWidget)
 	buttons.AddWidget(button("configure", "Regeln …", "Tageslimit und erlaubte Uhrzeiten", func() { a.rulesDialog(id) }).QWidget)
-	buttons.AddWidget(button("application-x-executable", "Programme …",
-		"freigegebene Programme ansehen und Freigaben zurücknehmen", func() { a.approvalsDialog(id) }).QWidget)
 	k.remove = button("edit-delete", "Entfernen", "Kind entfernen (erst alle Geräte entfernen)", func() {
 		if a.confirm("Kind „" + name + "“ entfernen?") {
 			a.do("Kind entfernen", func(context.Context) error { return a.h.RemoveChild(id) }, nil)
@@ -420,9 +417,6 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 	buttons.AddStretch()
 	buttons.AddWidget(k.remove.QWidget)
 	lay.AddLayout(buttons.QLayout)
-	if len(c.Requests) > 0 {
-		lay.AddWidget(a.requestsBox(c).QWidget)
-	}
 
 	if len(c.Devices) == 0 {
 		lay.AddWidget(qt.NewQLabel3("<i>Noch kein Gerät – über „Gerät hinzufügen“ zuordnen.</i>").QWidget)
@@ -715,74 +709,6 @@ func (a *app) addChildDialog() {
 	}
 	n, m := name.Text(), limit.Value()
 	a.do("Kind anlegen", func(context.Context) error { _, err := a.h.AddChild(n, m); return err }, nil)
-}
-
-// requestsBox: gesperrte Programmstarts des Kindes mit Erlauben/Ablehnen.
-func (a *app) requestsBox(c parent.ChildView) *qt.QGroupBox {
-	box := qt.NewQGroupBox3("Gesperrte Programme – " + c.Name + " fragt")
-	box.SetStyleSheet("QGroupBox { font-weight: normal; }")
-	lay := qt.NewQVBoxLayout(box.QWidget)
-	id, now := c.ID, time.Now()
-	for _, r := range c.Requests {
-		row := qt.NewQHBoxLayout2()
-		text := plainLabel()
-		text.SetText(fmt.Sprintf("%s – %s · %d× · %s auf %s", r.Name, r.Reason, r.Count,
-			parent.RequestAge(r.At.Local(), now), strings.Join(r.Devices, ", ")))
-		text.SetToolTip(plain(r.Path))
-		row.AddWidget2(text.QWidget, 1)
-		key, name := r.Key(), r.Name // voller Schlüssel – die kurze Kennung könnte zwei treffen
-		allow := button("dialog-ok-apply", "Erlauben", "genau diese Datei auf allen PCs von "+c.Name+" erlauben", func() {
-			if a.confirm("„" + name + "“ für " + c.Name + " erlauben?\n\nNur erlauben, wenn Sie wissen, was das Programm ist. " +
-				"Die Freigabe gilt für genau diese Datei – eine neue Version fragt erneut.") {
-				a.do("Programm erlauben", func(ctx context.Context) error { return a.h.AllowExec(ctx, id, key) }, nil)
-			}
-		})
-		allow.SetEnabled(r.CanAllow())
-		if !r.CanAllow() {
-			allow.SetToolTip("lässt sich nicht freigeben")
-		}
-		deny := button("dialog-cancel", "Ablehnen", "bleibt gesperrt, Anfrage verschwindet", func() {
-			a.do("Anfrage ablehnen", func(ctx context.Context) error { return a.h.DismissExec(ctx, id, key) }, nil)
-		})
-		row.AddWidget(allow.QWidget)
-		row.AddWidget(deny.QWidget)
-		lay.AddLayout(row.QLayout)
-	}
-	return box
-}
-
-// approvalsDialog: freigegebene Programme eines Kindes, mit „Entziehen“.
-func (a *app) approvalsDialog(id string) {
-	c, ok := a.child(id)
-	if !ok {
-		return
-	}
-	a.dialog("Freigegebene Programme – "+c.Name, qt.QDialogButtonBox__Close, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
-		dlg.Resize(520, 200)
-		intro := qt.NewQLabel3("Abgeriegelt darf " + html.EscapeString(c.Name) + " nur vom Admin installierte Programme starten. " +
-			"Hier stehen die Ausnahmen, die Sie erlaubt haben. Gesperrte Starts erscheinen als Anfrage in der Übersicht " +
-			"(oder per Kommandozeile: <tt>hearthguard anfragen</tt>).")
-		intro.SetWordWrap(true)
-		lay.AddWidget(intro.QWidget)
-		if len(c.Approvals) == 0 {
-			lay.AddWidget(qt.NewQLabel3("<i>Noch keine Freigaben.</i>").QWidget)
-		}
-		for _, ap := range c.Approvals {
-			row := qt.NewQHBoxLayout2()
-			name := plainLabel()
-			name.SetText(cmp.Or(ap.Name, ap.SHA256))
-			name.SetToolTip("Prüfsumme " + ap.SHA256)
-			row.AddWidget2(name.QWidget, 1)
-			key, label := ap.SHA256, cmp.Or(ap.Name, ap.ID)
-			row.AddWidget(button("edit-delete", "Entziehen", "", func() {
-				if a.confirm("Freigabe für „" + label + "“ zurücknehmen?") {
-					dlg.Accept()
-					a.do("Freigabe entziehen", func(ctx context.Context) error { return a.h.RevokeExec(ctx, id, key) }, nil)
-				}
-			}).QWidget)
-			lay.AddLayout(row.QLayout)
-		}
-	})
 }
 
 func (a *app) rulesDialog(id string) {

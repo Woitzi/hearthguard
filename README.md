@@ -11,11 +11,15 @@ Konzept und Fahrplan: [KONZEPT.md](KONZEPT.md).
 
 > **Stand:** Eltern-App (Qt) und Kommandozeile, Steuerung per SSH; Zeitlimits und Sperrzeiten, die PCs eines
 > Kindes gleichen ihre Zeit direkt ab (UDP 47474), auch wenn der Eltern-PC aus ist; Abriegeln (keine
-> Admin-Rechte, keine Installationen, Startmenü-Passwort) und Programmstart-Sperre mit Freigaben.
+> Admin-Rechte, keine Installationen, Startmenü-Passwort).
 > Noch jung und nur auf Bazzite/Fedora erprobt – erst im Prüfmodus testen, Nutzung auf eigene Verantwortung.
 >
 > *English: Hearthguard is a parental-control tool for Linux. A parent PC manages several child PCs over SSH
 > (time limits, bedtimes, remote lock/shutdown, install and program-start lock). The UI and docs are German for now.*
+
+> ⚠️ **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Kinder-PC
+> komplett blockieren – kein Programm startete mehr, auch nicht für den Admin. Ab 0.7.0 ist sie entfernt.
+> Betroffene PCs: neu einrichten (ersetzt den Agenten) oder dort `sudo systemctl disable --now hearthguard-agent`.
 
 ## Bauen
 
@@ -59,23 +63,6 @@ Uhrzeit, Firewall und Admin-Programme gesperrt; Admin-Rechte des Kinderkontos en
 **Startmenü-Passwort** (GRUB) setzen. Abgeriegelt kann das Kind ein neues WLAN nur für sich selbst
 anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Kinder-PC klappt „Auslastung“ Prozessor, Grafikkarte und
 Speicher auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
-
-**Programmstart-Sperre (abgeriegelt):** Das Kind startet nur, was ein Admin installiert hat. Startet
-es etwas Selbstheruntergeladenes (Spiel von itch.io, Programm vom USB-Stick), wird das
-gesperrt und erscheint als Anfrage. Steam-Spiele laufen normal (auch auf zweiter Platte oder SD-Karte),
-Heroic/Lutris nur mit ihren eigenen Wine-Versionen; AppImages lassen sich nicht freigeben (nur entpackt).
-Jede Anfrage erscheint in der App mit **Erlauben**/**Ablehnen**, oder per Kommandozeile
-(auch übers Handy per SSH auf den Eltern-PC):
-
-```
-hearthguard anfragen                 # offene Anfragen mit Kennung
-hearthguard erlauben Mia abcd1234    # genau diese Datei freigeben
-hearthguard ablehnen Mia abcd1234
-hearthguard entziehen Mia abcd1234   # Freigabe zurücknehmen
-```
-
-Steam-Spiele laufen normal; Wine nur über Steam, Heroic oder Lutris. Ausprobieren ohne Einrichtung
-(nur anzeigen, endet nach 2 Minuten): `sudo hearthguard-agent pruefe-start -user KONTO`.
 
 **Konsole:** Je Kinder-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
 dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.

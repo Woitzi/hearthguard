@@ -14,7 +14,6 @@ import (
 	"maps"
 	"os"
 	"os/user"
-	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -25,7 +24,7 @@ import (
 )
 
 // Version des Agenten (wird der Eltern-App gemeldet).
-const Version = "0.6.0"
+const Version = "0.7.0"
 
 const (
 	saveEvery = time.Minute // reine Zählerstände höchstens so oft schreiben
@@ -77,8 +76,6 @@ type State struct {
 	// nach einem Neustart (PC zwischendurch aus) erneut ansetzen.
 	Removing bool  `json:"removing,omitempty"`
 	LastSeq  int64 `json:"last_seq"` // Nummer des zuletzt übernommenen Befehls
-	// Blocked: gesperrte Programmstarts (Anfragen an die Eltern, neueste zuerst)
-	Blocked []protocol.Blocked `json:"blocked,omitempty"`
 }
 
 // Agent ist die Hauptschleife. Tick (Zeitgeber) und Handle (Befehle der
@@ -116,8 +113,6 @@ type Agent struct {
 	flatpakScan atomic.Bool    // Flatpak-Suche läuft gerade
 	flatpakWG   sync.WaitGroup // für Tests: auf die Suche warten
 	lockApplied *bool          // zuletzt geschriebener Stand der polkit-Regel
-	exec        *ExecPolicy    // Programmstart-Sperre (Stufe 2c)
-	execErr     string         // Sperre läuft nicht (Grund)
 }
 
 func (a *Agent) Init() error {
@@ -155,11 +150,6 @@ func (a *Agent) Init() error {
 	a.warned = map[string]bool{}
 	a.lastTick = a.Now()
 	a.lastBoot, a.lastUp = a.Sys.BootClock()
-	a.exec = NewExecPolicy("/proc")
-	if a.user != nil {
-		a.exec.SetChild(a.uid, a.user.Username, a.user.HomeDir)
-	}
-	a.exec.Report = a.recordBlocked
 	a.applyLockdown()
 	return nil
 }
@@ -311,7 +301,6 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 		a.st.Configured, a.st.Rules, a.st.Bonus, a.st.BlockedDay = false, protocol.ChildRules{}, map[string]int{}, ""
 		a.st.Peers, a.st.ShutdownAt = map[string]map[string]int{}, nil
 		a.st.GroupKey, a.st.PeerHosts, a.st.PeerHeard = nil, map[string][]string{}, map[string]PeerAddr{}
-		a.st.Blocked = nil
 	case d != nil:
 		a.apply(d, now)
 	}
@@ -367,7 +356,6 @@ func (a *Agent) status(now time.Time) protocol.Status {
 		DeviceID: a.Cfg.DeviceID, Hostname: a.hostname, Version: Version, ChildIsAdmin: a.childAdm,
 		Active: a.active, GameAppID: a.game, Locked: a.st.Locked, PeerError: a.peerErr,
 		PeerSince: a.peerSince, PeerSeen: a.peerSeen(), Addrs: localAddrs(),
-		Blocked: slices.Clone(a.st.Blocked), ExecError: a.execErrorIfOn(),
 		Totals: maps.Clone(a.st.Totals), GamesToday: maps.Clone(a.st.Games[protocol.Day(a.clock(now))]),
 		ShutdownAt: a.st.ShutdownAt, ShutdownDone: a.st.ShutdownDone,
 	}
@@ -424,11 +412,6 @@ func (a *Agent) lockedDown() bool { return a.Cfg.Lockdown && a.st.Configured }
 // (beim Start immer einmal).
 func (a *Agent) applyLockdown() {
 	on := a.lockedDown()
-	a.exec.Set(on, a.st.Rules.AllowedExec)
-	// freigegebene Programme sind keine offenen Anfragen mehr
-	a.st.Blocked = slices.DeleteFunc(a.st.Blocked, func(b protocol.Blocked) bool {
-		return b.CanAllow() && slices.Contains(a.st.Rules.AllowedExec, b.SHA256)
-	})
 	if a.lockApplied != nil && *a.lockApplied == on {
 		return
 	}
@@ -553,17 +536,7 @@ func (a *Agent) save(force bool) {
 	// sofortiges Schreiben aus (ein älterer Anker ist genauso gültig).
 	keyState.Totals, keyState.Games, keyState.Peers, keyState.PeerHeard, keyState.LastKnown = nil, nil, nil, nil, time.Time{}
 	keyState.SyncTime, keyState.SyncUptime, keyState.ClockOffset = time.Time{}, 0, 0
-	// gesperrte Starts: nur eine neue Anfrage zählt, nicht Zähler/Zeit/Reihenfolge
-	blocked := make([]string, 0, len(a.st.Blocked))
-	for _, b := range a.st.Blocked {
-		blocked = append(blocked, b.Key())
-	}
-	slices.Sort(blocked)
-	keyState.Blocked = nil
-	key, _ := json.Marshal(struct {
-		S *State
-		B []string
-	}{&keyState, blocked})
+	key, _ := json.Marshal(&keyState)
 	if !force && bytes.Equal(key, a.savedKey) && now.Sub(a.savedAt) < saveEvery {
 		return
 	}
@@ -589,51 +562,4 @@ func (a *Agent) pruneDays(local time.Time) {
 	for _, days := range a.st.Peers {
 		protocol.PruneDays(days, local)
 	}
-}
-
-// ExecPolicy: die Programmstart-Sperre (für die fanotify-Schleife).
-func (a *Agent) ExecPolicy() *ExecPolicy { return a.exec }
-
-// SetExecError meldet, dass die Programmstart-Sperre nicht läuft ("" = läuft).
-func (a *Agent) SetExecError(err error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	msg := ""
-	if err != nil {
-		msg = err.Error()
-	}
-	if msg != "" && msg != a.execErr { // nur Änderungen protokollieren (kommt alle 2 s)
-		log.Printf("Programmstart-Sperre: %s", msg)
-	}
-	a.execErr = msg
-}
-
-func (a *Agent) execErrorIfOn() string {
-	if a.lockedDown() {
-		return a.execErr
-	}
-	return ""
-}
-
-// recordBlocked merkt sich einen gesperrten Start als Anfrage an die Eltern
-// (höchstens 30, eine Woche lang) und sagt es dem Kind.
-func (a *Agent) recordBlocked(b protocol.Blocked) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	cut := b.At.Add(-7 * 24 * time.Hour)
-	a.st.Blocked = slices.DeleteFunc(a.st.Blocked, func(x protocol.Blocked) bool { return x.At.Before(cut) })
-	if i := slices.IndexFunc(a.st.Blocked, func(x protocol.Blocked) bool { return x.Key() == b.Key() }); i >= 0 {
-		b.Count += a.st.Blocked[i].Count
-		a.st.Blocked = slices.Delete(a.st.Blocked, i, i+1)
-	}
-	a.st.Blocked = slices.Insert(a.st.Blocked, 0, b)
-	if len(a.st.Blocked) > 30 {
-		a.st.Blocked = a.st.Blocked[:30]
-	}
-	msg := b.Name + " darf nicht gestartet werden – deine Eltern wurden gefragt."
-	if !b.CanAllow() {
-		msg = b.Name + " darf nicht gestartet werden."
-	}
-	a.warnOnce("exec:"+b.Key(), "Programm gesperrt", msg)
-	a.save(false)
 }

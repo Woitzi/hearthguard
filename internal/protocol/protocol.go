@@ -6,9 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"maps"
-	"strings"
 	"time"
-	"unicode"
 )
 
 // ChildRules: dauerhafte Regeln eines Kindes (gelten jeden Tag).
@@ -17,45 +15,6 @@ type ChildRules struct {
 	// From/Until: erlaubtes Zeitfenster „HH:MM“, leer = ganzer Tag.
 	From  string `json:"from,omitempty"`
 	Until string `json:"until,omitempty"`
-	// AllowedExec: von den Eltern freigegebene Programme (SHA-256 der Datei,
-	// hex) – gelten trotz Programmstart-Sperre (Stufe 2c).
-	AllowedExec []string `json:"allowed_exec,omitempty"`
-}
-
-// Blocked: ein gesperrter Programmstart des Kindes (Anfrage an die Eltern).
-type Blocked struct {
-	SHA256 string    `json:"sha256,omitempty"` // leer = nicht freigebbar (z. B. eigenes Dateisystem)
-	Name   string    `json:"name"`             // Dateiname
-	Path   string    `json:"path"`
-	Reason string    `json:"reason"` // warum gesperrt (für die Eltern)
-	At     time.Time `json:"at"`     // letzter Versuch
-	Count  int       `json:"count"`  // Versuche
-}
-
-// CanAllow: Lässt sich der Start freigeben? (Ohne Prüfsumme nicht.)
-func (b Blocked) CanAllow() bool { return b.SHA256 != "" }
-
-// Clean: Texte vom Kinder-PC (Dateinamen!) ohne Steuerzeichen – sonst könnte
-// ein präparierter Name Terminal oder Anzeige der Eltern verstellen.
-func (b Blocked) Clean() Blocked {
-	safe := func(s string) string {
-		return strings.Map(func(r rune) rune {
-			if !unicode.IsPrint(r) {
-				return '\uFFFD'
-			}
-			return r
-		}, s)
-	}
-	b.Name, b.Path, b.Reason = safe(b.Name), safe(b.Path), safe(b.Reason)
-	return b
-}
-
-// Key: Kennung einer Anfrage (Prüfsumme, sonst Pfad).
-func (b Blocked) Key() string {
-	if b.SHA256 != "" {
-		return b.SHA256
-	}
-	return "pfad:" + b.Path
 }
 
 // Request schickt die Eltern-App per SSH an den Agenten (JSON auf stdin).
@@ -131,10 +90,6 @@ type Status struct {
 	Addrs []string `json:"addrs,omitempty"`
 	// Load: aktuelle Auslastung des PCs (nil = unbekannt).
 	Load *Load `json:"load,omitempty"`
-	// Blocked: gesperrte Programmstarts der letzten Tage (neueste zuerst);
-	// ExecError: Programmstart-Sperre läuft nicht (obwohl abgeriegelt).
-	Blocked   []Blocked `json:"blocked,omitempty"`
-	ExecError string    `json:"exec_error,omitempty"`
 	// ChildIsAdmin: Kinderkonto hat Admin-Rechte – Schutz wäre umgehbar.
 	ChildIsAdmin bool   `json:"child_is_admin"`
 	Active       bool   `json:"active"`                // Kind gerade angemeldet
