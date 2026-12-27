@@ -28,7 +28,7 @@ Feste Sicherheitsregeln für beide, eine Folge der blockierten PCs mit 0.5.0/0.6
 2. Die Einrichtung ändert nichts, wenn sich danach kein anderes Admin-Konto am PC anmelden könnte.
 3. Der Not-Aus hebt alles auf – aus der Ferne oder direkt am PC, ohne Netzwerk und ohne funktionierenden Agenten.
 
-Nächste Schritte **[Vorschlag]**: Updates und Neustart aus der Ferne, Flatpaks an eine Gruppe verteilen.
+Nächste Schritte **[Vorschlag]**: Neustart aus der Ferne ✔, Updates aus der Ferne, Flatpaks an eine Gruppe verteilen.
 
 ## Funktionen
 

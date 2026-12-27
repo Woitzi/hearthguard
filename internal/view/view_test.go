@@ -58,6 +58,11 @@ func TestDeviceAndNotices(t *testing.T) {
 	if s.Line != "playing Dota 2" || !s.Online || s.Warning == "" || s.Shutdown != "Shuts down at 20:15" {
 		t.Errorf("%+v", s)
 	}
+	restart := on
+	restart.Restart = true
+	if s := Device(restart, time.Local); s.Shutdown != "Restarts at 20:15" {
+		t.Errorf("%+v", s)
+	}
 	old := on
 	old.Version = "0.6.0"
 	if s := Device(old, time.Local); !strings.Contains(s.Warning, "Set up PC") {

@@ -25,7 +25,7 @@ import (
 )
 
 // Version of the agent (reported to the main app).
-const Version = "0.9.0"
+const Version = "0.10.0"
 
 const (
 	saveEvery = time.Minute // write pure counter changes at most this often
@@ -64,6 +64,7 @@ type State struct {
 	// Scheduled shutdown; ShutdownDone = last one completed (do not repeat it)
 	ShutdownAt   *time.Time `json:"shutdown_at,omitempty"`
 	ShutdownDone *time.Time `json:"shutdown_done,omitempty"`
+	Restart      bool       `json:"restart,omitempty"` // ShutdownAt is a restart
 	// Clock: time of the last parent message together with the boot ID and the uptime.
 	// Within the same boot the time is derived from that – changing the PC clock then
 	// has no effect. After a restart, PC clock + ClockOffset applies, but never earlier
@@ -388,7 +389,7 @@ func (a *Agent) apply(d *protocol.Desired, now time.Time) {
 	if d.Rules.Office { // also forget what was counted before
 		a.st.Totals, a.st.Games, a.st.Peers = map[string]int{}, map[string]map[string]int{}, map[string]map[string]int{}
 	}
-	a.st.ShutdownAt = d.ShutdownAt
+	a.st.ShutdownAt, a.st.Restart = d.ShutdownAt, d.Restart
 	if d.ShutdownAt != nil && a.st.ShutdownDone != nil && d.ShutdownAt.Equal(*a.st.ShutdownDone) {
 		a.st.ShutdownAt = nil // already done
 	}
@@ -544,22 +545,35 @@ func (a *Agent) handleShutdown(now time.Time) {
 	}
 	key := strconv.FormatInt(at.Unix(), 10)
 	left := at.Sub(a.clock(now))
+	restart := a.st.Restart
 	switch {
 	case left < -shutdownGrace:
 		log.Printf("Scheduled shutdown %s has expired (PC was off)", at.In(a.loc).Format("15:04"))
 		a.st.ShutdownDone, a.st.ShutdownAt = at, nil
 	case left <= 0:
-		a.notify(i18n.T("Shut down"), i18n.T("The PC is shutting down now."))
+		if restart {
+			a.notify(i18n.T("Restart"), i18n.T("The PC is restarting now."))
+		} else {
+			a.notify(i18n.T("Shut down"), i18n.T("The PC is shutting down now."))
+		}
 		if a.active {
 			a.logout()
 		}
 		a.st.ShutdownDone, a.st.ShutdownAt = at, nil
 		a.save(true) // make sure it is saved before shutting down
-		if err := a.Sys.Poweroff(); err != nil {
+		if restart {
+			if err := a.Sys.Reboot(); err != nil {
+				log.Printf("Restart: %v", err)
+			}
+		} else if err := a.Sys.Poweroff(); err != nil {
 			log.Printf("Shut down: %v", err)
 		}
+	case left <= time.Minute && restart:
+		a.warnOnce("off1@"+key, i18n.T("PC is about to restart"), i18n.T("The PC will restart in one minute – please save!"))
 	case left <= time.Minute:
 		a.warnOnce("off1@"+key, i18n.T("PC is about to shut down"), i18n.T("The PC will shut down in one minute – please save!"))
+	case left <= 5*time.Minute && restart:
+		a.warnOnce("off5@"+key, i18n.T("PC will restart soon"), i18n.T("The PC will restart in 5 minutes."))
 	case left <= 5*time.Minute:
 		a.warnOnce("off5@"+key, i18n.T("PC will shut down soon"), i18n.T("The PC will shut down in 5 minutes."))
 	}

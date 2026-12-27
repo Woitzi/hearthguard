@@ -31,6 +31,7 @@ type Sys struct {
 	Game      string
 	Logouts   int
 	Poweroffs int
+	Reboots   int
 	Locked    bool
 	Notes     []string
 	Flatpaks  map[int]string // running user Flatpaks
@@ -69,6 +70,7 @@ func (f *Sys) BootClock() (string, time.Duration) {
 	return f.Boot, f.Clk.Now().Sub(f.BootAt)
 }
 func (f *Sys) Poweroff() error { f.mu.Lock(); f.Poweroffs++; f.mu.Unlock(); return nil }
+func (f *Sys) Reboot() error   { f.mu.Lock(); f.Reboots++; f.mu.Unlock(); return nil }
 func (f *Sys) KillUserFlatpaks(uint32) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -99,6 +101,7 @@ type Snapshot struct {
 	Active, Locked     bool
 	Removed            bool
 	Logouts, Poweroffs int
+	Reboots            int
 	Notes              []string
 }
 
@@ -106,7 +109,7 @@ type Snapshot struct {
 func (f *Sys) Get() Snapshot {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Snapshot{Active: f.Active, Removed: f.Removed, Logouts: f.Logouts, Poweroffs: f.Poweroffs, Locked: f.Locked, Notes: append([]string(nil), f.Notes...)}
+	return Snapshot{Active: f.Active, Removed: f.Removed, Logouts: f.Logouts, Poweroffs: f.Poweroffs, Reboots: f.Reboots, Locked: f.Locked, Notes: append([]string(nil), f.Notes...)}
 }
 
 // NewAgent: agent for the current account with the fake and the test clock (state "" =

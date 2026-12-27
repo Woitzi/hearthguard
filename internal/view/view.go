@@ -93,7 +93,7 @@ type DeviceState struct {
 	Error    string // error message if not reachable
 	Online   bool
 	Warning  string // e.g. the managed account is an administrator
-	Shutdown string // "Shuts down at 20:15" or ""
+	Shutdown string // "Shuts down at 20:15", "Restarts at 20:15" or ""
 	Info     string // "Bazzite 45 · 120 of 476 GB free · …" or ""
 }
 
@@ -131,7 +131,11 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 		s.Warning = i18n.T("Sync problem: ") + d.PeerWarning
 	}
 	if d.ShutdownAt != nil {
-		s.Shutdown = i18n.T("Shuts down at ") + d.ShutdownAt.In(loc).Format("15:04")
+		s.Shutdown = i18n.T("Shuts down at ")
+		if d.Restart {
+			s.Shutdown = i18n.T("Restarts at ")
+		}
+		s.Shutdown += d.ShutdownAt.In(loc).Format("15:04")
 	}
 	return s
 }

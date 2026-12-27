@@ -33,7 +33,7 @@
 | 🏢 **Büro-Modus** | Gruppen von PCs ohne Zeitlimits; Nutzungszeiten werden gar nicht erfasst |
 | 🖥️ **Übersicht** | Linux-Version, Speicherplatz, Laufzeit, Neustart nötig, Prozessor, Grafikkarte, Arbeitsspeicher |
 | 🔒 **Abriegeln** | Installieren und Systemeinstellungen nur mit Admin-Passwort |
-| 🔌 **Fernsteuerung** | Ausschalten sofort oder per Timer, SSH-Konsole öffnen |
+| 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
 | 🛑 **Not-Aus** | Hebt alle Sperren sofort auf – in der App oder direkt am PC |
 | 🌍 **Deutsch und Englisch** | App, Kommandozeile und Hinweise |
 
@@ -195,7 +195,7 @@ hearthguard buero-neu Buchhaltung        # Büro-Gruppe ohne Zeitregeln
 hearthguard geraet-neu kinder-pc Mia     # eingerichteten PC zuordnen (Name oder IP)
 hearthguard status                       # alles abgleichen und anzeigen
 hearthguard zeit Mia +30 | sperren Mia | freigeben Mia
-hearthguard aus kinder-pc 15 | aus-abbrechen kinder-pc
+hearthguard aus kinder-pc 15 | neustart kinder-pc 15 | aus-abbrechen kinder-pc
 ```
 
 Daten: `~/.config/hearthguard/household.json`. Tageswechsel und Sperrzeiten richten sich nach
@@ -211,7 +211,7 @@ der Zeitzone des Haupt-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Ziel-PC
 | 5 / 1 Minute vor Ende | Desktop-Hinweis |
 | Zeit aufgebraucht, Sperrzeit oder „sperren“ | Konto wird gesperrt (Ablaufdatum, wirkt auch gegen Auto-Login) und abgemeldet – bei „sperren“ sofort |
 | „zeit +30“ oder „freigeben“ | Konto wird sofort wieder entsperrt |
-| „aus“ | Hinweise 5/1 Minute vorher, dann `systemctl poweroff` |
+| „aus“, „neustart“ | Hinweise 5/1 Minute vorher, dann `systemctl poweroff` bzw. `systemctl reboot` |
 | Haupt-PC aus | arbeitet mit den letzten Regeln weiter (Limit, Sperrzeit, Ausschalt-Termin) |
 | Zustandsdatei kaputt | sperrt vorsichtshalber, bis neue Regeln kommen |
 

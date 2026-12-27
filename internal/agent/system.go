@@ -24,6 +24,7 @@ type System interface {
 	Logout(username string) error
 	SetLocked(username string, locked bool) error
 	Poweroff() error
+	Reboot() error
 	// BootClock: ID of the current boot and time since startup (including suspend) –
 	// independent of the PC clock, which can be changed.
 	BootClock() (bootID string, uptime time.Duration)
@@ -139,6 +140,15 @@ func (s LinuxSystem) Poweroff() error {
 		return nil
 	}
 	return RunCommand("systemctl", "poweroff")
+}
+
+// Reboot also finishes a waiting rpm-ostree update: it is put in place on the way down.
+func (s LinuxSystem) Reboot() error {
+	if s.DryRun {
+		log.Printf("[dry run] would restart the PC")
+		return nil
+	}
+	return RunCommand("systemctl", "reboot")
 }
 
 // IsAdmin checks whether the account is an administrator (group wheel/sudo/admin). A

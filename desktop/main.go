@@ -73,6 +73,7 @@ type deviceRow struct {
 	isOff             bool // emergency off is active
 	combo             *qt.QComboBox
 	offBtn, cancelBtn *qt.QPushButton
+	restartBtn        *qt.QPushButton
 	loadBtn           *qt.QPushButton
 	loadPanel         *qt.QWidget
 	loadRows          []loadRow
@@ -540,6 +541,16 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 			a.do(i18n.T("Schedule shutdown"), func(ctx context.Context) error { return a.h.Shutdown(ctx, id, m) }, nil)
 		}
 	})
+	r.restartBtn = button("system-reboot", i18n.T("Restart"), i18n.T("Restart, e.g. to finish an installed update"), func() {
+		m := minutes[max(r.combo.CurrentIndex(), 0)]
+		q := fmt.Sprintf(i18n.T("Restart %s in %d minutes?"), name, m)
+		if m == 0 {
+			q = name + i18n.T(": restart now? Unsaved game progress will be lost.")
+		}
+		if a.confirm(q) {
+			a.do(i18n.T("Schedule restart"), func(ctx context.Context) error { return a.h.Restart(ctx, id, m) }, nil)
+		}
+	})
 	r.cancelBtn = button("", i18n.T("Cancel"), "", func() {
 		a.do(i18n.T("Cancel shutdown"), func(ctx context.Context) error { return a.h.CancelShutdown(ctx, id) }, nil)
 	})
@@ -561,7 +572,7 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 			a.doHint(what, "", func(ctx context.Context) error { return a.h.EmergencyOff(ctx, id, on) }, nil)
 		}
 	})
-	for _, w := range []*qt.QWidget{r.emergency.QWidget, r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.cancelBtn.QWidget, console.QWidget, rm.QWidget, uninstall.QWidget} {
+	for _, w := range []*qt.QWidget{r.emergency.QWidget, r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.restartBtn.QWidget, r.cancelBtn.QWidget, console.QWidget, rm.QWidget, uninstall.QWidget} {
 		top.AddWidget(w)
 	}
 	lay.AddWidget(r.line.QWidget)
@@ -655,6 +666,7 @@ func (a *app) update(k *card, c parent.ChildView) {
 		r.cancelBtn.SetVisible(planned)
 		r.combo.SetVisible(!planned)
 		r.offBtn.SetVisible(!planned)
+		r.restartBtn.SetVisible(!planned)
 		var bars []view.LoadBar
 		if d.Status != nil && d.Err == "" {
 			bars = append(view.Loads(d.Status.Load), view.Storage(d.Status.Info)...)
