@@ -36,6 +36,7 @@ type Sys struct {
 	Flatpaks  map[int]string // laufende Benutzer-Flatpaks
 	Killed    []int
 	Lockdown  bool // polkit-Regel aktiv (SetLockdown)
+	Removed   bool // Deinstallation gestartet
 }
 
 func NewSys(clk *Clock) *Sys {
@@ -85,12 +86,15 @@ func (f *Sys) SetLockdown(_ string, on bool) error {
 	return nil
 }
 
+func (f *Sys) Uninstall() error { f.mu.Lock(); f.Removed = true; f.mu.Unlock(); return nil }
+
 // Do ändert den Zustand unter Sperre (z. B. Kind meldet sich an).
 func (f *Sys) Do(fn func(s *Sys)) { f.mu.Lock(); fn(f); f.mu.Unlock() }
 
 // Snapshot: Stand der Attrappe zum Prüfen.
 type Snapshot struct {
 	Active, Locked     bool
+	Removed            bool
 	Logouts, Poweroffs int
 	Notes              []string
 }
@@ -99,7 +103,7 @@ type Snapshot struct {
 func (f *Sys) Get() Snapshot {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Snapshot{Active: f.Active, Logouts: f.Logouts, Poweroffs: f.Poweroffs, Locked: f.Locked, Notes: append([]string(nil), f.Notes...)}
+	return Snapshot{Active: f.Active, Removed: f.Removed, Logouts: f.Logouts, Poweroffs: f.Poweroffs, Locked: f.Locked, Notes: append([]string(nil), f.Notes...)}
 }
 
 // NewAgent: Agent für das aktuelle Konto mit Attrappe und Testuhr

@@ -23,6 +23,7 @@ const usage = `Hearthguard-Agent ` + agent.Version + `
 
   sudo hearthguard-agent setup -user KINDERKONTO -key "ssh-ed25519 AAAA…"
         Kinder-PC einrichten: Dienst, SSH-Zugang nur für Hearthguard-Befehle
+  sudo hearthguard-agent entfernen     Hearthguard von diesem PC entfernen
   hearthguard-agent run [-dry-run]     Dienst (startet systemd)
   hearthguard-agent ssh                Befehl der Eltern-App weiterreichen
                                        (wird per SSH aufgerufen, nicht von Hand)
@@ -40,6 +41,23 @@ func main() {
 	switch os.Args[1] {
 	case "setup":
 		setup(os.Args[2:])
+	case "entfernen":
+		fs := flag.NewFlagSet("entfernen", flag.ExitOnError)
+		fs.Usage = func() {
+			fmt.Fprintln(os.Stderr, "sudo hearthguard-agent entfernen – entfernt Hearthguard sofort von diesem PC (keine weiteren Angaben)")
+		}
+		fs.Parse(os.Args[2:])
+		if fs.NArg() > 0 {
+			fs.Usage()
+			os.Exit(2)
+		}
+		if os.Geteuid() != 0 {
+			log.Fatal("Bitte mit sudo ausführen.")
+		}
+		if err := agent.Uninstall("", agent.RunCommand, os.Stdout); err != nil {
+			log.Fatalf("Nicht alles entfernt:\n%v", err)
+		}
+		fmt.Println("Hearthguard ist entfernt.")
 	case "run":
 		runAgent(os.Args[2:])
 	case "pruefe-start":

@@ -103,8 +103,13 @@ Das richtet ein:
 
 Mehrfach ausführen ist harmlos (Geräte-ID bleibt gleich).
 
-**Wieder entfernen:** [packaging/entfernen.sh](packaging/entfernen.sh) auf den Kinder-PC kopieren und dort
-`sudo bash entfernen.sh` ausführen.
+**Wieder entfernen:** in der App „Deinstallieren“ (ein PC) oder „Alle deinstallieren“, auf der Kommandozeile
+`hearthguard deinstallieren GERÄT` bzw. `hearthguard alle-deinstallieren ja`. Der Agent löscht dann Sperren, Dienst,
+Einstellungen, Startmenü-Passwort und den SSH-Zugang der Eltern-App; nicht erreichbare PCs bleiben eingetragen.
+Am Kinder-PC selbst geht es mit `sudo hearthguard-agent entfernen`. Der SSH-Dienst bleibt an, und entzogene
+Admin-Rechte bleiben entzogen, (zurückgeben: `sudo usermod -aG wheel KONTO`), ebenso ein vor 0.6.0
+gesetztes Startmenü-Passwort (`sudo rm /boot/grub2/user.cfg`). Agenten vor 0.6.0 zuerst über
+„Kinder-PC einrichten“ aktualisieren.
 
 ## Kommandozeile (Eltern-PC)
 

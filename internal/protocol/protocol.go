@@ -74,6 +74,10 @@ type Request struct {
 	// Release: Gerät wird aus der Eltern-App entfernt – Regeln vergessen,
 	// Konto entsperren.
 	Release bool `json:"release,omitempty"`
+	// Uninstall: wie Release, danach entfernt sich der Agent samt SSH-Zugang
+	// vom Kinder-PC (nur mit DeviceID). Agenten vor 0.6.0 ignorieren das –
+	// Status.Uninstalling bestätigt es.
+	Uninstall bool `json:"uninstall,omitempty"`
 	// Load: Auslastung mitschicken (nur bei aufgeklappter Anzeige – die
 	// Messung weckt z. B. eine NVIDIA-Karte im Laptop).
 	Load bool `json:"load,omitempty"`
@@ -111,10 +115,12 @@ type Status struct {
 	Error string `json:"error,omitempty"`
 	// Stale: Befehl verworfen, weil schon ein neuerer übernommen ist (kein
 	// Fehler – der neuere enthält alle Änderungen bis dahin).
-	Stale    bool   `json:"stale,omitempty"`
-	DeviceID string `json:"device_id"`
-	Hostname string `json:"hostname"`
-	Version  string `json:"version"`
+	Stale bool `json:"stale,omitempty"`
+	// Uninstalling: Der Agent entfernt sich gleich.
+	Uninstalling bool   `json:"uninstalling,omitempty"`
+	DeviceID     string `json:"device_id"`
+	Hostname     string `json:"hostname"`
+	Version      string `json:"version"`
 	// PeerError: direkter Abgleich mit den anderen PCs des Kindes gestört.
 	PeerError string `json:"peer_error,omitempty"`
 	// PeerSince: seit wann der Abgleich läuft; PeerSeen: wann zuletzt ein

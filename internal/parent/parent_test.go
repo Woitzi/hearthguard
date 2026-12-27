@@ -374,3 +374,62 @@ func TestOldAgentStillGetsRules(t *testing.T) {
 		t.Fatalf("alter Agent hat die Regeln nicht bekommen: Rest %d", r)
 	}
 }
+
+func TestUninstall(t *testing.T) {
+	ctx := context.Background()
+	clk := agenttest.NewClock(at("15:00"))
+	a1, s1 := newAgent(t, "geraet-a", clk)
+	a2, s2 := newAgent(t, "geraet-b", clk)
+	a3, s3 := newAgent(t, "geraet-c", clk)
+	net := newNet(t, map[string]*agent.Agent{"pc-a": a1, "pc-b": a2, "pc-c": a3})
+	h, _ := Open(filepath.Join(t.TempDir(), "h.json"), time.Local, net)
+	h.Now = clk.Now
+	mia, _ := h.AddChild("Mia", 60)
+	for _, host := range []string{"pc-a", "pc-b", "pc-c"} {
+		if err := h.AddDevice(ctx, host, mia); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.Block(ctx, mia)
+	removed := func(s *agenttest.Sys) (r bool) { s.Do(func(s *agenttest.Sys) { r = s.Removed }); return }
+	if err := h.UninstallDevice(ctx, "geraet-a"); err != nil {
+		t.Fatal(err)
+	}
+	if !removed(s1) || s1.Get().Locked || removed(s2) {
+		t.Fatal("A nicht freigegeben/deinstalliert oder B betroffen")
+	}
+	// Regeln, die noch unterwegs waren, richten den PC nicht wieder ein
+	st := a1.Handle(protocol.Request{Seq: 1 << 60, DeviceID: "geraet-a", Desired: &protocol.Desired{BlockedDay: "2026-03-10"}})
+	if !st.Uninstalling || s1.Get().Locked {
+		t.Fatal("Gerät nimmt während der Deinstallation Regeln an")
+	}
+	net.setOffline("pc-c", true)
+	if err := h.UninstallAll(ctx); err == nil {
+		t.Fatal("nicht erreichbares Gerät nicht gemeldet")
+	}
+	devs := h.Children()[0].Devices
+	if !removed(s2) || removed(s3) || len(devs) != 1 || devs[0].ID != "geraet-c" {
+		t.Fatalf("B soll weg sein, C eingetragen bleiben: %+v", devs)
+	}
+}
+
+// oldNet: Agent vor 0.6.0 – ignoriert „uninstall“ und meldet nur den Stand.
+type oldNet struct{ *fakeNet }
+
+func (n oldNet) Call(ctx context.Context, host string, req protocol.Request) (protocol.Status, error) {
+	req.Uninstall = false
+	return n.fakeNet.Call(ctx, host, req)
+}
+
+func TestUninstallOldAgent(t *testing.T) {
+	ctx := context.Background()
+	clk := agenttest.NewClock(at("15:00"))
+	a1, _ := newAgent(t, "geraet-a", clk)
+	h, _ := Open(filepath.Join(t.TempDir(), "h.json"), time.Local, oldNet{newNet(t, map[string]*agent.Agent{"pc-a": a1})})
+	h.Now = clk.Now
+	mia, _ := h.AddChild("Mia", 60)
+	h.AddDevice(ctx, "pc-a", mia)
+	if err := h.UninstallDevice(ctx, "geraet-a"); err == nil || len(h.Children()[0].Devices) != 1 {
+		t.Fatalf("alter Agent: Fehler erwartet, Gerät muss bleiben (%v)", err)
+	}
+}

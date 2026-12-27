@@ -145,6 +145,7 @@ func (a *app) build() {
 		{"Kind hinzufügen", "list-add-user", a.addChildDialog},
 		{"Gerät hinzufügen", "list-add", a.addDeviceDialog},
 		{"Kinder-PC einrichten", "network-connect", a.installDialog},
+		{"Alle deinstallieren", "edit-delete", a.uninstallAll},
 	} {
 		tb.AddAction2(qt.QIcon_FromTheme(t.icon), t.text).OnTriggered(t.fn)
 	}
@@ -461,9 +462,11 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 	})
 	rm := button("edit-delete", "Entfernen", "Gerät entfernen (der Kinder-PC wird dabei freigegeben)",
 		func() { a.removeDevice(id, name) })
+	uninstall := button("edit-delete", "Deinstallieren", "Hearthguard ganz von diesem PC entfernen",
+		func() { a.uninstallDevice(id, name) })
 	console := button("utilities-terminal", "Konsole", "Terminal mit SSH zum Admin-Konto dieses PCs öffnen "+
 		"(z. B. um dort etwas zu installieren)", func() { a.openConsole(id, name) })
-	for _, w := range []*qt.QWidget{r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.cancelBtn.QWidget, console.QWidget, rm.QWidget} {
+	for _, w := range []*qt.QWidget{r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.cancelBtn.QWidget, console.QWidget, rm.QWidget, uninstall.QWidget} {
 		top.AddWidget(w)
 	}
 	lay.AddWidget(r.line.QWidget)
@@ -626,6 +629,32 @@ func (a *app) openConsole(id, name string) {
 		}
 	}
 	qt.QMessageBox_Warning(a.win.QWidget, title, plain("Konsole öffnen: "+err.Error()))
+}
+
+const uninstallNote = "\n\nAlle Sperren, der Dienst und der Zugang dieser App werden dort gelöscht. " +
+	"SSH bleibt an, und entzogene Admin-Rechte des Kinderkontos bleiben entzogen. " +
+	"Ein Startmenü-Passwort, das vor Version 0.6.0 gesetzt wurde, bleibt ebenfalls."
+
+func (a *app) uninstallDevice(id, name string) {
+	if a.confirm("Hearthguard von " + name + " deinstallieren?" + uninstallNote) {
+		a.doHint("Deinstallieren", "", func(ctx context.Context) error { return a.h.UninstallDevice(ctx, id) }, nil)
+	}
+}
+
+func (a *app) uninstallAll() {
+	var names []string
+	for _, c := range a.prev {
+		for _, d := range c.Devices {
+			names = append(names, d.Name+" ("+c.Name+")")
+		}
+	}
+	if len(names) == 0 {
+		qt.QMessageBox_Information(a.win.QWidget, title, "Es ist kein Kinder-PC eingetragen.")
+		return
+	}
+	if a.confirm("Hearthguard von ALLEN Kinder-PCs deinstallieren?\n\n" + strings.Join(names, "\n") + uninstallNote) {
+		a.doHint("Alle deinstallieren", "", a.h.UninstallAll, nil)
+	}
 }
 
 func (a *app) removeDevice(id, name string) {

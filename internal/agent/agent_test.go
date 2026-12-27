@@ -227,3 +227,25 @@ func TestSetup(t *testing.T) {
 		}
 	}
 }
+
+func TestUninstallResumesAfterReboot(t *testing.T) {
+	clk := agenttest.NewClock(time.Now())
+	state := filepath.Join(t.TempDir(), "state.json")
+	a, first := agenttest.NewAgent(t, "geraet-a", state, clk)
+	if st := a.Handle(protocol.Request{Seq: 1, DeviceID: "geraet-a", Uninstall: true}); !st.Uninstalling {
+		t.Fatal("nicht bestätigt")
+	}
+	first.Do(func(s *agenttest.Sys) { s.Removed = false }) // erster Versuch gescheitert
+	if st := a.Handle(protocol.Request{Seq: 2, DeviceID: "geraet-a", Uninstall: true}); !st.Uninstalling || !first.Get().Removed {
+		t.Error("Wiederholen startet die Deinstallation nicht erneut")
+	}
+	b, sys := agenttest.NewAgent(t, "geraet-a", state, clk) // PC war zwischendurch aus
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.Run(ctx)
+	sys.Do(func(s *agenttest.Sys) {
+		if !s.Removed {
+			t.Error("Deinstallation nach Neustart nicht fortgesetzt")
+		}
+	})
+}

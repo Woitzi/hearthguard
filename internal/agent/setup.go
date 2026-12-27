@@ -120,9 +120,6 @@ func Setup(o SetupOptions) error {
 	if o.Lockdown != nil {
 		cfg.Lockdown = *o.Lockdown
 	}
-	if err := fsutil.WriteJSON(path(ConfigPath), &cfg); err != nil {
-		return err
-	}
 	// Die polkit-Regel legt der Agent selbst an, sobald die Eltern-App das
 	// Gerät eingerichtet hat (und entfernt sie beim Entfernen wieder).
 	if cfg.Lockdown {
@@ -138,7 +135,23 @@ func Setup(o SetupOptions) error {
 		if err := SetGrubPassword(o.Root, o.GrubHash); err != nil {
 			fmt.Fprintf(out, "WARNUNG: %v\n", err)
 		} else {
+			cfg.GrubPassword = true
 			fmt.Fprintln(out, "Startmenü-Passwort (GRUB) gesetzt – Starten geht weiter ohne, Ändern nur mit Passwort.")
+		}
+	}
+	if err := fsutil.WriteJSON(path(ConfigPath), &cfg); err != nil {
+		return err
+	}
+	// Blieb eine Deinstallation stecken, gilt das neue Einrichten: sonst würde
+	// der Dienst sie beim Start fortsetzen.
+	var old State
+	if fsutil.ReadJSON(path(stateDir+"/state.json"), &old) == nil && old.Removing {
+		// sonst schriebe der noch laufende Dienst die Datei gleich wieder
+		if err := run("systemctl", "stop", "hearthguard-agent.service"); err != nil {
+			fmt.Fprintf(out, "Hinweis: %v\n", err)
+		}
+		if err := os.Remove(path(stateDir + "/state.json")); err != nil {
+			return err
 		}
 	}
 	// 3. Dienst

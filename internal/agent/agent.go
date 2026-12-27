@@ -25,7 +25,7 @@ import (
 )
 
 // Version des Agenten (wird der Eltern-App gemeldet).
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 const (
 	saveEvery = time.Minute // reine Zählerstände höchstens so oft schreiben
@@ -39,6 +39,9 @@ type Config struct {
 	User     string `json:"user"`
 	// Lockdown: abgeriegelt (polkit-Regel, Benutzer-Flatpaks werden beendet).
 	Lockdown bool `json:"lockdown,omitempty"`
+	// GrubPassword: „setup“ hat das Startmenü-Passwort gesetzt (dann entfernt
+	// „entfernen“ es auch wieder).
+	GrubPassword bool `json:"grub_password,omitempty"`
 }
 
 // State überlebt Neustarts (/var/lib/hearthguard/state.json), damit
@@ -70,7 +73,10 @@ type State struct {
 	SyncUptime  time.Duration `json:"sync_uptime"`
 	ClockOffset time.Duration `json:"clock_offset"` // Eltern-Uhr − PC-Uhr (ganze Sekunden)
 	LastKnown   time.Time     `json:"last_known"`
-	LastSeq     int64         `json:"last_seq"` // Nummer des zuletzt übernommenen Befehls
+	// Removing: Deinstallation ist bestellt – keine neuen Regeln annehmen und
+	// nach einem Neustart (PC zwischendurch aus) erneut ansetzen.
+	Removing bool  `json:"removing,omitempty"`
+	LastSeq  int64 `json:"last_seq"` // Nummer des zuletzt übernommenen Befehls
 	// Blocked: gesperrte Programmstarts (Anfragen an die Eltern, neueste zuerst)
 	Blocked []protocol.Blocked `json:"blocked,omitempty"`
 }
@@ -205,6 +211,11 @@ func (a *Agent) clock(now time.Time) time.Time {
 func (a *Agent) Run(ctx context.Context) {
 	t := time.NewTicker(a.Interval)
 	defer t.Stop()
+	if a.st.Removing {
+		if err := a.Sys.Uninstall(); err != nil {
+			log.Printf("Deinstallation fortsetzen: %v", err)
+		}
+	}
 	a.Tick()
 	Watchdog()
 	for {
@@ -282,10 +293,20 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 	if !stale && req.Seq != 0 {
 		a.st.LastSeq = req.Seq
 	}
+	// gilt auch, wenn gerade ein neuerer Abgleich ankam (kein „stale“)
+	// und beim Wiederholen: Der erste Versuch könnte gescheitert sein
+	uninstall := req.Uninstall && req.DeviceID != ""
+	if uninstall { // zuerst: Klappt es nicht, gelten die Regeln unverändert weiter
+		if err := a.Sys.Uninstall(); err != nil {
+			return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: "Deinstallation nicht gestartet: " + err.Error()}
+		}
+	}
 	switch d := req.Desired; {
-	case stale:
+	case a.st.Removing && !uninstall:
+		// wird gerade entfernt
+	case stale && !uninstall:
 		// verspätet angekommen – ein neuerer Befehl gilt schon
-	case req.Release:
+	case req.Release || uninstall:
 		log.Printf("Von der Eltern-App entfernt – Regeln gelöscht.")
 		a.st.Configured, a.st.Rules, a.st.Bonus, a.st.BlockedDay = false, protocol.ChildRules{}, map[string]int{}, ""
 		a.st.Peers, a.st.ShutdownAt = map[string]map[string]int{}, nil
@@ -296,9 +317,10 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 	}
 	a.enforce(now)
 	a.applyLockdown()
-	a.save(req.Release) // Regeländerungen schreibt save ohnehin sofort
+	a.st.Removing = a.st.Removing || uninstall
+	a.save(req.Release || uninstall) // Regeländerungen schreibt save ohnehin sofort
 	st := a.status(now)
-	st.Stale, st.Load = stale, load
+	st.Stale, st.Load, st.Uninstalling = stale, load, a.st.Removing
 	return st
 }
 

@@ -32,6 +32,9 @@ type System interface {
 	// SetLockdown legt die polkit-Regel für das Kinderkonto an (on) oder
 	// entfernt sie.
 	SetLockdown(user string, on bool) error
+	// Uninstall startet die Deinstallation in wenigen Sekunden (die Antwort an
+	// die Eltern-App muss vorher noch hinaus).
+	Uninstall() error
 }
 
 // LinuxSystem nutzt systemd/logind-Befehle, die auf praktisch allen Distributionen gleich sind.
@@ -157,6 +160,20 @@ func IsAdmin(u *user.User) bool {
 
 func (l LinuxSystem) KillUserFlatpaks(uid uint32) []string {
 	return KillUserFlatpaks("/proc", uid, l.DryRun)
+}
+
+// Uninstall läuft als eigene systemd-Einheit: Es beendet den Dienst, in dem
+// der Agent steckt, und würde sonst mit ihm beendet.
+func (l LinuxSystem) Uninstall() error {
+	if l.DryRun {
+		log.Printf("[Probelauf] würde Hearthguard entfernen")
+		return nil
+	}
+	if RunCommand("systemctl", "is-active", "--quiet", "hearthguard-entfernen.timer", "hearthguard-entfernen.service") == nil {
+		return nil // läuft schon
+	}
+	return RunCommand("systemd-run", "--collect", "--unit=hearthguard-entfernen", "--on-active=3s",
+		"--timer-property=AccuracySec=100ms", BinPath, "entfernen")
 }
 
 func (l LinuxSystem) SetLockdown(user string, on bool) error {

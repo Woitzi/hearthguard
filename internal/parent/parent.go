@@ -414,6 +414,79 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 	return h.SyncChild(ctx, removed.ChildID) // andere Geräte vergessen seine Zeit
 }
 
+// UninstallDevice entfernt Hearthguard vollständig vom Kinder-PC. Ausgetragen
+// wird das Gerät erst nach der Bestätigung; ein Abgleich dazwischen schadet
+// nicht (der Agent nimmt ab dann keine Regeln mehr an).
+func (h *Household) UninstallDevice(ctx context.Context, id string) error {
+	childID, err := h.uninstall(ctx, id)
+	if err != nil {
+		return err
+	}
+	// Die anderen Geräte vergessen seine Zeit. Ist eins nicht erreichbar, holt
+	// das der nächste Abgleich nach – deinstalliert ist trotzdem.
+	h.SyncChild(ctx, childID)
+	return nil
+}
+
+// UninstallAll entfernt Hearthguard von allen Kinder-PCs. Der Fehler nennt die
+// Geräte, bei denen es nicht geklappt hat – sie bleiben eingetragen.
+func (h *Household) UninstallAll(ctx context.Context) error {
+	h.mu.Lock()
+	h.refresh()
+	var ids, names []string
+	for _, d := range h.d.Devices {
+		ids, names = append(ids, d.ID), append(names, d.Name)
+	}
+	h.mu.Unlock()
+	errs := make([]error, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Go(func() {
+			if _, err := h.uninstall(ctx, id); err != nil {
+				errs[i] = fmt.Errorf("%s: %w", names[i], err)
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+func (h *Household) uninstall(ctx context.Context, id string) (childID string, err error) {
+	var host string
+	var seq int64
+	err = h.change(func() error {
+		d := h.device(id)
+		if d == nil {
+			return ErrNotFound
+		}
+		host, seq = d.Host, h.nextSeq(h.Now())
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	st, err := h.call(ctx, host, protocol.Request{Seq: seq, DeviceID: id, Uninstall: true})
+	if err != nil {
+		return "", fmt.Errorf("keine Bestätigung, Gerät bleibt eingetragen (hat es sich schon entfernt, "+
+			"hier nur noch „Entfernen“ erzwingen): %w", err)
+	}
+	if !st.Uninstalling {
+		return "", fmt.Errorf("Agent %s kann sich noch nicht selbst entfernen – zuerst „Kinder-PC einrichten“ "+
+			"wiederholen (aktualisiert ihn)", st.Version)
+	}
+	err = h.change(func() error {
+		if d := h.device(id); d != nil {
+			childID = d.ChildID
+			if c := h.child(childID); c != nil {
+				c.Key = nil // neuer Schlüssel: das entfernte Gerät kennt den alten
+			}
+		}
+		h.d.Devices = slices.DeleteFunc(h.d.Devices, func(d *Device) bool { return d.ID == id })
+		return nil
+	})
+	return childID, err
+}
+
 // Shutdown plant das Ausschalten in minutes Minuten (0 = sofort);
 // CancelShutdown bricht ab. Beides wird sofort ans Gerät geschickt.
 func (h *Household) Shutdown(ctx context.Context, deviceID string, minutes int) error {

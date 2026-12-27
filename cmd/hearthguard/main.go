@@ -30,6 +30,8 @@ const usage = `Hearthguard – Eltern-Programm
   hearthguard aus GERÄT [MINUTEN]         ausschalten (sofort oder in X Min)
   hearthguard aus-abbrechen GERÄT
   hearthguard geraet-weg GERÄT [erzwingen]  Gerät freigeben und entfernen
+  hearthguard deinstallieren GERÄT        Hearthguard ganz vom Kinder-PC entfernen
+  hearthguard alle-deinstallieren ja      … von allen Kinder-PCs
   hearthguard kind-weg KIND
   hearthguard anfragen                    gesperrte Programmstarts und Freigaben zeigen
   hearthguard erlauben KIND KENNUNG       Programm freigeben (Kennung aus „anfragen“)
@@ -233,6 +235,13 @@ func run(cmdline []string) error {
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 			return cmd.Run()
 		})
+	case "deinstallieren":
+		return withDevice(func(id string) error { return h.UninstallDevice(ctx, id) })
+	case "alle-deinstallieren":
+		if ok, _ := a.at(1); ok != "ja" {
+			return errors.New("entfernt Hearthguard von ALLEN Kinder-PCs – bestätigen mit: hearthguard alle-deinstallieren ja")
+		}
+		return h.UninstallAll(ctx)
 	case "geraet-weg":
 		return withDevice(func(id string) error {
 			force, _ := a.at(2)
