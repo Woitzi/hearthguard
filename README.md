@@ -128,6 +128,11 @@ physischem Zugriff.
 
 Gefällt dir Hearthguard? Über einen Kaffee freue ich mich: ☕ https://buymeacoffee.com/woitzi
 
+## Danke
+
+Danke an [Kleeblatt](https://github.com/mordu646/kleeblatt) – ein kleiner Server-Manager für Debian
+über SSH – für die Inspiration.
+
 ## Lizenz
 
 GPL-3.0, siehe [LICENSE](LICENSE).
