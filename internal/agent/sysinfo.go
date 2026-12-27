@@ -31,5 +31,27 @@ func sysInfo(root string, uptime time.Duration) *protocol.SysInfo {
 			info.RebootNeeded = true
 		}
 	}
+	info.RebootNeeded = info.RebootNeeded || newKernel(root, uptime)
 	return info
+}
+
+// newKernel: was another kernel installed since startup? Fedora with dnf leaves no marker
+// file like the ones above. The change time of the kernel file is the time of installation
+// (its modification time comes from the package). On atomic systems only the running
+// kernel is visible here, so this never applies there.
+func newKernel(root string, uptime time.Duration) bool {
+	b, err := os.ReadFile(filepath.Join(root, "/proc/sys/kernel/osrelease"))
+	if err != nil {
+		return false
+	}
+	booted := time.Now().Add(-uptime)
+	kernels, _ := filepath.Glob(filepath.Join(root, "/usr/lib/modules/*/vmlinuz"))
+	for _, k := range kernels {
+		var st syscall.Stat_t
+		if filepath.Base(filepath.Dir(k)) != strings.TrimSpace(string(b)) && syscall.Stat(k, &st) == nil &&
+			time.Unix(st.Ctim.Unix()).After(booted) {
+			return true
+		}
+	}
+	return false
 }

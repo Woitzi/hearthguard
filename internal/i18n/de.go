@@ -57,7 +57,8 @@ var de = map[string]string{
   hearthguard lock CHILD                  lock for today (logs out immediately)
   hearthguard unlock CHILD
   hearthguard shutdown DEVICE [MINUTES]   shut down (now or in X min)
-  hearthguard cancel-shutdown DEVICE
+  hearthguard restart DEVICE [MINUTES]    restart (now or in X min), e.g. for an installed update
+  hearthguard cancel-shutdown DEVICE      cancel a planned shutdown or restart
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
@@ -81,7 +82,8 @@ CHILD/DEVICE: name, ID or (for devices) address.
   hearthguard sperren KIND                für heute sperren (meldet sofort ab)
   hearthguard freigeben KIND
   hearthguard aus GERÄT [MINUTEN]         ausschalten (sofort oder in X Min)
-  hearthguard aus-abbrechen GERÄT
+  hearthguard neustart GERÄT [MINUTEN]    neu starten (sofort oder in X Min), z. B. für ein Update
+  hearthguard aus-abbrechen GERÄT         geplantes Ausschalten oder Neustarten abbrechen
   hearthguard not-aus GERÄT|alle          alle Sperren bis auf Weiteres aufheben
   hearthguard not-aus-ende GERÄT|alle     Regeln wieder einschalten
   hearthguard geraet-weg GERÄT [erzwingen]  Gerät freigeben und entfernen
@@ -402,4 +404,18 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"remove the devices of this entry first":                                                     "zuerst die Geräte dieses Eintrags entfernen",
 	"\nDone. Hearthguard now manages the account %s.\n":                                          "\nFertig. Hearthguard verwaltet jetzt das Konto %s.\n",
 	"\nSet up, BUT NO RULES APPLY: %s still has admin rights, and admins are never locked.\n":    "\nEingerichtet, ABER ES GELTEN KEINE REGELN: %s hat noch Admin-Rechte, und Admins werden nie gesperrt.\n",
+
+	// Restart
+	"Restart %s in %d minutes?":                          "%s in %d Minuten neu starten?",
+	": restart now? Unsaved game progress will be lost.": " jetzt neu starten? Nicht gespeicherte Spielstände gehen verloren.",
+	"Restart, e.g. to finish an installed update":        "Neu starten, z. B. um ein installiertes Update abzuschließen",
+	"Schedule restart":                                   "Neustart planen",
+	"Restart":                                            "Neu starten",
+	"The PC is restarting now.":                          "Der PC wird jetzt neu gestartet.",
+	"PC is about to restart":                             "PC startet gleich neu",
+	"The PC will restart in one minute – please save!":   "In einer Minute startet der PC neu – bitte speichern!",
+	"PC will restart soon":                               "PC startet bald neu",
+	"The PC will restart in 5 minutes.":                  "In 5 Minuten startet der PC neu.",
+	"Restarts at ":                                       "Startet neu um ",
+	"agent %s cannot restart the PC yet – run \"Set up PC\" again (it updates the agent)": "Agent %s kann den PC noch nicht neu starten – bitte „PC einrichten“ erneut ausführen (aktualisiert den Agenten)",
 }

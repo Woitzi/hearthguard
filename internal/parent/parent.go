@@ -53,7 +53,8 @@ type Device struct {
 	// ShutdownAt: scheduled shutdown (sent with every sync until the device reports it as
 	// done).
 	ShutdownAt *time.Time `json:"shutdown_at,omitempty"`
-	LastSeen   time.Time  `json:"last_seen"` // last successful contact
+	Restart    bool       `json:"restart,omitempty"` // ShutdownAt is a restart
+	LastSeen   time.Time  `json:"last_seen"`         // last successful contact
 }
 
 // live: last state and last error of a device (in memory only). The load comes separately
@@ -573,7 +574,7 @@ func (h *Household) ShutdownGroup(ctx context.Context, childID string, minutes i
 	at := h.Now().Add(time.Duration(minutes) * time.Minute).Truncate(time.Second)
 	return h.withChild(ctx, childID, func(*Child) error {
 		for _, d := range h.devicesOf(childID) {
-			d.ShutdownAt = &at
+			d.ShutdownAt, d.Restart = &at, false
 		}
 		return nil
 	})
@@ -583,21 +584,30 @@ func (h *Household) ShutdownGroup(ctx context.Context, childID string, minutes i
 // cancels it. Both are sent to the device right away.
 func (h *Household) Shutdown(ctx context.Context, deviceID string, minutes int) error {
 	at := h.Now().Add(time.Duration(minutes) * time.Minute).Truncate(time.Second)
-	return h.setShutdown(ctx, deviceID, &at)
+	return h.setShutdown(ctx, deviceID, &at, false)
+}
+
+// Restart is like Shutdown, but the PC starts again. CancelShutdown cancels it, too.
+func (h *Household) Restart(ctx context.Context, deviceID string, minutes int) error {
+	at := h.Now().Add(time.Duration(minutes) * time.Minute).Truncate(time.Second)
+	return h.setShutdown(ctx, deviceID, &at, true)
 }
 
 func (h *Household) CancelShutdown(ctx context.Context, deviceID string) error {
-	return h.setShutdown(ctx, deviceID, nil)
+	return h.setShutdown(ctx, deviceID, nil, false)
 }
 
-func (h *Household) setShutdown(ctx context.Context, deviceID string, at *time.Time) error {
+func (h *Household) setShutdown(ctx context.Context, deviceID string, at *time.Time, restart bool) error {
 	var childID string
 	err := h.change(func() error {
 		d := h.device(deviceID)
 		if d == nil {
 			return ErrNotFound
 		}
-		d.ShutdownAt, childID = at, d.ChildID
+		if restart && olderThan(d.Version, 0, 10) { // would shut down instead
+			return fmt.Errorf(i18n.T("agent %s cannot restart the PC yet – run \"Set up PC\" again (it updates the agent)"), d.Version)
+		}
+		d.ShutdownAt, d.Restart, childID = at, restart, d.ChildID
 		return nil
 	})
 	if err != nil {
@@ -669,7 +679,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 				d.ShutdownAt = nil // expired, the device was off
 			}
 			want := protocol.Desired{ParentTime: now, TimeZone: h.Loc.String(), Rules: c.Rules,
-				Bonus: maps.Clone(c.Bonus), BlockedDay: c.BlockedDay, ShutdownAt: d.ShutdownAt,
+				Bonus: maps.Clone(c.Bonus), BlockedDay: c.BlockedDay, ShutdownAt: d.ShutdownAt, Restart: d.Restart,
 				Peers: map[string]map[string]int{}, Own: map[string]int{day: d.Totals[day]},
 				GroupKey: c.Key, PeerHosts: map[string][]string{}}
 			if c.Rules.Office { // no usage times, so nothing to sync between the PCs

@@ -30,7 +30,8 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard lock CHILD                  lock for today (logs out immediately)
   hearthguard unlock CHILD
   hearthguard shutdown DEVICE [MINUTES]   shut down (now or in X min)
-  hearthguard cancel-shutdown DEVICE
+  hearthguard restart DEVICE [MINUTES]    restart (now or in X min), e.g. for an installed update
+  hearthguard cancel-shutdown DEVICE      cancel a planned shutdown or restart
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
@@ -56,7 +57,7 @@ func main() {
 var german = map[string]string{
 	"kind-neu": "add-child", "kind-weg": "remove-child", "regeln": "rules", "zeit": "time",
 	"geraet-neu": "add-device", "geraet-weg": "remove-device", "sperren": "lock", "freigeben": "unlock",
-	"aus": "shutdown", "aus-abbrechen": "cancel-shutdown", "konsole": "console", "einrichten": "setup-command",
+	"aus": "shutdown", "neustart": "restart", "aus-abbrechen": "cancel-shutdown", "konsole": "console", "einrichten": "setup-command",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
 
@@ -215,7 +216,7 @@ func run(cmdline []string) error {
 		return withChild(func(id string) error { return h.Unblock(ctx, id) })
 	case "remove-child":
 		return withChild(h.RemoveChild)
-	case "shutdown":
+	case "shutdown", "restart":
 		return withDevice(func(id string) error {
 			m := 0
 			if len(a) > 2 {
@@ -223,6 +224,9 @@ func run(cmdline []string) error {
 				if m, err = a.minutes(2); err != nil || m < 0 {
 					return cmpErr(err, i18n.T("minutes must be 0 or more"))
 				}
+			}
+			if cmd == "restart" {
+				return h.Restart(ctx, id, m)
 			}
 			return h.Shutdown(ctx, id, m)
 		})

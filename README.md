@@ -33,7 +33,7 @@
 | 🏢 **Office mode** | Groups of PCs without time limits; usage times are not recorded at all |
 | 🖥️ **Overview** | Linux version, storage, uptime, restart needed, CPU, graphics card, memory |
 | 🔒 **Lockdown** | Installing software and system settings only with an admin password |
-| 🔌 **Remote control** | Shut down now or by timer, open an SSH console |
+| 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
 | 🛑 **Emergency off** | Lifts all restrictions at once – in the app or at the PC itself |
 | 🌍 **English and German** | App, command line and notices |
 
@@ -193,7 +193,7 @@ hearthguard add-office Accounting        # office group without time rules
 hearthguard add-device child-pc Mia      # assign a PC that is set up (name or IP)
 hearthguard status                       # sync and show everything
 hearthguard time Mia +30 | lock Mia | unlock Mia
-hearthguard shutdown child-pc 15 | cancel-shutdown child-pc
+hearthguard shutdown child-pc 15 | restart child-pc 15 | cancel-shutdown child-pc
 ```
 
 Data: `~/.config/hearthguard/household.json`. Day changes and bedtimes follow the time zone of the
@@ -209,7 +209,7 @@ main PC (to override: `HEARTHGUARD_TZ=Europe/Berlin`); the managed PCs adopt it.
 | 5 / 1 minute before the end | desktop notification |
 | time used up, bedtime or "lock" | the account is locked (expiry date, also works against auto-login) and logged out – immediately with "lock" |
 | "time +30" or "unlock" | the account is unlocked immediately |
-| "shutdown" | notifications 5/1 minute before, then `systemctl poweroff` |
+| "shutdown", "restart" | notifications 5/1 minute before, then `systemctl poweroff` or `systemctl reboot` |
 | main PC off | keeps working with the last rules (limit, bedtime, scheduled shutdown) |
 | state file damaged | locks as a precaution until new rules arrive |
 

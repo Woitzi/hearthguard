@@ -27,7 +27,7 @@ Fixed safety rules for both, a consequence of the frozen PCs with 0.5.0/0.6.0:
 2. Setup changes nothing if no other admin account could log in at the PC afterwards.
 3. Emergency off lifts everything – remotely, or at the PC itself without a network and without a working agent.
 
-Next steps **[proposal]**: install updates and restart remotely, distribute Flatpaks to a group.
+Next steps **[proposal]**: restart remotely ✔, install updates remotely, distribute Flatpaks to a group.
 
 ## Features
 

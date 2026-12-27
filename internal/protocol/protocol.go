@@ -59,6 +59,9 @@ type Desired struct {
 	// ShutdownAt: scheduled shutdown, nil = none. One that is already done
 	// (Status.ShutdownDone) is not repeated.
 	ShutdownAt *time.Time `json:"shutdown_at"`
+	// Restart: ShutdownAt is a restart. Agents before 0.10.0 ignore this and would shut
+	// down, so the main app does not send it to them.
+	Restart bool `json:"restart,omitempty"`
 	// Peers: today's totals of the child's other devices (device ID → day → seconds).
 	// The highest total ever reported per device and day counts.
 	Peers map[string]map[string]int `json:"peers"`
