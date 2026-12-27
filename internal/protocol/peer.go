@@ -9,30 +9,28 @@ import (
 	"time"
 )
 
-// Abgleich zwischen den PCs eines Kindes (ohne Eltern-PC): Jeder Agent
-// schickt seine eigenen Zählerstände per UDP an die anderen. Die Nachricht
-// ist mit einem Schlüssel je Kind verschlüsselt und signiert (AES-256-GCM),
-// den nur die Eltern-App und die Agenten kennen (root-only gespeichert). Wiederholte oder
-// alte Nachrichten schaden nicht: pro Gerät und Tag zählt der höchste Stand.
+// Sync between a child's PCs (without the parent PC): every agent sends its own counters
+// to the others over UDP. The message is encrypted and signed (AES-256-GCM) with a key
+// per child that only the parent app and the agents know (stored root-only). Repeated or
+// old messages do no harm: the highest total per device and day counts.
 
-// PeerPort: UDP-Port des Abgleichs (über 1024 – unter Fedora/Bazzite im
-// Heimnetz ohnehin offen; die Einrichtung gibt ihn zusätzlich frei).
+// PeerPort: UDP port for syncing (above 1024 – open in the home network on
+// Fedora/Bazzite anyway; setup also opens it explicitly).
 const PeerPort = 47474
 
-// MaxPeerPacket: größer ist ein Bericht nie.
+// MaxPeerPacket: a report is never larger than this.
 const MaxPeerPacket = 2048
 
-// PeerReport: eigene Gesamtstände eines Geräts (Tag → Sekunden).
+// PeerReport: a device's own totals (day → seconds).
 type PeerReport struct {
 	DeviceID string         `json:"device_id"`
 	Totals   map[string]int `json:"totals"`
 	Sent     time.Time      `json:"sent"`
 }
 
-// SealReport verschlüsselt und signiert einen Bericht (AES-256-GCM mit dem
-// Schlüssel des Kindes): Fremde – auch in einem fremden WLAN – sehen weder
-// Geräte-ID noch Zeiten, und Fälschungen fallen auf. Aufbau: Nonce, dann
-// verschlüsseltes JSON samt Prüfsumme.
+// SealReport encrypts and signs a report (AES-256-GCM with the child's key): strangers
+// – even on someone else's Wi-Fi – see neither device ID nor times, and forgeries are
+// detected. Layout: nonce, then encrypted JSON including the authentication tag.
 func SealReport(key []byte, r PeerReport) ([]byte, error) {
 	aead, err := newAEAD(key)
 	if err != nil {
@@ -48,12 +46,12 @@ func SealReport(key []byte, r PeerReport) ([]byte, error) {
 	}
 	pkt := aead.Seal(nonce, nonce, body, nil)
 	if len(pkt) > MaxPeerPacket {
-		return nil, errors.New("Bericht zu groß")
+		return nil, errors.New("report too large")
 	}
 	return pkt, nil
 }
 
-// OpenReport prüft und entschlüsselt, bevor irgendetwas gelesen wird.
+// OpenReport verifies and decrypts before anything is read.
 func OpenReport(key, pkt []byte) (PeerReport, error) {
 	var r PeerReport
 	aead, err := newAEAD(key)
@@ -61,11 +59,11 @@ func OpenReport(key, pkt []byte) (PeerReport, error) {
 		return r, err
 	}
 	if len(pkt) <= aead.NonceSize()+aead.Overhead() || len(pkt) > MaxPeerPacket {
-		return r, errors.New("ungültiger Bericht")
+		return r, errors.New("invalid report")
 	}
 	body, err := aead.Open(nil, pkt[:aead.NonceSize()], pkt[aead.NonceSize():], nil)
 	if err != nil {
-		return r, errors.New("Bericht nicht von diesem Kind oder verändert")
+		return r, errors.New("report not from this child or modified")
 	}
 	err = json.Unmarshal(body, &r)
 	return r, err
@@ -73,7 +71,7 @@ func OpenReport(key, pkt []byte) (PeerReport, error) {
 
 func newAEAD(key []byte) (cipher.AEAD, error) {
 	if len(key) != 32 {
-		return nil, errors.New("kein gültiger Schlüssel")
+		return nil, errors.New("not a valid key")
 	}
 	b, err := aes.NewCipher(key)
 	if err != nil {

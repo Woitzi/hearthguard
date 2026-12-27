@@ -24,34 +24,34 @@ const (
 	BinPath    = "/usr/local/bin/hearthguard-agent"
 	ConfigPath = "/etc/hearthguard/agent.json"
 	unitPath   = "/etc/systemd/system/hearthguard-agent.service"
-	// 00-: sshd nimmt den ZUERST gelesenen Wert, Einstellungsdateien werden
-	// nach Namen sortiert gelesen (Fedora legt z. B. 01-permitrootlogin.conf an).
+	// 00-: sshd uses the value read FIRST, and settings files are read sorted by name
+	// (Fedora creates e.g. 01-permitrootlogin.conf).
 	sshdDropIn = "/etc/ssh/sshd_config.d/00-hearthguard.conf"
-	// Der Schlüssel der Eltern darf NUR diesen Befehl ausführen – keine Shell,
-	// keine Weiterleitungen, kein Terminal (restrict).
+	// The parent's key may run ONLY this command – no shell, no forwarding, no terminal
+	// (restrict).
 	forcedPrefix = `command="` + BinPath + ` ssh",restrict `
 )
 
-// SetupOptions: was „hearthguard-agent setup“ einrichtet.
+// SetupOptions: what "hearthguard-agent setup" sets up.
 type SetupOptions struct {
-	User string // Linux-Konto des Kindes
-	Key  string // öffentlicher SSH-Schlüssel des Eltern-PCs
-	// Root: Präfix für alle Pfade (nur Tests); leer = echtes System.
+	User string // the child's Linux account
+	Key  string // public SSH key of the parent PC
+	// Root: prefix for all paths (tests only); empty = real system.
 	Root string
-	// Run führt Systembefehle aus; nil = gar nicht (Tests).
+	// Run executes system commands; nil = not at all (tests).
 	Run func(name string, args ...string) error
 	Out io.Writer
-	// Abriegeln (Stufe 2): Lockdown = polkit-Regel + Benutzer-Flatpaks
-	// beenden (nil = wie bisher; erneutes Einrichten hebt sie nie still auf);
-	// RemoveAdmin = Kinderkonto aus den Admin-Gruppen nehmen; GrubHash =
-	// GRUB-Passwort setzen ("" = nicht ändern).
+	// Lockdown (stage 2): Lockdown = polkit rule + closing user Flatpaks (nil = as
+	// before; running setup again never lifts it silently); RemoveAdmin = take the child
+	// account out of the admin groups; GrubHash = set the GRUB password ("" = do not
+	// change).
 	Lockdown    *bool
 	RemoveAdmin bool
 	GrubHash    string
 }
 
-// Setup richtet den Kinder-PC ein (als root). Mehrfach ausführen ist harmlos:
-// Geräte-ID und vorhandene Schlüssel bleiben erhalten.
+// Setup sets up the child PC (as root). Running it several times is harmless: the device
+// ID and existing keys are kept.
 func Setup(o SetupOptions) error {
 	path := func(p string) string { return filepath.Join(o.Root, p) }
 	run := func(name string, args ...string) error {
@@ -70,47 +70,47 @@ func Setup(o SetupOptions) error {
 	}
 	if o.Root == "" {
 		if _, err := exec.LookPath("sshd"); err != nil {
-			return errors.New("SSH-Server fehlt – bitte zuerst das Paket openssh-server installieren")
+			return errors.New("SSH server missing – please install the package openssh-server first")
 		}
 	}
 	u, err := user.Lookup(o.User)
 	if err != nil {
-		return fmt.Errorf("Kinderkonto %q gibt es nicht: %w", o.User, err)
+		return fmt.Errorf("child account %q does not exist: %w", o.User, err)
 	}
 	if o.RemoveAdmin {
 		removed, err := RemoveAdmin(o.Root, o.User, run)
 		switch {
 		case err != nil:
-			fmt.Fprintf(out, "WARNUNG: Admin-Rechte nicht entfernt: %v\n", err)
+			fmt.Fprintf(out, "WARNING: admin rights not removed: %v\n", err)
 		case len(removed) > 0:
-			fmt.Fprintf(out, "Admin-Rechte von %s entfernt (Gruppen: %s) – gilt ab der nächsten Anmeldung.\n",
+			fmt.Fprintf(out, "Admin rights removed from %s (groups: %s) – takes effect at the next login.\n",
 				o.User, strings.Join(removed, ", "))
 		}
-		if o.Root == "" && IsAdmin(u) { // liest die Gruppen neu
-			// z. B. Hauptgruppe wheel oder Gruppe nur in /usr/lib/group
-			fmt.Fprintf(out, "WARNUNG: %s hat weiterhin Admin-Rechte – bitte von Hand prüfen (Einstellungen → Benutzer).\n", o.User)
+		if o.Root == "" && IsAdmin(u) { // reads the groups again
+			// e.g. primary group wheel, or group only in /usr/lib/group
+			fmt.Fprintf(out, "WARNING: %s still has admin rights – please check by hand (Settings → Users).\n", o.User)
 		}
 	} else if IsAdmin(u) {
-		fmt.Fprintf(out, "WARNUNG: %s ist Administrator (wheel/sudo) – das Kind könnte Hearthguard\n"+
-			"abschalten. Für echten Schutz ein Konto ohne Admin-Rechte verwenden.\n", o.User)
+		fmt.Fprintf(out, "WARNING: %s is an administrator (wheel/sudo) – the child could switch Hearthguard\n"+
+			"off. For real protection use an account without admin rights.\n", o.User)
 	}
 
-	// 1. Programm nach /usr/local/bin (auf Bazzite/Fedora Atomic beschreibbar)
+	// 1. Program to /usr/local/bin (writable on Bazzite/Fedora Atomic)
 	if err := installBinary(path(BinPath)); err != nil {
-		return fmt.Errorf("Programm kopieren: %w", err)
+		return fmt.Errorf("copying the program: %w", err)
 	}
-	// 2. Konfiguration (Geräte-ID bleibt bei erneutem Einrichten gleich)
+	// 2. Configuration (the device ID stays the same when setup is run again)
 	var cfg Config
 	if err := fsutil.ReadJSON(path(ConfigPath), &cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if cfg.User != "" && cfg.User != o.User {
-		// anderes Kinderkonto: altes Konto entsperren, und als neues Gerät
-		// anmelden (neue ID → der Agent beginnt mit leerem Zustand)
+		// different child account: unlock the old account and register as a new device
+		// (new ID → the agent starts with an empty state)
 		if err := run("usermod", "--expiredate", "", cfg.User); err != nil {
-			fmt.Fprintf(out, "Hinweis: altes Konto %s entsperren: %v\n", cfg.User, err)
+			fmt.Fprintf(out, "Note: unlocking old account %s: %v\n", cfg.User, err)
 		}
-		fmt.Fprintf(out, "Konto gewechselt (%s → %s): bitte das Gerät in der Eltern-App neu hinzufügen.\n", cfg.User, o.User)
+		fmt.Fprintf(out, "Account changed (%s → %s): please add the device again in the parent app.\n", cfg.User, o.User)
 		cfg.DeviceID = ""
 	}
 	if cfg.DeviceID == "" {
@@ -120,63 +120,64 @@ func Setup(o SetupOptions) error {
 	if o.Lockdown != nil {
 		cfg.Lockdown = *o.Lockdown
 	}
-	// Die polkit-Regel legt der Agent selbst an, sobald die Eltern-App das
-	// Gerät eingerichtet hat (und entfernt sie beim Entfernen wieder).
+	// The agent creates the polkit rule itself as soon as the parent app has set up the
+	// device (and removes it again when the device is removed).
 	if cfg.Lockdown {
 		if _, err := PolkitRules(o.User); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Abgeriegelt für %s: Installieren, Systemdienste, Uhrzeit, Firewall, Admin-Programme\n"+
-			"(gilt, sobald das Gerät in der Eltern-App eingetragen ist).\n", o.User)
+		fmt.Fprintf(out, "Locked down for %s: installing, system services, clock, firewall, admin programs\n"+
+			"(takes effect once the device is registered in the parent app).\n", o.User)
 	} else {
-		fmt.Fprintln(out, "Nicht abgeriegelt (mit -sperren einschalten).")
+		fmt.Fprintln(out, "Not locked down (enable with -lock).")
 	}
 	if o.GrubHash != "" {
 		if err := SetGrubPassword(o.Root, o.GrubHash); err != nil {
-			fmt.Fprintf(out, "WARNUNG: %v\n", err)
+			fmt.Fprintf(out, "WARNING: %v\n", err)
 		} else {
 			cfg.GrubPassword = true
-			fmt.Fprintln(out, "Startmenü-Passwort (GRUB) gesetzt – Starten geht weiter ohne, Ändern nur mit Passwort.")
+			fmt.Fprintln(out, "Boot menu password (GRUB) set – starting still works without it, editing needs the password.")
 		}
 	}
 	if err := fsutil.WriteJSON(path(ConfigPath), &cfg); err != nil {
 		return err
 	}
-	// Blieb eine Deinstallation stecken, gilt das neue Einrichten: sonst würde
-	// der Dienst sie beim Start fortsetzen.
+	// If an uninstall got stuck, the new setup wins: otherwise the service would continue
+	// it at startup.
 	var old State
 	if fsutil.ReadJSON(path(stateDir+"/state.json"), &old) == nil && old.Removing {
-		// sonst schriebe der noch laufende Dienst die Datei gleich wieder
+		// otherwise the service, which is still running, would write the file again right
+		// away
 		if err := run("systemctl", "stop", "hearthguard-agent.service"); err != nil {
-			fmt.Fprintf(out, "Hinweis: %v\n", err)
+			fmt.Fprintf(out, "Note: %v\n", err)
 		}
 		if err := os.Remove(path(stateDir + "/state.json")); err != nil {
 			return err
 		}
 	}
-	// 3. Dienst
+	// 3. Service
 	if err := fsutil.WriteFile(path(unitPath), unitFile, 0o644); err != nil {
 		return err
 	}
-	// 4. Schlüssel der Eltern mit erzwungenem Befehl bei root eintragen
+	// 4. Register the parent's key with a forced command for root
 	rootHome := "/root"
 	if ru, err := user.Lookup("root"); err == nil {
 		rootHome = ru.HomeDir
 	}
 	if err := addAuthorizedKey(path(filepath.Join(rootHome, ".ssh", "authorized_keys")), key); err != nil {
-		return fmt.Errorf("Schlüssel eintragen: %w", err)
+		return fmt.Errorf("registering the key: %w", err)
 	}
-	// 5. sshd: root nur mit erzwungenem Befehl (sonst gar nicht)
-	if err := fsutil.WriteFile(path(sshdDropIn), []byte("# Hearthguard: root darf sich nur mit erzwungenem Befehl anmelden\n"+
+	// 5. sshd: root only with a forced command (otherwise not at all)
+	if err := fsutil.WriteFile(path(sshdDropIn), []byte("# Hearthguard: root may only log in with a forced command\n"+
 		"PermitRootLogin forced-commands-only\n"), 0o644); err != nil {
 		return err
 	}
 	if b, err := os.ReadFile(path("/etc/ssh/sshd_config")); err == nil && !strings.Contains(string(b), "sshd_config.d") {
-		fmt.Fprintf(out, "HINWEIS: /etc/ssh/sshd_config bindet sshd_config.d nicht ein – bitte dort\n"+
-			"„PermitRootLogin forced-commands-only“ selbst eintragen.\n")
+		fmt.Fprintf(out, "NOTE: /etc/ssh/sshd_config does not include sshd_config.d – please add\n"+
+			"\"PermitRootLogin forced-commands-only\" there yourself.\n")
 	}
 
-	// 6. Systemdienste (Fehler bei Firewall/SELinux sind nur Hinweise)
+	// 6. System services (errors with the firewall/SELinux are only notes)
 	type step struct {
 		must bool
 		cmd  []string
@@ -185,9 +186,9 @@ func Setup(o SetupOptions) error {
 	steps := []step{
 		{false, []string{"restorecon", "-R", filepath.Join(rootHome, ".ssh"), BinPath}},
 		{true, []string{"systemctl", "daemon-reload"}},
-		{true, []string{"systemctl", "enable", "--now", sshd}},   // legt u. a. /run/sshd an
-		{true, []string{"sshd", "-t"}},                           // neue Einstellung prüfen …
-		{true, []string{"systemctl", "reload-or-restart", sshd}}, // … und übernehmen
+		{true, []string{"systemctl", "enable", "--now", sshd}},   // also creates /run/sshd
+		{true, []string{"sshd", "-t"}},                           // check the new setting …
+		{true, []string{"systemctl", "reload-or-restart", sshd}}, // … and apply it
 		{true, []string{"systemctl", "enable", "hearthguard-agent.service"}},
 		{true, []string{"systemctl", "restart", "hearthguard-agent.service"}},
 	}
@@ -201,39 +202,38 @@ func Setup(o SetupOptions) error {
 			if s.must {
 				return err
 			}
-			fmt.Fprintf(out, "Hinweis: %v\n", err)
+			fmt.Fprintf(out, "Note: %v\n", err)
 		}
 	}
 
 	host, _ := os.Hostname()
-	fmt.Fprintf(out, "\nFertig. Hearthguard schützt jetzt das Konto %s.\n"+
-		"In der Eltern-App dieses Gerät hinzufügen:\n  Adresse: %s%s\n  Geräte-ID: %s\n",
+	fmt.Fprintf(out, "\nDone. Hearthguard now protects the account %s.\n"+
+		"Add this device in the parent app:\n  Address: %s%s\n  Device ID: %s\n",
 		o.User, host, ipList(), cfg.DeviceID)
 	return nil
 }
 
-// parseKey prüft einen öffentlichen SSH-Schlüssel („typ base64 [kommentar]“)
-// und gibt „typ base64“ zurück – der Kommentar wird verworfen, damit nichts
-// Fremdes in die authorized_keys-Zeile gelangt.
+// parseKey checks a public SSH key ("type base64 [comment]") and returns "type base64"
+// – the comment is dropped so that nothing foreign gets into the authorized_keys line.
 func parseKey(k string) (string, error) {
 	f := strings.Fields(k)
 	if len(f) < 2 || strings.ContainsAny(k, "\n\r\"") {
-		return "", errors.New("kein öffentlicher SSH-Schlüssel (erwartet z. B. „ssh-ed25519 AAAA…“)")
+		return "", errors.New("not a public SSH key (expected e.g. \"ssh-ed25519 AAAA…\")")
 	}
 	switch f[0] {
 	case "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
 		"ssh-rsa", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
 	default:
-		return "", fmt.Errorf("unbekannter Schlüsseltyp %q", f[0])
+		return "", fmt.Errorf("unknown key type %q", f[0])
 	}
 	if _, err := base64.StdEncoding.DecodeString(f[1]); err != nil {
-		return "", fmt.Errorf("Schlüssel beschädigt: %w", err)
+		return "", fmt.Errorf("key damaged: %w", err)
 	}
 	return f[0] + " " + f[1], nil
 }
 
-// addAuthorizedKey trägt den Schlüssel mit erzwungenem Befehl ein. Steht er
-// schon drin (auch ohne Einschränkung), wird die Zeile ersetzt.
+// addAuthorizedKey registers the key with a forced command. If it is already there (even
+// without restrictions), the line is replaced.
 func addAuthorizedKey(file, key string) error {
 	old, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -246,7 +246,7 @@ func addAuthorizedKey(file, key string) error {
 			lines = append(lines, line)
 		}
 	}
-	lines = append(lines, forcedPrefix+key+" hearthguard-eltern")
+	lines = append(lines, forcedPrefix+key+" hearthguard-parent")
 	return fsutil.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
 }
 
@@ -265,8 +265,8 @@ func installBinary(dst string) error {
 	return fsutil.WriteFile(dst, b, 0o755)
 }
 
-// sshdUnit: Fedora/Arch nennen den Dienst sshd, Debian/Ubuntu ssh
-// (dort ist sshd nur ein Alias, den „systemctl enable“ ablehnt).
+// sshdUnit: Fedora/Arch call the service sshd, Debian/Ubuntu ssh (there sshd is only an
+// alias, which "systemctl enable" refuses).
 func sshdUnit() string {
 	for _, dir := range []string{"/usr/lib/systemd/system", "/lib/systemd/system"} {
 		if _, err := os.Stat(dir + "/sshd.service"); err == nil {

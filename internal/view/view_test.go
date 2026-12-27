@@ -24,28 +24,28 @@ func TestChild(t *testing.T) {
 		headline string
 		kind     Kind
 	}{
-		{child(2100, nil), "Noch 35 Min", OK},
-		{child(600, nil), "Noch 10 Min", Low},
-		{child(4000, nil), "Noch 1 Std 6 Min", OK},
-		{child(0, nil), "Zeit aufgebraucht", Blocked},
-		{child(0, func(v *parent.ChildView) { v.Blocked = true }), "Für heute gesperrt", Blocked},
-		{child(0, func(v *parent.ChildView) { v.OutsideWindow = true }), "Sperrzeit", Blocked},
+		{child(2100, nil), "35 min left", OK},
+		{child(600, nil), "10 min left", Low},
+		{child(4000, nil), "1 h 6 min left", OK},
+		{child(0, nil), "Time used up", Blocked},
+		{child(0, func(v *parent.ChildView) { v.Blocked = true }), "Locked for today", Blocked},
+		{child(0, func(v *parent.ChildView) { v.OutsideWindow = true }), "Outside allowed hours", Blocked},
 	}
 	for _, c := range cases {
 		s := Child(c.v)
 		if s.Headline != c.headline || s.Kind != c.kind {
-			t.Errorf("%q/%d, erwartet %q/%d", s.Headline, s.Kind, c.headline, c.kind)
+			t.Errorf("%q/%d, want %q/%d", s.Headline, s.Kind, c.headline, c.kind)
 		}
 	}
 	s := Child(child(600, func(v *parent.ChildView) {
 		v.Rules.From, v.Rules.Until = "08:00", "20:00"
 		v.Games = map[string]int{"Dota 2": 2400, "Minecraft": 600}
 	}))
-	if !strings.Contains(s.Detail, "(+30 heute)") || !strings.Contains(s.Detail, "08:00–20:00") {
+	if !strings.Contains(s.Detail, "(+30 today)") || !strings.Contains(s.Detail, "08:00–20:00") {
 		t.Errorf("Detail: %s", s.Detail)
 	}
-	if s.Games != "Heute gespielt: Dota 2 40 Min, Minecraft 10 Min" {
-		t.Errorf("Spiele: %s", s.Games)
+	if s.Games != "Played today: Dota 2 40 min, Minecraft 10 min" {
+		t.Errorf("games: %s", s.Games)
 	}
 }
 
@@ -54,39 +54,44 @@ func TestDeviceAndNotices(t *testing.T) {
 	on := parent.DeviceView{Device: parent.Device{ID: "d", Name: "PC", ShutdownAt: &at}, Game: "Dota 2",
 		Status: &protocol.Status{Active: true, GameAppID: "570", ChildIsAdmin: true}}
 	s := Device(on, time.Local)
-	if s.Line != "spielt Dota 2" || !s.Online || s.Warning == "" || s.Shutdown != "Geht aus um 20:15" {
+	if s.Line != "playing Dota 2" || !s.Online || s.Warning == "" || s.Shutdown != "Shuts down at 20:15" {
 		t.Errorf("%+v", s)
 	}
+	old := on
+	old.Version = "0.6.0"
+	if s := Device(old, time.Local); !strings.Contains(s.Warning, "Set up child PC") {
+		t.Errorf("no warning about the old agent: %+v", s)
+	}
 	off := on
-	off.Err = "ssh: Zeitüberschreitung"
-	if s := Device(off, time.Local); s.Online || !strings.HasPrefix(s.Line, "nicht erreichbar") || s.Error == "" {
+	off.Err = "ssh: timeout"
+	if s := Device(off, time.Local); s.Online || !strings.HasPrefix(s.Line, "not reachable") || s.Error == "" {
 		t.Errorf("%+v", s)
 	}
 
 	prev := []parent.ChildView{child(60, func(v *parent.ChildView) { v.Devices = []parent.DeviceView{on} })}
 	cur := []parent.ChildView{child(0, func(v *parent.ChildView) { v.Devices = []parent.DeviceView{off} })}
 	n := Notices(prev, cur)
-	if len(n) != 2 || n[0].Title != "Zeit ist um" || n[1].Title != "Gerät nicht erreichbar" {
+	if len(n) != 2 || n[0].Title != "Time is up" || n[1].Title != "Device not reachable" {
 		t.Fatalf("%+v", n)
 	}
 	if m, ok := Merge(n); !ok || !strings.Contains(m.Text, "\n") {
-		t.Fatalf("zusammengefasst: %+v", m)
+		t.Fatalf("merged: %+v", m)
 	}
 	if len(Notices(cur, cur)) != 0 {
-		t.Fatal("Meldung wiederholt")
+		t.Fatal("notice repeated")
 	}
 	if Layout(prev) != Layout(cur) || Layout(prev) == Layout(nil) {
-		t.Fatal("Layout-Kennung")
+		t.Fatal("layout identifier")
 	}
 }
 
 func TestLoads(t *testing.T) {
 	if Loads(nil) != nil {
-		t.Fatal("ohne Messung")
+		t.Fatal("without a measurement")
 	}
 	l := &protocol.Load{CPU: 23.4, GPU: -1, MemUsed: 6 << 30, MemTotal: 16 << 30}
 	got := LoadLine(l)
-	if got != "Prozessor 23 % · Arbeitsspeicher 6,0 von 16,0 GB" {
+	if got != "CPU 23 % · Memory 6.0 of 16.0 GB" {
 		t.Fatalf("%q", got)
 	}
 }

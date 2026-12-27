@@ -1,4 +1,4 @@
-// hearthguard-agent läuft als root-Dienst auf dem Kinder-PC.
+// hearthguard-agent runs as a root service on the child PC.
 package main
 
 import (
@@ -10,21 +10,21 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-	_ "time/tzdata" // Zeitzone des Haushalts auch ohne Systemdaten
+	_ "time/tzdata" // household time zone even without system data
 
 	"github.com/Woitzi/hearthguard/internal/agent"
 	"github.com/Woitzi/hearthguard/internal/fsutil"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-const usage = `Hearthguard-Agent ` + agent.Version + `
+const usage = `Hearthguard agent ` + agent.Version + `
 
-  sudo hearthguard-agent setup -user KINDERKONTO -key "ssh-ed25519 AAAA…"
-        Kinder-PC einrichten: Dienst, SSH-Zugang nur für Hearthguard-Befehle
-  sudo hearthguard-agent entfernen     Hearthguard von diesem PC entfernen
-  hearthguard-agent run [-dry-run]     Dienst (startet systemd)
-  hearthguard-agent ssh                Befehl der Eltern-App weiterreichen
-                                       (wird per SSH aufgerufen, nicht von Hand)
+  sudo hearthguard-agent setup -user CHILDACCOUNT -key "ssh-ed25519 AAAA…"
+        set up a child PC: service, SSH access for Hearthguard commands only
+  sudo hearthguard-agent uninstall     remove Hearthguard from this PC
+  hearthguard-agent run [-dry-run]     service (started by systemd)
+  hearthguard-agent ssh                pass on a command from the parent app
+                                       (called over SSH, not by hand)
 `
 
 func main() {
@@ -36,10 +36,10 @@ func main() {
 	switch os.Args[1] {
 	case "setup":
 		setup(os.Args[2:])
-	case "entfernen":
-		fs := flag.NewFlagSet("entfernen", flag.ExitOnError)
+	case "uninstall", "entfernen": // old name: agents 0.6.0 still call it after an update of the file
+		fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
 		fs.Usage = func() {
-			fmt.Fprintln(os.Stderr, "sudo hearthguard-agent entfernen – entfernt Hearthguard sofort von diesem PC (keine weiteren Angaben)")
+			fmt.Fprintln(os.Stderr, "sudo hearthguard-agent uninstall – removes Hearthguard from this PC immediately (takes no arguments)")
 		}
 		fs.Parse(os.Args[2:])
 		if fs.NArg() > 0 {
@@ -47,17 +47,17 @@ func main() {
 			os.Exit(2)
 		}
 		if os.Geteuid() != 0 {
-			log.Fatal("Bitte mit sudo ausführen.")
+			log.Fatal("Please run with sudo.")
 		}
 		if err := agent.Uninstall("", agent.RunCommand, os.Stdout); err != nil {
-			log.Fatalf("Nicht alles entfernt:\n%v", err)
+			log.Fatalf("Not everything was removed:\n%v", err)
 		}
-		fmt.Println("Hearthguard ist entfernt.")
+		fmt.Println("Hearthguard has been removed.")
 	case "run":
 		runAgent(os.Args[2:])
 	case "ssh":
 		fs := flag.NewFlagSet("ssh", flag.ExitOnError)
-		socket := fs.String("socket", agent.SocketPath(), "Steuer-Socket des Agenten")
+		socket := fs.String("socket", agent.SocketPath(), "control socket of the agent")
 		fs.Parse(os.Args[2:])
 		if err := agent.Forward(os.Stdin, os.Stdout, *socket); err != nil {
 			fmt.Fprintln(os.Stderr, "hearthguard:", err)
@@ -71,19 +71,19 @@ func main() {
 
 func setup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
-	username := fs.String("user", "", "Linux-Benutzername des Kindes")
-	key := fs.String("key", "", "öffentlicher SSH-Schlüssel des Eltern-PCs (Inhalt von ~/.ssh/id_ed25519.pub)")
-	lock := fs.Bool("sperren", false, "abriegeln: Installieren, Systemeinstellungen, Admin-Programme sperren")
-	unlock := fs.Bool("entsperren", false, "Abriegeln wieder aufheben (ohne beide Schalter bleibt es, wie es ist)")
-	rmAdmin := fs.Bool("admin-entfernen", false, "Admin-Rechte des Kinderkontos entfernen (nur wenn es ein anderes Admin-Konto gibt)")
-	grub := fs.String("grub-passwort-datei", "", "GRUB-Passwort setzen: Datei mit dem Hash (grub.pbkdf2.sha512…, z. B. von grub2-mkpasswd-pbkdf2)")
+	username := fs.String("user", "", "Linux user name of the child")
+	key := fs.String("key", "", "public SSH key of the parent PC (contents of ~/.ssh/id_ed25519.pub)")
+	lock := fs.Bool("lock", false, "lock down: block installing software, system settings and admin programs")
+	unlock := fs.Bool("unlock", false, "lift the lockdown (without either switch it stays as it is)")
+	rmAdmin := fs.Bool("remove-admin", false, "remove admin rights from the child account (only if there is another admin account)")
+	grub := fs.String("grub-password-file", "", "set the GRUB password: file containing the hash (grub.pbkdf2.sha512…, e.g. from grub2-mkpasswd-pbkdf2)")
 	fs.Parse(args)
 	if *username == "" || *key == "" {
 		fs.Usage()
 		os.Exit(2)
 	}
 	if os.Geteuid() != 0 {
-		log.Fatal("Bitte mit sudo ausführen.")
+		log.Fatal("Please run with sudo.")
 	}
 	o := agent.SetupOptions{User: *username, Key: *key, Run: agent.RunCommand, Out: os.Stdout, RemoveAdmin: *rmAdmin}
 	if *lock || *unlock {
@@ -103,26 +103,26 @@ func setup(args []string) {
 	}
 	err := agent.Setup(o)
 	if err != nil {
-		log.Fatalf("Einrichtung fehlgeschlagen: %v", err)
+		log.Fatalf("Setup failed: %v", err)
 	}
 }
 
 func runAgent(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	cfgPath := fs.String("config", agent.ConfigPath, "Konfigurationsdatei")
-	statePath := fs.String("state", "/var/lib/hearthguard/state.json", "Zustandsdatei")
-	socket := fs.String("socket", agent.SocketPath(), "Steuer-Socket")
-	dryRun := fs.Bool("dry-run", false, "Probelauf: nur protokollieren, nichts abmelden/sperren/ausschalten")
-	interval := fs.Duration("interval", 15*time.Second, "Prüfabstand")
-	peerPort := fs.Int("peer-port", protocol.PeerPort, "UDP-Port für den Abgleich mit den anderen PCs des Kindes (0 = aus)")
+	cfgPath := fs.String("config", agent.ConfigPath, "configuration file")
+	statePath := fs.String("state", "/var/lib/hearthguard/state.json", "state file")
+	socket := fs.String("socket", agent.SocketPath(), "control socket")
+	dryRun := fs.Bool("dry-run", false, "dry run: only log, never log out, lock or shut down")
+	interval := fs.Duration("interval", 15*time.Second, "check interval")
+	peerPort := fs.Int("peer-port", protocol.PeerPort, "UDP port for syncing with the child's other PCs (0 = off)")
 	fs.Parse(args)
 
 	var cfg agent.Config
 	if err := fsutil.ReadJSON(*cfgPath, &cfg); err != nil {
-		log.Fatalf("Konfiguration %s: %v (zuerst „hearthguard-agent setup“ ausführen)", *cfgPath, err)
+		log.Fatalf("Configuration %s: %v (run \"hearthguard-agent setup\" first)", *cfgPath, err)
 	}
 	if !*dryRun && os.Geteuid() != 0 {
-		log.Fatal("Der Agent muss als root laufen (oder mit -dry-run testen).")
+		log.Fatal("The agent must run as root (or use -dry-run for testing).")
 	}
 	a := &agent.Agent{Cfg: cfg, StatePath: *statePath, Sys: agent.LinuxSystem{DryRun: *dryRun}, Interval: *interval}
 	if err := a.Init(); err != nil {
@@ -130,15 +130,16 @@ func runAgent(args []string) {
 	}
 	ln, err := agent.Listen(*socket)
 	if err != nil {
-		log.Fatalf("Steuer-Socket %s: %v", *socket, err)
+		log.Fatalf("Control socket %s: %v", *socket, err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go a.Serve(ctx, ln)
 	if *peerPort != 0 {
-		// ohne Abgleich läuft der Schutz weiter (Eltern-App verteilt die Stände)
-		go a.RunPeers(ctx, *peerPort, 2*a.Interval) // Interval erst nach Init gültig
+		// without syncing, protection keeps working (the parent app distributes the
+		// totals)
+		go a.RunPeers(ctx, *peerPort, 2*a.Interval) // Interval is only valid after Init
 	}
-	log.Printf("Hearthguard-Agent %s läuft für %s, Socket %s%s", agent.Version, cfg.User, *socket, map[bool]string{true: " – PROBELAUF"}[*dryRun])
+	log.Printf("Hearthguard agent %s running for %s, socket %s%s", agent.Version, cfg.User, *socket, map[bool]string{true: " – DRY RUN"}[*dryRun])
 	a.Run(ctx)
 }

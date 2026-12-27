@@ -11,14 +11,13 @@ import (
 	"github.com/Woitzi/hearthguard/internal/fsutil"
 )
 
-// Mehrere Eltern-Programme gleichzeitig (Qt-App im Hintergrund, Befehl im
-// Terminal) teilen sich household.json. Jede Änderung läuft deshalb so ab:
-// Datei sperren (flock), frisch einlesen, ändern, speichern, entsperren –
-// so überschreibt keiner die Änderungen des anderen. Lesen geht ohne Sperre:
-// die Datei wird immer als Ganzes ersetzt (rename).
+// Several parent programs at the same time (Qt app in the background, a command in the
+// terminal) share household.json. Every change therefore works like this: lock the file
+// (flock), read it afresh, change, save, unlock – so no one overwrites another's
+// changes. Reading works without a lock: the file is always replaced as a whole (rename).
 
-// change ändert unter Sperre und speichert. fn prüft zuerst und ändert erst,
-// wenn alles passt (gibt also nur vor einer Änderung einen Fehler zurück).
+// change modifies under the lock and saves. fn checks first and only changes something
+// once everything is valid (so it returns an error only before any change).
 func (h *Household) change(fn func() error) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -40,17 +39,16 @@ func (h *Household) change(fn func() error) error {
 	return nil
 }
 
-// refresh liest die Datei neu, wenn ein anderes Programm sie geändert hat.
-// Aufruf mit h.mu gesperrt.
+// refresh re-reads the file if another program has changed it. Call with h.mu held.
 func (h *Household) refresh() {
 	if !modTime(h.Path).Equal(h.loadedMod) {
 		if err := h.load(); err != nil {
-			fmt.Fprintln(os.Stderr, "Haushalt neu lesen:", err)
+			fmt.Fprintln(os.Stderr, "Re-reading household:", err)
 		}
 	}
 }
 
-// load liest household.json (fehlt sie: leerer Haushalt).
+// load reads household.json (missing file: empty household).
 func (h *Household) load() error {
 	var d data
 	mod := modTime(h.Path)
@@ -85,11 +83,11 @@ func modTime(path string) time.Time {
 	return fi.ModTime()
 }
 
-// lockFile sperrt exklusiv (wartet, bis ein anderes Programm fertig ist).
+// lockFile takes an exclusive lock (waits until another program is done).
 func lockFile(path string) (func(), error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) { // Ordner fehlt beim allerersten Mal
+		if errors.Is(err, os.ErrNotExist) { // the folder is missing the very first time
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				return nil, err
 			}
@@ -103,11 +101,11 @@ func lockFile(path string) (func(), error) {
 		f.Close()
 		return nil, err
 	}
-	return func() { f.Close() }, nil // Schließen gibt die Sperre frei
+	return func() { f.Close() }, nil // closing releases the lock
 }
 
-// nextSeq: fortlaufende Befehlsnummer (steigt immer; nach Verlust der Datei
-// geht es mit der Uhrzeit in Millisekunden weiter, also höher als vorher).
+// nextSeq: consecutive command number (always increases; after losing the file it
+// continues from the time in milliseconds, i.e. higher than before).
 func (h *Household) nextSeq(now time.Time) int64 {
 	h.d.Seq = max(h.d.Seq+1, now.UnixMilli())
 	return h.d.Seq

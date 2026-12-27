@@ -18,28 +18,27 @@ import (
 	"strings"
 )
 
-// Fernes Einrichten eines Kinder-PCs: der Agent wird über das Admin-Konto
-// des Kinder-PCs per SSH hinübergeschoben und dort mit sudo eingerichtet –
-// dieselben Schritte wie von Hand (scp + „sudo ./hearthguard-agent setup“).
+// Remote setup of a child PC: the agent is copied over SSH using the child PC's admin
+// account and set up there with sudo – the same steps as by hand (scp + "sudo
+// ./hearthguard-agent setup").
 
-// InstallOptions: Angaben für Install.
+// InstallOptions: input for Install.
 type InstallOptions struct {
-	Host      string // Adresse des Kinder-PCs
-	Admin     string // Konto mit sudo-Rechten auf dem Kinder-PC
-	ChildUser string // Konto des Kindes
-	Password  string // Passwort des Admin-Kontos (für SSH und sudo; wird nicht gespeichert)
-	Agent     string // Pfad zum Programm hearthguard-agent ("" = AgentBinary())
-	Key       string // öffentlicher Schlüssel dieses PCs ("" = PublicKey())
-	AskPass   string // Programm, das ssh nach dem Passwort fragt (siehe AskPassMain)
-	// Abriegeln (Stufe 2)
-	Lockdown     bool   // Installieren, Systemeinstellungen, Admin-Programme sperren
-	RemoveAdmin  bool   // Kinderkonto die Admin-Rechte nehmen
-	GrubPassword string // Startmenü-Passwort ("" = nicht ändern)
+	Host      string // address of the child PC
+	Admin     string // account with sudo rights on the child PC
+	ChildUser string // the child's account
+	Password  string // password of the admin account (for SSH and sudo; not stored)
+	Agent     string // path to the hearthguard-agent program ("" = AgentBinary())
+	Key       string // this PC's public key ("" = PublicKey())
+	AskPass   string // program that ssh runs to ask for the password (see AskPassMain)
+	// lockdown (stage 2)
+	Lockdown     bool   // block installing, system settings and admin programs
+	RemoveAdmin  bool   // take admin rights away from the child account
+	GrubPassword string // boot menu password ("" = do not change)
 }
 
-// GrubHash erzeugt einen Passwort-Hash wie grub2-mkpasswd-pbkdf2
-// (PBKDF2-SHA512, 10000 Runden, 64 Byte Salz) – das Passwort selbst verlässt
-// den Eltern-PC nie.
+// GrubHash creates a password hash like grub2-mkpasswd-pbkdf2 (PBKDF2-SHA512, 10000
+// rounds, 64-byte salt) – the password itself never leaves the parent PC.
 func GrubHash(password string) (string, error) {
 	salt := make([]byte, 64)
 	if _, err := rand.Read(salt); err != nil {
@@ -53,18 +52,18 @@ func GrubHash(password string) (string, error) {
 	return fmt.Sprintf("grub.pbkdf2.sha512.%d.%X.%X", iter, salt, key), nil
 }
 
-// Kontonamen: Groß-/Kleinschreibung zählt (Fedora erlaubt z. B. „Woitzi“).
+// Account names: upper/lower case matters (Fedora allows e.g. "Alex").
 var userName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*\$?$`)
 
-// Umgebungsvariablen für die Passwortabfrage von ssh.
+// Environment variables for ssh's password prompt.
 const (
 	askPassEnv  = "HEARTHGUARD_ASKPASS"
-	passwordEnv = "HEARTHGUARD_ASKPASS_FILE" // Pfad einer Datei (0600) mit dem Passwort
+	passwordEnv = "HEARTHGUARD_ASKPASS_FILE" // path of a file (0600) containing the password
 )
 
-// AskPassMain: Wird das Programm von ssh als Passwortabfrage gestartet
-// (SSH_ASKPASS), gibt es das Passwort aus und meldet true – dann sofort
-// beenden. Nur Passwortfragen werden beantwortet, nichts anderes.
+// AskPassMain: if ssh starts this program as its password prompt (SSH_ASKPASS), it prints
+// the password and returns true – exit right away then. Only password prompts are
+// answered, nothing else.
 func AskPassMain() bool {
 	if os.Getenv(askPassEnv) != "1" {
 		return false
@@ -81,8 +80,7 @@ func AskPassMain() bool {
 	return true
 }
 
-// AgentBinary sucht hearthguard-agent neben dem laufenden Programm, sonst im
-// Suchpfad.
+// AgentBinary looks for hearthguard-agent next to the running program, otherwise in PATH.
 func AgentBinary() (string, error) {
 	if exe, err := os.Executable(); err == nil {
 		p := filepath.Join(filepath.Dir(exe), "hearthguard-agent")
@@ -93,19 +91,18 @@ func AgentBinary() (string, error) {
 	if p, err := exec.LookPath("hearthguard-agent"); err == nil {
 		return p, nil
 	}
-	return "", errors.New("Programm hearthguard-agent nicht gefunden – es muss neben der Eltern-App liegen")
+	return "", errors.New("program hearthguard-agent not found – it must be next to the parent app")
 }
 
-// shellQuote setzt s in einfache Anführungszeichen (für sh).
+// shellQuote puts s in single quotes (for sh).
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// installScript läuft auf dem Kinder-PC. Über stdin kommen zuerst das
-// Passwort und der GRUB-Hash (je eine Zeile, Hash ggf. leer), dann size Bytes
-// Programm. Das Passwort steht nie in einer Befehlszeile (printf ist in sh
-// eingebaut); der Hash landet als Datei im privaten Arbeitsordner. sudo -v
-// prüft zuerst NUR das Passwort – bei einem Tippfehler zählt das einmal,
-// nicht doppelt. Danach bekommt sudo es noch einmal, falls es sich nichts
-// merkt (timestamp_timeout=0).
+// installScript runs on the child PC. Stdin carries the password and the GRUB hash first
+// (one line each, the hash may be empty), then size bytes of program. The password never
+// appears on a command line (printf is built into sh); the hash is written to a file in
+// the private working folder. sudo -v first checks ONLY the password – a typo then
+// counts once, not twice. After that sudo gets it again in case it does not remember it
+// (timestamp_timeout=0).
 func installScript(size int, childUser, key, flags string) string {
 	return fmt.Sprintf(`set -e
 IFS= read -r pw
@@ -113,7 +110,7 @@ IFS= read -r gh
 d=$(mktemp -d "$HOME/.hearthguard.XXXXXX")
 trap 'rm -rf "$d"' EXIT
 head -c %d > "$d/hearthguard-agent"
-[ "$(wc -c < "$d/hearthguard-agent")" -eq %d ] || { echo "Übertragung unvollständig" >&2; exit 1; }
+[ "$(wc -c < "$d/hearthguard-agent")" -eq %d ] || { echo "transfer incomplete" >&2; exit 1; }
 chmod 755 "$d/hearthguard-agent"
 printf '%%s\n' "$gh" > "$d/grub"
 printf '%%s\n' "$pw" | sudo -S -p '' -v
@@ -121,28 +118,26 @@ printf '%%s\n' "$pw" | sudo -S -p '' "$d/hearthguard-agent" setup -user %s -key 
 `, size, size, shellQuote(childUser), shellQuote(key), flags)
 }
 
-// remoteCommand verpackt das Skript so, dass es unter jeder Anmelde-Shell
-// (bash, zsh, fish, …) gleich ankommt: nur Base64-Zeichen in einfachen
-// Anführungszeichen, ausgeführt von sh.
+// remoteCommand wraps the script so that it arrives unchanged under any login shell
+// (bash, zsh, fish, …): only base64 characters in single quotes, run by sh.
 func remoteCommand(script string) string {
 	return `sh -c 'eval "$(printf %s ` + base64.StdEncoding.EncodeToString([]byte(script)) + ` | base64 -d)"'`
 }
 
-// Install richtet einen Kinder-PC per SSH ein und gibt die Ausgabe von
-// „setup“ zurück.
+// Install sets up a child PC over SSH and returns the output of "setup".
 func Install(ctx context.Context, o InstallOptions) (string, error) {
 	o.Host, o.Admin, o.ChildUser = strings.TrimSpace(o.Host), strings.TrimSpace(o.Admin), strings.TrimSpace(o.ChildUser)
 	switch {
 	case o.Host == "" || strings.HasPrefix(o.Host, "-") || strings.ContainsAny(o.Host, " @"):
-		return "", errors.New("Adresse fehlt oder ist ungültig (nur Rechnername oder IP)")
+		return "", errors.New("address missing or invalid (host name or IP only)")
 	case !userName.MatchString(o.Admin):
-		return "", errors.New("Admin-Konto fehlt oder ist ungültig")
+		return "", errors.New("admin account missing or invalid")
 	case !userName.MatchString(o.ChildUser):
-		return "", errors.New("Kinderkonto fehlt oder ist ungültig")
+		return "", errors.New("child account missing or invalid")
 	case o.Admin == o.ChildUser:
-		return "", errors.New("Admin-Konto und Kinderkonto müssen verschieden sein")
+		return "", errors.New("admin account and child account must be different")
 	case strings.ContainsAny(o.Password, "\n\r"):
-		return "", errors.New("Passwort darf keinen Zeilenumbruch enthalten")
+		return "", errors.New("the password must not contain a line break")
 	}
 	var err error
 	if o.Agent == "" {
@@ -161,18 +156,18 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	}
 	flags, grubHash := "", ""
 	if o.Lockdown {
-		flags += " -sperren"
+		flags += " -lock"
 	} else {
-		flags += " -entsperren"
+		flags += " -unlock"
 	}
 	if o.RemoveAdmin {
-		flags += " -admin-entfernen"
+		flags += " -remove-admin"
 	}
 	if o.GrubPassword != "" {
 		if grubHash, err = GrubHash(o.GrubPassword); err != nil {
 			return "", err
 		}
-		flags += ` -grub-passwort-datei "$d/grub"`
+		flags += ` -grub-password-file "$d/grub"`
 	}
 	cmd := exec.CommandContext(ctx, "ssh",
 		"-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10",
@@ -181,8 +176,8 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	cmd.Stdin = io.MultiReader(strings.NewReader(o.Password+"\n"+grubHash+"\n"), bytes.NewReader(bin))
 	cmd.Env = os.Environ()
 	if o.AskPass != "" {
-		// Passwort nicht in die Umgebung (die erben alle Kindprozesse von ssh),
-		// sondern in eine nur für uns lesbare Datei, die gleich wieder verschwindet
+		// do not put the password in the environment (all child processes of ssh inherit
+		// it) but in a file only we can read, which disappears again right away
 		dir, err := os.MkdirTemp(cmp.Or(os.Getenv("XDG_RUNTIME_DIR"), os.TempDir()), "hearthguard-")
 		if err != nil {
 			return "", err
@@ -202,15 +197,15 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	if err == nil {
 		return text, nil
 	}
-	// Hinweise nur für die typischen Meldungen von ssh und sudo selbst
+	// hints only for the typical messages of ssh and sudo themselves
 	switch low := strings.ToLower(text); {
 	case strings.Contains(low, "connection refused"):
-		text += "\n\nAuf dem Kinder-PC läuft kein SSH. Dort einmalig ausführen:\n  sudo systemctl enable --now sshd"
+		text += "\n\nSSH is not running on the child PC. Run this there once:\n  sudo systemctl enable --now sshd"
 	case strings.Contains(low, "incorrect password") || strings.Contains(low, "sorry, try again") ||
 		strings.Contains(low, "not in the sudoers"):
-		text += "\n\nDas Admin-Konto darf auf dem Kinder-PC kein sudo, oder das Passwort stimmt nicht."
+		text += "\n\nThe admin account may not use sudo on the child PC, or the password is wrong."
 	case strings.Contains(low, "permission denied (") || strings.Contains(low, "permission denied, please try again"):
-		text += "\n\nAdmin-Konto oder Passwort falsch."
+		text += "\n\nWrong admin account or password."
 	}
-	return "", fmt.Errorf("Einrichten fehlgeschlagen: %s", cmp.Or(text, err.Error()))
+	return "", fmt.Errorf("setup failed: %s", cmp.Or(text, err.Error()))
 }

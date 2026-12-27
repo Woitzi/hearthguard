@@ -1,7 +1,6 @@
-// Package agent läuft auf dem Kinder-PC: zählt Zeit, erkennt Spiele, setzt Regeln durch.
-// Die Eltern-App schickt Regeln per SSH (siehe Serve/Forward). Sie gelten lokal
-// weiter, wenn der Eltern-PC aus ist; die gezählte Zeit holt die App beim
-// nächsten Kontakt ab.
+// Package agent runs on the child PC: it counts time, detects games and enforces rules.
+// The parent app sends rules over SSH (see Serve/Forward). They keep applying locally
+// while the parent PC is off; the app fetches the counted time at the next contact.
 package agent
 
 import (
@@ -23,63 +22,63 @@ import (
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-// Version des Agenten (wird der Eltern-App gemeldet).
+// Version of the agent (reported to the parent app).
 const Version = "0.7.0"
 
 const (
-	saveEvery = time.Minute // reine Zählerstände höchstens so oft schreiben
-	// Ein Ausschalt-Termin, der länger vorbei ist (PC war aus), verfällt.
+	saveEvery = time.Minute // write pure counter changes at most this often
+	// A scheduled shutdown that is long past (the PC was off) expires.
 	shutdownGrace = 10 * time.Minute
 )
 
-// Config steht in /etc/hearthguard/agent.json (legt „setup“ an).
+// Config is stored in /etc/hearthguard/agent.json (created by "setup").
 type Config struct {
 	DeviceID string `json:"device_id"`
 	User     string `json:"user"`
-	// Lockdown: abgeriegelt (polkit-Regel, Benutzer-Flatpaks werden beendet).
+	// Lockdown: locked down (polkit rule, user Flatpaks are closed).
 	Lockdown bool `json:"lockdown,omitempty"`
-	// GrubPassword: „setup“ hat das Startmenü-Passwort gesetzt (dann entfernt
-	// „entfernen“ es auch wieder).
+	// GrubPassword: "setup" has set the boot menu password (then "uninstall" removes it
+	// again).
 	GrubPassword bool `json:"grub_password,omitempty"`
 }
 
-// State überlebt Neustarts (/var/lib/hearthguard/state.json), damit
-// Stecker ziehen oder Netz trennen keine neue Zeit bringt. Regeln kommen von
-// der Eltern-App und gelten weiter, wenn deren PC aus ist.
+// State survives restarts (/var/lib/hearthguard/state.json), so that pulling the plug or
+// the network cable does not give new time. Rules come from the parent app and keep
+// applying while its PC is off.
 type State struct {
-	DeviceID   string                    `json:"device_id"`  // Zustand gehört zu diesem Gerät
-	Configured bool                      `json:"configured"` // schon einmal Regeln bekommen
-	TimeZone   string                    `json:"time_zone"`  // Zeitzone des Haushalts
+	DeviceID   string                    `json:"device_id"`  // the state belongs to this device
+	Configured bool                      `json:"configured"` // has received rules at least once
+	TimeZone   string                    `json:"time_zone"`  // time zone of the household
 	Rules      protocol.ChildRules       `json:"rules"`
-	Bonus      map[string]int            `json:"bonus"`                // Tag → Zusatzsekunden
-	BlockedDay string                    `json:"blocked_day"`          // an diesem Tag gesperrt
-	Peers      map[string]map[string]int `json:"peers"`                // andere Geräte des Kindes: Gerät → Tag → Sekunden
-	GroupKey   []byte                    `json:"group_key,omitempty"`  // Schlüssel für den Abgleich (peers.go)
-	PeerHosts  map[string][]string       `json:"peer_hosts,omitempty"` // Gerät → Adressen laut Eltern-App
-	PeerHeard  map[string]PeerAddr       `json:"peer_heard,omitempty"` // Gerät → zuletzt gehörte Adresse
-	Totals     map[string]int            `json:"totals"`               // auf diesem Gerät gezählt: Tag → Sekunden
-	Games      map[string]map[string]int `json:"games"`                // Tag → Steam-AppID → Sekunden
+	Bonus      map[string]int            `json:"bonus"`                // day → extra seconds
+	BlockedDay string                    `json:"blocked_day"`          // locked on this day
+	Peers      map[string]map[string]int `json:"peers"`                // the child's other devices: device → day → seconds
+	GroupKey   []byte                    `json:"group_key,omitempty"`  // key for syncing (peers.go)
+	PeerHosts  map[string][]string       `json:"peer_hosts,omitempty"` // device → addresses according to the parent app
+	PeerHeard  map[string]PeerAddr       `json:"peer_heard,omitempty"` // device → address last heard from
+	Totals     map[string]int            `json:"totals"`               // counted on this device: day → seconds
+	Games      map[string]map[string]int `json:"games"`                // day → Steam AppID → seconds
 	Locked     bool                      `json:"locked"`
-	// Ausschalt-Termin; ShutdownDone = zuletzt erledigter (nicht wiederholen)
+	// Scheduled shutdown; ShutdownDone = last one completed (do not repeat it)
 	ShutdownAt   *time.Time `json:"shutdown_at,omitempty"`
 	ShutdownDone *time.Time `json:"shutdown_done,omitempty"`
-	// Uhr: Zeitpunkt der letzten Eltern-Nachricht samt Bootkennung und Laufzeit
-	// seit dem Start. Im selben Systemlauf wird die Zeit daraus fortgeschrieben –
-	// Verstellen der PC-Uhr bringt dann nichts. Nach einem Neustart gilt die
-	// PC-Uhr + ClockOffset, aber nie früher als LastKnown.
+	// Clock: time of the last parent message together with the boot ID and the uptime.
+	// Within the same boot the time is derived from that – changing the PC clock then
+	// has no effect. After a restart, PC clock + ClockOffset applies, but never earlier
+	// than LastKnown.
 	SyncTime    time.Time     `json:"sync_time"`
 	SyncBoot    string        `json:"sync_boot"`
 	SyncUptime  time.Duration `json:"sync_uptime"`
-	ClockOffset time.Duration `json:"clock_offset"` // Eltern-Uhr − PC-Uhr (ganze Sekunden)
+	ClockOffset time.Duration `json:"clock_offset"` // parent clock − PC clock (whole seconds)
 	LastKnown   time.Time     `json:"last_known"`
-	// Removing: Deinstallation ist bestellt – keine neuen Regeln annehmen und
-	// nach einem Neustart (PC zwischendurch aus) erneut ansetzen.
+	// Removing: uninstalling has been requested – accept no new rules, and start it
+	// again after a restart (if the PC was switched off in between).
 	Removing bool  `json:"removing,omitempty"`
-	LastSeq  int64 `json:"last_seq"` // Nummer des zuletzt übernommenen Befehls
+	LastSeq  int64 `json:"last_seq"` // number of the last command applied
 }
 
-// Agent ist die Hauptschleife. Tick (Zeitgeber) und Handle (Befehle der
-// Eltern-App) dürfen gleichzeitig kommen – mu schützt den Zustand.
+// Agent is the main loop. Tick (timer) and Handle (commands from the parent app) may
+// arrive at the same time – mu protects the state.
 type Agent struct {
 	Cfg       Config
 	StatePath string
@@ -95,30 +94,30 @@ type Agent struct {
 	loc         *time.Location
 	st          State
 	lastTick    time.Time
-	carry       time.Duration // angefangene Sekunde aus dem letzten Tick
-	lastBoot    string        // Systemlauf und Laufzeit beim letzten Tick
+	carry       time.Duration // fraction of a second carried over from the last tick
+	lastBoot    string        // boot ID and uptime at the last tick
 	lastUp      time.Duration
 	active      bool
 	game        string
-	lockSure    bool            // Kontosperre wurde in diesem Lauf schon gesetzt/geprüft
-	gamePID     int             // Prozessnummer des zuletzt gefundenen Spiels
-	warned      map[string]bool // schon gezeigte Warnungen (Schlüssel enthält das Ereignis)
+	lockSure    bool            // the account lock has already been set/checked during this run
+	gamePID     int             // process ID of the last game found
+	warned      map[string]bool // warnings already shown (the key contains the event)
 	warnDay     string
-	saved       []byte // zuletzt geschriebener Zustand
-	savedKey    []byte // … ohne reine Zählerstände
+	saved       []byte // state as last written
+	savedKey    []byte // … without pure counters
 	savedAt     time.Time
-	peerErr     string         // Abgleich mit den anderen PCs gestört (siehe RunPeers)
-	peerSince   time.Time      // seit wann der aktuelle Schlüssel gilt (dieser Lauf)
-	load        loadMeter      // eigene Sperre: misst ohne a.mu (nvidia-smi kann dauern)
-	flatpakScan atomic.Bool    // Flatpak-Suche läuft gerade
-	flatpakWG   sync.WaitGroup // für Tests: auf die Suche warten
-	lockApplied *bool          // zuletzt geschriebener Stand der polkit-Regel
+	peerErr     string         // sync with the other PCs is failing (see RunPeers)
+	peerSince   time.Time      // since when the current key has been in use (this run)
+	load        loadMeter      // has its own lock: measures without a.mu (nvidia-smi can take a while)
+	flatpakScan atomic.Bool    // a Flatpak scan is running
+	flatpakWG   sync.WaitGroup // for tests: wait for the scan
+	lockApplied *bool          // state of the polkit rule as last written
 }
 
 func (a *Agent) Init() error {
 	u, err := user.Lookup(a.Cfg.User)
 	if err != nil {
-		return fmt.Errorf("Kinderkonto %q: %w", a.Cfg.User, err)
+		return fmt.Errorf("child account %q: %w", a.Cfg.User, err)
 	}
 	uid, err := strconv.ParseUint(u.Uid, 10, 32)
 	if err != nil {
@@ -132,17 +131,17 @@ func (a *Agent) Init() error {
 		a.Interval = 15 * time.Second
 	}
 	if a.childAdm = IsAdmin(u); a.childAdm {
-		log.Printf("WARNUNG: %s ist Administrator – das Kind könnte Hearthguard abschalten!", u.Username)
+		log.Printf("WARNING: %s is an administrator – the child could switch Hearthguard off!", u.Username)
 	}
 	a.hostname, _ = os.Hostname()
 	if err := fsutil.ReadJSON(a.StatePath, &a.st); err != nil && !errors.Is(err, os.ErrNotExist) {
-		// Kaputter Zustand darf nicht „keine Regeln“ bedeuten: lieber sperren,
-		// bis die Eltern-App neue Regeln schickt (Limit 0 gilt auch für Folgetage).
-		log.Printf("Zustand nicht lesbar – sperre vorsichtshalber bis zu neuen Regeln: %v", err)
+		// Corrupt state must not mean "no rules": better to lock until the parent app
+		// sends new rules (limit 0 also applies to the following days).
+		log.Printf("State not readable – locking as a precaution until new rules arrive: %v", err)
 		a.st = State{DeviceID: a.Cfg.DeviceID, Configured: true}
 	}
 	if a.st.DeviceID != a.Cfg.DeviceID {
-		// neu eingerichtet: alter Zustand gehört zu einem anderen Gerät
+		// newly set up: the old state belongs to a different device
 		a.st = State{DeviceID: a.Cfg.DeviceID}
 	}
 	a.st.ensureMaps()
@@ -162,7 +161,7 @@ func (a *Agent) setZone(name string) {
 	if loc, err := time.LoadLocation(name); err == nil {
 		a.loc = loc
 	} else {
-		log.Printf("Zeitzone %q unbekannt, nutze lokale: %v", name, err)
+		log.Printf("Time zone %q unknown, using the local one: %v", name, err)
 	}
 }
 
@@ -185,25 +184,25 @@ func (st *State) ensureMaps() {
 	}
 }
 
-// clock: Eltern-Zeit in der Zeitzone des Haushalts (siehe State.SyncTime).
+// clock: parent time in the household's time zone (see State.SyncTime).
 func (a *Agent) clock(now time.Time) time.Time {
 	t := now.Add(a.st.ClockOffset)
 	if boot, up := a.Sys.BootClock(); boot != "" && boot == a.st.SyncBoot {
 		t = a.st.SyncTime.Add(up - a.st.SyncUptime)
 	}
 	if t.Before(a.st.LastKnown) {
-		t = a.st.LastKnown // Uhr zurückdrehen bringt nichts
+		t = a.st.LastKnown // turning the clock back has no effect
 	}
 	return t.In(a.loc)
 }
 
-// Run läuft bis ctx beendet wird.
+// Run runs until ctx is done.
 func (a *Agent) Run(ctx context.Context) {
 	t := time.NewTicker(a.Interval)
 	defer t.Stop()
 	if a.st.Removing {
 		if err := a.Sys.Uninstall(); err != nil {
-			log.Printf("Deinstallation fortsetzen: %v", err)
+			log.Printf("Continue uninstall: %v", err)
 		}
 	}
 	a.Tick()
@@ -214,12 +213,12 @@ func (a *Agent) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			a.Tick()
-			Watchdog() // nur wenn Tick durchkam (keine hängende Sperre)
+			Watchdog() // only if Tick got through (no stuck lock)
 		}
 	}
 }
 
-// Tick: einmal messen, durchsetzen, speichern.
+// Tick: measure, enforce and save once.
 func (a *Agent) Tick() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -232,10 +231,9 @@ func (a *Agent) Tick() {
 	}
 }
 
-// measure zählt die Zeit seit dem letzten Aufruf. Gezählt wird höchstens zwei
-// Intervalle – nach Ruhezustand o. Ä. keine Riesensprünge. Angefangene Sekunden
-// werden mitgenommen, nicht abgeschnitten. Gemessen über die Laufzeit seit
-// Systemstart, nicht über die verstellbare PC-Uhr.
+// measure counts the time since the last call. At most two intervals are counted – no
+// huge jumps after suspend or the like. Fractions of a second are carried over, not cut
+// off. It uses the uptime, not the PC clock, which can be changed.
 func (a *Agent) measure(now time.Time) {
 	boot, up := a.Sys.BootClock()
 	d := now.Sub(a.lastTick)
@@ -265,39 +263,39 @@ func (a *Agent) measure(now time.Time) {
 	}
 }
 
-// Handle übernimmt einen Befehl der Eltern-App, setzt ihn sofort durch und
-// antwortet mit dem aktuellen Stand. Ohne Desired/Release nur Stand abfragen.
+// Handle applies a command from the parent app, enforces it immediately and answers with
+// the current state. Without Desired/Release it only reports the state.
 func (a *Agent) Handle(req protocol.Request) protocol.Status {
 	var load *protocol.Load
 	if req.Load {
-		load = a.load.read() // vor der Sperre: hält Zeitkontrolle nie auf
+		load = a.load.read() // before taking the lock: never holds up time control
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.Now()
 	if req.DeviceID != "" && req.DeviceID != a.Cfg.DeviceID {
-		return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: "Befehl gilt einem anderen Gerät"}
+		return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: "command is meant for a different device"}
 	}
-	a.measure(now) // Zeit bis jetzt nach der alten Regel zählen
+	a.measure(now) // count the time up to now under the old rule
 	stale := req.Seq != 0 && req.Seq < a.st.LastSeq
 	if !stale && req.Seq != 0 {
 		a.st.LastSeq = req.Seq
 	}
-	// gilt auch, wenn gerade ein neuerer Abgleich ankam (kein „stale“)
-	// und beim Wiederholen: Der erste Versuch könnte gescheitert sein
+	// applies even if a newer sync has just arrived (no "stale") and when repeated: the
+	// first attempt may have failed
 	uninstall := req.Uninstall && req.DeviceID != ""
-	if uninstall { // zuerst: Klappt es nicht, gelten die Regeln unverändert weiter
+	if uninstall { // first: if this fails, the rules stay in force unchanged
 		if err := a.Sys.Uninstall(); err != nil {
-			return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: "Deinstallation nicht gestartet: " + err.Error()}
+			return protocol.Status{DeviceID: a.Cfg.DeviceID, Error: "uninstall not started: " + err.Error()}
 		}
 	}
 	switch d := req.Desired; {
 	case a.st.Removing && !uninstall:
-		// wird gerade entfernt
+		// is being removed right now
 	case stale && !uninstall:
-		// verspätet angekommen – ein neuerer Befehl gilt schon
+		// arrived late – a newer command already applies
 	case req.Release || uninstall:
-		log.Printf("Von der Eltern-App entfernt – Regeln gelöscht.")
+		log.Printf("Removed by the parent app – rules deleted.")
 		a.st.Configured, a.st.Rules, a.st.Bonus, a.st.BlockedDay = false, protocol.ChildRules{}, map[string]int{}, ""
 		a.st.Peers, a.st.ShutdownAt = map[string]map[string]int{}, nil
 		a.st.GroupKey, a.st.PeerHosts, a.st.PeerHeard = nil, map[string][]string{}, map[string]PeerAddr{}
@@ -307,7 +305,7 @@ func (a *Agent) Handle(req protocol.Request) protocol.Status {
 	a.enforce(now)
 	a.applyLockdown()
 	a.st.Removing = a.st.Removing || uninstall
-	a.save(req.Release || uninstall) // Regeländerungen schreibt save ohnehin sofort
+	a.save(req.Release || uninstall) // save writes rule changes immediately anyway
 	st := a.status(now)
 	st.Stale, st.Load, st.Uninstalling = stale, load, a.st.Removing
 	return st
@@ -324,7 +322,7 @@ func (a *Agent) apply(d *protocol.Desired, now time.Time) {
 	a.st.Configured, a.st.Rules, a.st.BlockedDay = true, d.Rules, d.BlockedDay
 	a.st.Bonus = maps.Clone(d.Bonus)
 	a.st.ensureMaps()
-	// Geräteliste ersetzen; je Gerät und Tag zählt der höchste je gemeldete Stand.
+	// Replace the device list; the highest total ever reported per device and day counts.
 	peers := map[string]map[string]int{}
 	for dev, days := range d.Peers {
 		if dev == a.Cfg.DeviceID {
@@ -337,7 +335,7 @@ func (a *Agent) apply(d *protocol.Desired, now time.Time) {
 	}
 	a.st.Peers = peers
 	if !bytes.Equal(a.st.GroupKey, d.GroupKey) || a.peerSince.IsZero() {
-		a.peerSince = a.clock(now) // (neuer) Schlüssel: Abgleich beginnt jetzt
+		a.peerSince = a.clock(now) // (new) key: syncing starts now
 	}
 	a.st.GroupKey, a.st.PeerHosts = d.GroupKey, maps.Clone(d.PeerHosts)
 	a.st.ensureMaps()
@@ -347,7 +345,7 @@ func (a *Agent) apply(d *protocol.Desired, now time.Time) {
 	}
 	a.st.ShutdownAt = d.ShutdownAt
 	if d.ShutdownAt != nil && a.st.ShutdownDone != nil && d.ShutdownAt.Equal(*a.st.ShutdownDone) {
-		a.st.ShutdownAt = nil // schon erledigt
+		a.st.ShutdownAt = nil // already done
 	}
 }
 
@@ -361,7 +359,7 @@ func (a *Agent) status(now time.Time) protocol.Status {
 	}
 }
 
-// used: heute genutzte Sekunden des Kindes auf allen seinen Geräten.
+// used: seconds used today by the child on all of its devices.
 func (a *Agent) used(day string) int {
 	used := a.st.Totals[day]
 	for _, days := range a.st.Peers {
@@ -370,19 +368,19 @@ func (a *Agent) used(day string) int {
 	return used
 }
 
-// remaining rechnet mit derselben Regel wie die Eltern-App – auch offline.
+// remaining uses the same rule as the parent app – also offline.
 func (a *Agent) remaining(local time.Time) int {
 	today := protocol.Day(local)
 	return protocol.Remaining(a.st.Rules, a.st.Bonus[today], a.st.BlockedDay == today, a.used(today), local)
 }
 
 func (a *Agent) notify(title, body string) {
-	log.Printf("Hinweis an %s: %s – %s", a.Cfg.User, title, body)
-	go a.Sys.Notify(a.user, title, body) // darf hängen (D-Bus), ohne den Agenten aufzuhalten
+	log.Printf("Notice to %s: %s – %s", a.Cfg.User, title, body)
+	go a.Sys.Notify(a.user, title, body) // may hang (D-Bus) without holding up the agent
 }
 
-// warnOnce zeigt eine Warnung pro Schlüssel nur einmal. Der Schlüssel enthält
-// das Ereignis (z. B. den Ausschalt-Zeitpunkt): ein neues Ereignis warnt neu.
+// warnOnce shows a warning only once per key. The key contains the event (e.g. the
+// shutdown time): a new event warns again.
 func (a *Agent) warnOnce(key, title, body string) {
 	if !a.warned[key] {
 		a.warned[key] = true
@@ -390,45 +388,44 @@ func (a *Agent) warnOnce(key, title, body string) {
 	}
 }
 
-// setLocked setzt die Kontosperre. Nach jedem Start wird sie einmal sicher
-// gesetzt – der gespeicherte Wert könnte von einem Probelauf oder einer
-// gelöschten Zustandsdatei stammen und nicht zum echten Konto passen.
+// setLocked sets the account lock. After every start it is set once to be sure – the
+// saved value could come from a dry run or a deleted state file and not match the real
+// account.
 func (a *Agent) setLocked(locked bool) {
 	if a.lockSure && a.st.Locked == locked {
 		return
 	}
 	if err := a.Sys.SetLocked(a.Cfg.User, locked); err != nil {
-		log.Printf("Konto sperren/entsperren: %v", err)
+		log.Printf("Lock/unlock account: %v", err)
 		return
 	}
 	a.st.Locked, a.lockSure = locked, true
 }
 
-// lockedDown: abgeriegelt UND von der Eltern-App eingerichtet (entfernt →
-// Regel weg, wieder hinzugefügt → wieder da).
+// lockedDown: locked down AND set up by the parent app (removed → rule gone, added
+// again → back in place).
 func (a *Agent) lockedDown() bool { return a.Cfg.Lockdown && a.st.Configured }
 
-// applyLockdown schreibt die polkit-Regel – nur wenn sich der Stand ändert
-// (beim Start immer einmal).
+// applyLockdown writes the polkit rule – only when the state changes (always once at
+// startup).
 func (a *Agent) applyLockdown() {
 	on := a.lockedDown()
 	if a.lockApplied != nil && *a.lockApplied == on {
 		return
 	}
 	if err := a.Sys.SetLockdown(a.Cfg.User, on); err != nil {
-		log.Printf("Sperr-Regel: %v", err)
+		log.Printf("Lockdown rule: %v", err)
 		return
 	}
 	a.lockApplied = &on
 }
 
-// blockUserFlatpaks beendet Programme, die das Kind ohne Admin selbst
-// installiert hat (flatpak --user) – Installieren geht ohne Rechte, Starten
-// soll es nicht. Die Suche liest Dateien aus Prozessen des Kindes; sie läuft
-// deshalb ohne Sperre im Hintergrund und nie doppelt – hängt sie, bleibt die
-// Zeitkontrolle davon unberührt.
+// blockUserFlatpaks closes programs the child has installed without an admin (flatpak
+// --user) – installing needs no rights, but running them must not work. The scan reads
+// files from the child's processes; it therefore runs in the background without the lock
+// and never twice – if it hangs, time control is not affected.
 func (a *Agent) blockUserFlatpaks() {
-	// Hängen kann die Suche nicht: jedes Lesen hat eine Zeitgrenze.
+	// The scan cannot hang: every read has a time limit.
 	if !a.flatpakScan.CompareAndSwap(false, true) {
 		return
 	}
@@ -436,14 +433,14 @@ func (a *Agent) blockUserFlatpaks() {
 		defer a.flatpakScan.Store(false)
 		for _, app := range a.Sys.KillUserFlatpaks(a.uid) {
 			a.mu.Lock()
-			a.warnOnce("flatpak:"+app, "Programm nicht erlaubt",
-				app+" wurde ohne Erlaubnis installiert und deshalb beendet.")
+			a.warnOnce("flatpak:"+app, "Program not allowed",
+				app+" was installed without permission and has therefore been closed.")
 			a.mu.Unlock()
 		}
 	})
 }
 
-// CheckFlatpaksForTest startet die Flatpak-Suche und wartet auf sie.
+// CheckFlatpaksForTest starts the Flatpak scan and waits for it.
 func (a *Agent) CheckFlatpaksForTest() {
 	a.blockUserFlatpaks()
 	a.flatpakWG.Wait()
@@ -451,7 +448,7 @@ func (a *Agent) CheckFlatpaksForTest() {
 
 func (a *Agent) logout() {
 	if err := a.Sys.Logout(a.Cfg.User); err != nil {
-		log.Printf("Abmelden: %v", err)
+		log.Printf("Log out: %v", err)
 	}
 }
 
@@ -464,27 +461,27 @@ func (a *Agent) enforce(now time.Time) {
 		a.pruneDays(local)
 	}
 	if !a.st.Configured {
-		a.setLocked(false) // ohne Regeln (neu oder entfernt) nie gesperrt
+		a.setLocked(false) // never locked without rules (new or removed)
 		return
 	}
 	rem := a.remaining(local)
-	// Ende der erlaubten Zeit als Uhrzeit – bleibt beim Spielen gleich und
-	// ändert sich bei Bonus oder Sperre: so warnt jedes neue Ende neu.
+	// End of the allowed time as a clock time – stays the same while playing and
+	// changes with extra time or a lock: so every new end warns again.
 	end := local.Add(time.Duration(rem) * time.Second).Truncate(time.Minute).Format("15:04")
 	switch {
 	case rem <= 0:
 		a.setLocked(true)
 		if active {
-			a.warnOnce("timeup", "Zeit ist um", "Deine Bildschirmzeit für heute ist aufgebraucht.")
+			a.warnOnce("timeup", "Time is up", "Your screen time for today is used up.")
 			a.logout()
 		}
 	default:
 		a.setLocked(false)
 		delete(a.warned, "timeup")
 		if active && rem <= 60 {
-			a.warnOnce("time1@"+end, "Noch 1 Minute", "Gleich ist deine Zeit um – bitte speichern!")
+			a.warnOnce("time1@"+end, "1 minute left", "Your time is almost up – please save!")
 		} else if active && rem <= 300 {
-			a.warnOnce("time5@"+end, "Noch 5 Minuten", "Deine Bildschirmzeit ist bald um.")
+			a.warnOnce("time5@"+end, "5 minutes left", "Your screen time is ending soon.")
 		}
 	}
 	a.handleShutdown(now)
@@ -499,41 +496,41 @@ func (a *Agent) handleShutdown(now time.Time) {
 	left := at.Sub(a.clock(now))
 	switch {
 	case left < -shutdownGrace:
-		log.Printf("Ausschalt-Termin %s ist verfallen (PC war aus)", at.In(a.loc).Format("15:04"))
+		log.Printf("Scheduled shutdown %s has expired (PC was off)", at.In(a.loc).Format("15:04"))
 		a.st.ShutdownDone, a.st.ShutdownAt = at, nil
 	case left <= 0:
-		a.notify("Ausschalten", "Der PC wird jetzt ausgeschaltet.")
+		a.notify("Shut down", "The PC is shutting down now.")
 		if a.active {
 			a.logout()
 		}
 		a.st.ShutdownDone, a.st.ShutdownAt = at, nil
-		a.save(true) // vor dem Ausschalten sicher speichern
+		a.save(true) // make sure it is saved before shutting down
 		if err := a.Sys.Poweroff(); err != nil {
-			log.Printf("Ausschalten: %v", err)
+			log.Printf("Shut down: %v", err)
 		}
 	case left <= time.Minute:
-		a.warnOnce("off1@"+key, "PC geht gleich aus", "In einer Minute wird der PC ausgeschaltet – bitte speichern!")
+		a.warnOnce("off1@"+key, "PC is about to shut down", "The PC will shut down in one minute – please save!")
 	case left <= 5*time.Minute:
-		a.warnOnce("off5@"+key, "PC geht bald aus", "In 5 Minuten wird der PC ausgeschaltet.")
+		a.warnOnce("off5@"+key, "PC will shut down soon", "The PC will shut down in 5 minutes.")
 	}
 }
 
-// save schreibt den Zustand nur, wenn er sich geändert hat. Ändern sich nur
-// Zählerstände, höchstens einmal pro Minute (schont die SSD; im schlimmsten
-// Fall geht nach Stromausfall eine Minute Zählung verloren). force: sofort.
+// save writes the state only if it has changed. If only counters change, at most once per
+// minute (spares the SSD; at worst one minute of counting is lost after a power failure).
+// force: immediately.
 func (a *Agent) save(force bool) {
 	now := a.Now()
 	full, err := json.Marshal(&a.st)
 	if err != nil {
-		log.Printf("Zustand: %v", err)
+		log.Printf("State: %v", err)
 		return
 	}
 	if bytes.Equal(full, a.saved) {
 		return
 	}
 	keyState := a.st
-	// Zähler und Uhr-Anker ändern sich bei jedem Befehl – sie allein lösen kein
-	// sofortiges Schreiben aus (ein älterer Anker ist genauso gültig).
+	// Counters and clock anchors change with every command – on their own they do not
+	// trigger an immediate write (an older anchor is just as valid).
 	keyState.Totals, keyState.Games, keyState.Peers, keyState.PeerHeard, keyState.LastKnown = nil, nil, nil, nil, time.Time{}
 	keyState.SyncTime, keyState.SyncUptime, keyState.ClockOffset = time.Time{}, 0, 0
 	key, _ := json.Marshal(&keyState)
@@ -541,20 +538,20 @@ func (a *Agent) save(force bool) {
 		return
 	}
 	if err := fsutil.WriteJSON(a.StatePath, &a.st); err != nil {
-		log.Printf("Zustand speichern: %v", err)
+		log.Printf("Save state: %v", err)
 		return
 	}
 	a.saved, a.savedKey, a.savedAt = full, key, now
 }
 
-// RemainingNow: aktuelle Restzeit in Sekunden (für Tests und Diagnose).
+// RemainingNow: current time left in seconds (for tests and diagnosis).
 func (a *Agent) RemainingNow() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.remaining(a.clock(a.Now()))
 }
 
-// pruneDays vergisst alte Tageswerte.
+// pruneDays forgets old daily values.
 func (a *Agent) pruneDays(local time.Time) {
 	protocol.PruneDays(a.st.Totals, local)
 	protocol.PruneDays(a.st.Bonus, local)

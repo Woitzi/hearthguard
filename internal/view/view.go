@@ -1,5 +1,5 @@
-// Package view bereitet den Haushalt für die Oberfläche auf: Texte, Zustände,
-// Benachrichtigungen. Reines Go (ohne Qt) – damit testbar.
+// Package view prepares the household for display: texts, states, notifications. Pure Go
+// (no Qt), so it can be tested.
 package view
 
 import (
@@ -14,16 +14,16 @@ import (
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-// Kind: Art des Zustands (färbt die Anzeige).
+// Kind: type of state (colors the display).
 type Kind int
 
 const (
-	OK      Kind = iota // Zeit übrig
-	Low                 // höchstens 15 Minuten übrig
-	Blocked             // gesperrt, Sperrzeit oder aufgebraucht
+	OK      Kind = iota // time left
+	Low                 // at most 15 minutes left
+	Blocked             // locked, outside the allowed hours or used up
 )
 
-// Color: Farbe für die Anzeige (gut lesbar auf hellem und dunklem Grund).
+// Color: display color (readable on light and dark backgrounds).
 func (k Kind) Color() string {
 	switch k {
 	case Low:
@@ -35,34 +35,34 @@ func (k Kind) Color() string {
 }
 
 type ChildState struct {
-	Headline          string // z. B. „Noch 35 Min“
-	Detail            string // Limit und Zeitfenster
+	Headline          string // e.g. "35 min left"
+	Detail            string // limit and time window
 	Kind              Kind
 	UsedMin, LimitMin int
-	Games             string // „Heute: Dota 2 40 Min, …“ oder ""
+	Games             string // "Today: Dota 2 40 min, …" or ""
 }
 
 func Child(v parent.ChildView) ChildState {
 	s := ChildState{UsedMin: v.UsedToday / 60, LimitMin: v.LimitToday / 60}
 	switch {
 	case v.Blocked:
-		s.Headline, s.Kind = "Für heute gesperrt", Blocked
+		s.Headline, s.Kind = "Locked for today", Blocked
 	case v.OutsideWindow:
-		s.Headline, s.Kind = "Sperrzeit", Blocked
+		s.Headline, s.Kind = "Outside allowed hours", Blocked
 	case v.Remaining == 0:
-		s.Headline, s.Kind = "Zeit aufgebraucht", Blocked
+		s.Headline, s.Kind = "Time used up", Blocked
 	default:
-		s.Headline = fmt.Sprintf("Noch %s", Duration(v.Remaining))
+		s.Headline = fmt.Sprintf("%s left", Duration(v.Remaining))
 		if v.Remaining <= 15*60 {
 			s.Kind = Low
 		}
 	}
-	s.Detail = fmt.Sprintf("%d von %d Min genutzt · Limit %d Min", s.UsedMin, s.LimitMin, v.Rules.LimitSeconds/60)
+	s.Detail = fmt.Sprintf("%d of %d min used · limit %d min", s.UsedMin, s.LimitMin, v.Rules.LimitSeconds/60)
 	if extra := (v.LimitToday - v.Rules.LimitSeconds) / 60; extra != 0 {
-		s.Detail += fmt.Sprintf(" (%+d heute)", extra)
+		s.Detail += fmt.Sprintf(" (%+d today)", extra)
 	}
 	if v.Rules.From != "" {
-		s.Detail += fmt.Sprintf(" · erlaubt %s–%s Uhr", v.Rules.From, v.Rules.Until)
+		s.Detail += fmt.Sprintf(" · allowed %s–%s", v.Rules.From, v.Rules.Until)
 	}
 	if len(v.Games) > 0 {
 		names := slices.SortedFunc(maps.Keys(v.Games), func(a, b string) int { return v.Games[b] - v.Games[a] })
@@ -70,62 +70,64 @@ func Child(v parent.ChildView) ChildState {
 		for _, n := range names {
 			parts = append(parts, fmt.Sprintf("%s %s", n, Duration(v.Games[n])))
 		}
-		s.Games = "Heute gespielt: " + strings.Join(parts, ", ")
+		s.Games = "Played today: " + strings.Join(parts, ", ")
 	}
 	return s
 }
 
-// Duration: „1 Std 5 Min“ bzw. „35 Min“ (abgerundet auf Minuten).
+// Duration: "1 h 5 min" or "35 min" (rounded down to minutes).
 func Duration(sec int) string {
 	m := sec / 60
 	if m >= 60 {
-		return fmt.Sprintf("%d Std %d Min", m/60, m%60)
+		return fmt.Sprintf("%d h %d min", m/60, m%60)
 	}
-	return fmt.Sprintf("%d Min", m)
+	return fmt.Sprintf("%d min", m)
 }
 
 type DeviceState struct {
-	Line     string // „spielt Dota 2“, „nicht erreichbar (zuletzt …)“
-	Error    string // Fehlermeldung, wenn nicht erreichbar
+	Line     string // "playing Dota 2", "not reachable (last seen …)"
+	Error    string // error message if not reachable
 	Online   bool
-	Warning  string // z. B. Kinderkonto ist Administrator
-	Shutdown string // „Geht aus um 20:15“ oder ""
+	Warning  string // e.g. the child account is an administrator
+	Shutdown string // "Shuts down at 20:15" or ""
 }
 
-// Device beschreibt ein Gerät.
+// Device describes a device.
 func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	var s DeviceState
 	switch {
 	case d.Err != "":
-		s.Line, s.Error = "nicht erreichbar", d.Err
+		s.Line, s.Error = "not reachable", d.Err
 		if !d.LastSeen.IsZero() {
-			s.Line += " (zuletzt " + d.LastSeen.In(loc).Format("02.01. 15:04") + ")"
+			s.Line += " (last seen " + d.LastSeen.In(loc).Format("Jan 2 15:04") + ")"
 		}
 	case d.Status == nil:
-		s.Line = "noch nicht abgefragt"
+		s.Line = "not queried yet"
 	case d.Game != "":
-		s.Line, s.Online = "spielt "+d.Game, true
+		s.Line, s.Online = "playing "+d.Game, true
 	case d.Status.Active:
-		s.Line, s.Online = "angemeldet", true
+		s.Line, s.Online = "logged in", true
 	default:
-		s.Line, s.Online = "an, Kind nicht angemeldet", true
+		s.Line, s.Online = "on, child not logged in", true
 	}
-	if d.Status != nil && d.Status.ChildIsAdmin {
-		s.Warning = "Das Kinderkonto hat Administrator-Rechte – damit kann Hearthguard abgeschaltet werden."
+	if strings.HasPrefix(d.Version, "0.5.") || strings.HasPrefix(d.Version, "0.6.") {
+		// their program-start lock can deadlock and block every program start
+		s.Warning = "Agent " + d.Version + " can freeze this PC – run \"Set up child PC\" again to update it."
+	} else if d.Status != nil && d.Status.ChildIsAdmin {
+		s.Warning = "The child account has administrator rights – it could switch Hearthguard off."
 	} else if d.Status != nil && d.Status.PeerError != "" {
-		s.Warning = "Abgleich mit den anderen PCs des Kindes gestört: " + d.Status.PeerError
+		s.Warning = "Sync with the child's other PCs is failing: " + d.Status.PeerError
 	} else if d.PeerWarning != "" {
-		s.Warning = "Abgleich gestört: " + d.PeerWarning
+		s.Warning = "Sync problem: " + d.PeerWarning
 	}
 	if d.ShutdownAt != nil {
-		s.Shutdown = "Geht aus um " + d.ShutdownAt.In(loc).Format("15:04")
+		s.Shutdown = "Shuts down at " + d.ShutdownAt.In(loc).Format("15:04")
 	}
 	return s
 }
 
-// Layout: Kennung der Kinder und Geräte. Ändert sie sich, wird die Anzeige
-// neu aufgebaut; sonst werden nur Texte erneuert (offene Auswahllisten
-// bleiben dann offen).
+// Layout: identifies the children and devices. If it changes, the display is rebuilt;
+// otherwise only texts are refreshed (open drop-down lists then stay open).
 func Layout(children []parent.ChildView) string {
 	var b strings.Builder
 	for _, c := range children {
@@ -138,10 +140,10 @@ func Layout(children []parent.ChildView) string {
 	return b.String()
 }
 
-// Tooltip: Kurzüberblick für das Kontrollleisten-Symbol.
+// Tooltip: short overview for the system tray icon.
 func Tooltip(children []parent.ChildView) string {
 	if len(children) == 0 {
-		return "Hearthguard – noch keine Kinder angelegt"
+		return "Hearthguard – no children added yet"
 	}
 	lines := []string{"Hearthguard"}
 	for _, c := range children {
@@ -150,11 +152,11 @@ func Tooltip(children []parent.ChildView) string {
 	return strings.Join(lines, "\n")
 }
 
-// Notice: Benachrichtigung für die Eltern.
+// Notice: notification for the parents.
 type Notice struct{ Title, Text string }
 
-// Merge fasst mehrere Benachrichtigungen zu einer zusammen (die Kontrollleiste
-// zeigt meist nur die letzte an).
+// Merge combines several notifications into one (the system tray usually shows only the
+// last one).
 func Merge(n []Notice) (Notice, bool) {
 	switch len(n) {
 	case 0:
@@ -169,8 +171,8 @@ func Merge(n []Notice) (Notice, bool) {
 	return Notice{"Hearthguard", strings.Join(texts, "\n")}, true
 }
 
-// Notices vergleicht zwei Stände und meldet, was neu passiert ist: Zeit
-// aufgebraucht, Gerät nicht mehr erreichbar (war vorher erreichbar).
+// Notices compares two states and reports what is new: time used up, device no longer
+// reachable (it was reachable before).
 func Notices(prev, cur []parent.ChildView) []Notice {
 	before := map[string]parent.ChildView{}
 	devBefore := map[string]parent.DeviceView{}
@@ -184,27 +186,27 @@ func Notices(prev, cur []parent.ChildView) []Notice {
 	for _, c := range cur {
 		p, ok := before[c.ID]
 		if ok && p.Remaining > 0 && c.Remaining == 0 && !c.Blocked && !c.OutsideWindow {
-			out = append(out, Notice{"Zeit ist um", c.Name + " hat die Bildschirmzeit für heute aufgebraucht."})
+			out = append(out, Notice{"Time is up", c.Name + " has used up today's screen time."})
 		}
 		for _, d := range c.Devices {
 			if p, ok := devBefore[d.ID]; ok && p.Err == "" && p.Status != nil && d.Err != "" {
-				out = append(out, Notice{"Gerät nicht erreichbar", d.Name + " (" + c.Name + ") antwortet nicht. " +
-					"Die Regeln gelten dort weiter; ausgeschaltet oder vom Netz getrennt?"})
+				out = append(out, Notice{"Device not reachable", d.Name + " (" + c.Name + ") is not responding. " +
+					"The rules still apply there; is it switched off or disconnected?"})
 			}
 		}
 	}
 	return out
 }
 
-// LoadBar: eine Zeile der Auslastungsanzeige.
+// LoadBar: one line of the load display.
 type LoadBar struct {
 	Label   string
 	Percent int    // 0–100
-	Text    string // z. B. „6,1 von 16 GB“
+	Text    string // e.g. "6.1 of 16 GB"
 }
 
-// Loads: Anzeige der Auslastung (leer, wenn unbekannt). Nicht messbare
-// Werte (Grafikkarte ohne Schnittstelle) fehlen.
+// Loads: load display (empty if unknown). Values that cannot be measured (graphics card
+// without an interface) are left out.
 func Loads(l *protocol.Load) []LoadBar {
 	if l == nil {
 		return nil
@@ -219,29 +221,29 @@ func Loads(l *protocol.Load) []LoadBar {
 	for _, b := range []struct {
 		label string
 		v     float64
-	}{{"Prozessor", l.CPU}, {"Grafikkarte", l.GPU}} {
+	}{{"CPU", l.CPU}, {"Graphics card", l.GPU}} {
 		if b.v >= 0 {
 			p := int(math.Round(b.v))
 			out = append(out, LoadBar{b.label, p, fmt.Sprintf("%d %%", p)})
 		}
 	}
 	if l.MemTotal > 0 {
-		out = append(out, LoadBar{"Arbeitsspeicher", pct(l.MemUsed, l.MemTotal), gb(l.MemUsed, l.MemTotal)})
+		out = append(out, LoadBar{"Memory", pct(l.MemUsed, l.MemTotal), gb(l.MemUsed, l.MemTotal)})
 	}
 	if l.VRAMTotal > 0 {
-		out = append(out, LoadBar{"Grafikspeicher", pct(l.VRAMUsed, l.VRAMTotal), gb(l.VRAMUsed, l.VRAMTotal)})
+		out = append(out, LoadBar{"Video memory", pct(l.VRAMUsed, l.VRAMTotal), gb(l.VRAMUsed, l.VRAMTotal)})
 	}
 	return out
 }
 
 func gb(used, total uint64) string {
 	f := func(b uint64) string {
-		return strings.Replace(fmt.Sprintf("%.1f", float64(b)/(1<<30)), ".", ",", 1)
+		return fmt.Sprintf("%.1f", float64(b)/(1<<30))
 	}
-	return f(used) + " von " + f(total) + " GB"
+	return f(used) + " of " + f(total) + " GB"
 }
 
-// LoadLine: Auslastung in einer Zeile (Kommandozeile).
+// LoadLine: load in a single line (command line).
 func LoadLine(l *protocol.Load) string {
 	var parts []string
 	for _, b := range Loads(l) {

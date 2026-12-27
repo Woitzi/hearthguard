@@ -9,19 +9,18 @@ import (
 	"github.com/Woitzi/hearthguard/internal/fsutil"
 )
 
-// Autostart: Eintrag in ~/.config/autostart, mit dem die Eltern-App bei der
-// Anmeldung im Hintergrund startet (derselbe wie von desktop/installieren.sh).
+// Autostart: entry in ~/.config/autostart that starts the parent app in the background at
+// login (the same one desktop/install.sh creates).
 
 func autostartFile() (string, error) {
 	dir, err := os.UserConfigDir()
 	return filepath.Join(dir, "autostart", "hearthguard.desktop"), err
 }
 
-// appPath: Datei, die man zum Starten der App aufruft. Im AppImage ist das
-// die AppImage-Datei selbst – das laufende Programm liegt dort nur in einem
-// Ordner, der beim Beenden verschwindet. APPDIR wird geprüft, weil ein anderes
-// AppImage (z. B. ein Terminal), aus dem die App gestartet wurde, beide
-// Variablen vererbt.
+// appPath: the file to run to start the app. In an AppImage that is the AppImage file
+// itself – the running program only lives in a folder that disappears on exit. APPDIR
+// is checked because a different AppImage (e.g. a terminal) from which the app was
+// started passes on both variables.
 func appPath(exe string, getenv func(string) string) string {
 	img, dir := getenv("APPIMAGE"), getenv("APPDIR")
 	if img != "" && dir != "" && strings.HasPrefix(exe, strings.TrimSuffix(dir, "/")+"/") {
@@ -30,17 +29,17 @@ func appPath(exe string, getenv func(string) string) string {
 	return exe
 }
 
-// Autostart: Startet die App bei der Anmeldung?
+// Autostart: does the app start at login?
 func Autostart() bool {
 	file, err := autostartFile()
 	if err != nil {
 		return false
 	}
 	b, err := os.ReadFile(file)
-	return err == nil && !strings.Contains(string(b), "\nHidden=true") // so schaltet der Desktop Einträge ab
+	return err == nil && !strings.Contains(string(b), "\nHidden=true") // this is how the desktop switches entries off
 }
 
-// SetAutostart schaltet den Autostart ein oder aus.
+// SetAutostart switches autostart on or off.
 func SetAutostart(on bool) error {
 	file, err := autostartFile()
 	if err != nil {
@@ -63,9 +62,9 @@ func SetAutostart(on bool) error {
 }
 
 func autostartEntry(path string) string {
-	// Desktop-Eintrag: in Anführungszeichen sind " ` $ \ zu maskieren, der
-	// Rückstrich doppelt (Zeichenkette + Exec-Regel), % als %%.
+	// Desktop entry: inside quotes, " ` $ \ must be escaped, the backslash doubled
+	// (string + Exec rule), % as %%.
 	quoted := strings.NewReplacer(`\`, `\\\\`, `"`, `\\"`, "`", "\\\\`", `$`, `\\$`, `%`, `%%`).Replace(path)
 	return "[Desktop Entry]\nType=Application\nName=Hearthguard\nIcon=hearthguard\n" +
-		`Exec="` + quoted + `" --versteckt` + "\n"
+		`Exec="` + quoted + `" --hidden` + "\n"
 }

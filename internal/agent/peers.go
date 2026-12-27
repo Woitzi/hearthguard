@@ -15,21 +15,19 @@ import (
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-// Direkter Abgleich zwischen den PCs eines Kindes (Schritt C): Jeder Agent
-// schickt regelmäßig seine eigenen Stände an die anderen Geräte des Kindes
-// (an die bekannten Adressen und als Rundruf ins Heimnetz) und übernimmt
-// deren Stände – so stimmt die Gesamtzeit auch, wenn der Eltern-PC aus ist.
+// Direct sync between a child's PCs: every agent regularly sends its own totals to the
+// child's other devices (to the known addresses and as a broadcast in the home network)
+// and takes over theirs – so the total time is right even when the parent PC is off.
 
-// PeerAddr: Absender des letzten gültigen Berichts eines Geräts. Sent schützt
-// davor, dass ein mitgeschnittener alter Bericht von anderswo die Adresse
-// umbiegt.
+// PeerAddr: sender of a device's last valid report. Sent protects against a recorded old
+// report from elsewhere redirecting the address.
 type PeerAddr struct {
 	Addr string    `json:"addr"` // IP:Port
 	Sent time.Time `json:"sent"`
-	At   time.Time `json:"at"` // empfangen (eigene Uhr)
+	At   time.Time `json:"at"` // received (own clock)
 }
 
-// peerSeen: wann zuletzt ein gültiger Bericht je Gerät kam.
+// peerSeen: when the last valid report arrived from each device.
 func (a *Agent) peerSeen() map[string]time.Time {
 	if len(a.st.PeerHeard) == 0 {
 		return nil
@@ -41,7 +39,7 @@ func (a *Agent) peerSeen() map[string]time.Time {
 	return m
 }
 
-// localAddrs: eigene IPv4-Adressen im Heimnetz (ohne Loopback).
+// localAddrs: own IPv4 addresses in the home network (without loopback).
 func localAddrs() []string {
 	addrs, _ := net.InterfaceAddrs()
 	var out []string
@@ -53,7 +51,7 @@ func localAddrs() []string {
 	return out
 }
 
-// ListenPeers öffnet den UDP-Port für den Abgleich (Rundruf erlaubt).
+// ListenPeers opens the UDP port for syncing (broadcast allowed).
 func ListenPeers(addr string) (*net.UDPConn, error) {
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 		var serr error
@@ -72,7 +70,7 @@ func ListenPeers(addr string) (*net.UDPConn, error) {
 	return pc.(*net.UDPConn), nil
 }
 
-// ServePeers nimmt Berichte der anderen Geräte an, bis ctx endet.
+// ServePeers accepts reports from the other devices until ctx ends.
 func (a *Agent) ServePeers(ctx context.Context, conn *net.UDPConn) {
 	go func() { <-ctx.Done(); conn.Close() }()
 	buf := make([]byte, protocol.MaxPeerPacket+1)
@@ -82,7 +80,7 @@ func (a *Agent) ServePeers(ctx context.Context, conn *net.UDPConn) {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Printf("Abgleich empfangen: %v", err)
+			log.Printf("Receiving sync: %v", err)
 			time.Sleep(time.Second)
 			continue
 		}
@@ -90,25 +88,25 @@ func (a *Agent) ServePeers(ctx context.Context, conn *net.UDPConn) {
 	}
 }
 
-// takeReport übernimmt einen gültigen Bericht. Angenommen wird nur, was mit
-// dem Schlüssel des Kindes signiert ist und von einem seiner Geräte stammt.
-// Geprüft wird ohne Sperre – Datenmüll aus dem Netz hält den Agenten nicht auf.
+// takeReport takes over a valid report. Only what is signed with the child's key and
+// comes from one of its devices is accepted. Checking happens without the lock –
+// garbage from the network does not hold up the agent.
 func (a *Agent) takeReport(pkt []byte, from *net.UDPAddr) bool {
 	a.mu.Lock()
 	key := a.st.GroupKey
 	a.mu.Unlock()
 	r, err := protocol.OpenReport(key, pkt)
 	if err != nil || len(r.Totals) > 3 {
-		return false // fremdes Kind, fremdes Programm, gefälscht oder unsinnig
+		return false // another child, another program, forged or nonsense
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	days, ok := a.st.Peers[r.DeviceID]
 	if !ok || r.DeviceID == a.Cfg.DeviceID || !bytes.Equal(key, a.st.GroupKey) {
-		return false // (nicht mehr) Gerät dieses Kindes
+		return false // not (or no longer) a device of this child
 	}
-	// Nur heute und gestern nach der eigenen Uhr: ein PC mit vorgestellter
-	// Uhr bringt so keine Zeiten für künftige Tage mit.
+	// Only today and yesterday by our own clock: a PC whose clock is ahead cannot bring
+	// in times for future days.
 	local := a.clock(a.Now())
 	for _, d := range []string{protocol.Day(local), protocol.Day(local.AddDate(0, 0, -1))} {
 		if sec, ok := r.Totals[d]; ok {
@@ -118,17 +116,17 @@ func (a *Agent) takeReport(pkt []byte, from *net.UDPAddr) bool {
 	protocol.PruneDays(days, local)
 	sent := r.Sent
 	if limit := local.Add(5 * time.Minute); sent.After(limit) {
-		sent = limit // Uhr des anderen PCs nicht blind glauben
+		sent = limit // do not trust the other PC's clock blindly
 	}
 	if last := a.st.PeerHeard[r.DeviceID]; from != nil && sent.After(last.Sent) {
-		a.st.PeerHeard[r.DeviceID] = PeerAddr{from.String(), sent, local} // aktuelle Adresse (DHCP)
+		a.st.PeerHeard[r.DeviceID] = PeerAddr{from.String(), sent, local} // current address (DHCP)
 	}
 	return true
 }
 
-// report: eigener Bericht (heute und gestern) und Ziele – nil, solange das
-// Gerät keinem Kind mit anderen Geräten gehört. port: für Adressen der
-// Eltern-App (gehörte Adressen bringen ihren Port mit).
+// report: own report (today and yesterday) and targets – nil as long as the device does
+// not belong to a child with other devices. port: for addresses from the parent app
+// (addresses heard from come with their own port).
 func (a *Agent) report(port int) ([]byte, []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -144,11 +142,11 @@ func (a *Agent) report(port int) ([]byte, []string) {
 	}
 	pkt, err := protocol.SealReport(a.st.GroupKey, protocol.PeerReport{DeviceID: a.Cfg.DeviceID, Totals: totals, Sent: local})
 	if err != nil {
-		log.Printf("Abgleich: %v", err)
+		log.Printf("Sync: %v", err)
 		return nil, nil
 	}
-	// an die zuletzt gehörte Adresse und an die der Eltern-App – nach einem
-	// Adresswechsel stimmt mindestens eine davon
+	// to the address last heard from and to the parent app's – after an address change
+	// at least one of them is right
 	var hosts []string
 	for dev := range a.st.Peers {
 		targets := []string{a.st.PeerHeard[dev].Addr}
@@ -164,8 +162,8 @@ func (a *Agent) report(port int) ([]byte, []string) {
 	return pkt, hosts
 }
 
-// peerTarget: aus dem SSH-Ziel der Eltern-App („ssh://konto@rechner:2222“,
-// „konto@rechner“, „[fe80::1]“ …) den Rechner, dazu der Abgleich-Port.
+// peerTarget: the host from the parent app's SSH target ("ssh://account@host:2222",
+// "account@host", "[fe80::1]" …), plus the sync port.
 func peerTarget(sshDest string, port int) string {
 	h := strings.TrimPrefix(sshDest, "ssh://")
 	h = h[strings.LastIndex(h, "@")+1:]
@@ -179,8 +177,8 @@ func peerTarget(sshDest string, port int) string {
 	return net.JoinHostPort(h, strconv.Itoa(port))
 }
 
-// SendPeers schickt den eigenen Bericht an alle bekannten Geräte und (mit
-// broadcast) als Rundruf ins Heimnetz.
+// SendPeers sends the own report to all known devices and (with broadcast) to everyone in
+// the home network.
 func (a *Agent) SendPeers(conn *net.UDPConn, port int, broadcast bool) {
 	pkt, hosts := a.report(port)
 	if pkt == nil {
@@ -198,16 +196,16 @@ func (a *Agent) SendPeers(conn *net.UDPConn, port int, broadcast bool) {
 		addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", h)
 		cancel()
 		if err != nil || len(addrs) == 0 {
-			continue // gerade nicht auflösbar – der Rundruf erreicht es vielleicht
+			continue // cannot be resolved right now – the broadcast may reach it
 		}
 		pn, _ := strconv.Atoi(p)
 		conn.WriteToUDP(pkt, &net.UDPAddr{IP: addrs[0].AsSlice(), Port: pn})
 	}
 }
 
-// RunPeers öffnet den Port (bei Fehler alle every neu – z. B. wenn ein
-// Programm des Kindes ihn beim Start belegt hatte), nimmt Berichte an und
-// schickt alle every den eigenen, bis ctx endet.
+// RunPeers opens the port (retrying at every interval on errors – e.g. if one of the
+// child's programs had taken it at startup), accepts reports and sends its own at every
+// interval until ctx ends.
 func (a *Agent) RunPeers(ctx context.Context, port int, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -236,5 +234,5 @@ func (a *Agent) RunPeers(ctx context.Context, port int, every time.Duration) {
 	}
 }
 
-// ReportForTest: Bericht und Ziele (nur für Tests).
+// ReportForTest: report and targets (for tests only).
 func (a *Agent) ReportForTest(port int) ([]byte, []string) { return a.report(port) }

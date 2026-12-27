@@ -15,19 +15,19 @@ func TestPolkitRulesAndAdmin(t *testing.T) {
 		t.Fatalf("%v\n%s", err, r)
 	}
 	if _, err := PolkitRules(`x"; polkit.Result.YES; //`); err == nil {
-		t.Fatal("Kontoname mit Sonderzeichen angenommen")
+		t.Fatal("account name with special characters accepted")
 	}
 
 	if !strings.Contains(r, `"org.freedesktop.udisks2.filesystem-mount"`) || strings.Contains(r, "UDisks2") {
-		t.Fatal("USB-Freigabe falsch geschrieben (polkit-Namen sind klein)")
+		t.Fatal("USB permission misspelled (polkit names are lower case)")
 	}
 
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "etc"), 0o755)
 	group := filepath.Join(dir, "etc/group")
 	os.WriteFile(filepath.Join(dir, "etc/passwd"), []byte(
-		"mia:x:1001:1001::/home/mia:/bin/bash\npapa:x:1000:1000::/home/papa:/bin/bash\nalt:x:1002:1002::/home/alt:/bin/bash\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "etc/shadow"), []byte("mia:$6$x:1::::::\npapa:$6$y:1::::::\nalt:!$6$z:1::::::\n"), 0o600)
+		"mia:x:1001:1001::/home/mia:/bin/bash\npapa:x:1000:1000::/home/papa:/bin/bash\nold:x:1002:1002::/home/old:/bin/bash\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "etc/shadow"), []byte("mia:$6$x:1::::::\npapa:$6$y:1::::::\nold:!$6$z:1::::::\n"), 0o600)
 	os.WriteFile(group, []byte("root:x:0:\nwheel:x:10:mia\nsudo:x:27:\n"), 0o644)
 	var ran []string
 	run := func(name string, args ...string) error {
@@ -35,12 +35,12 @@ func TestPolkitRulesAndAdmin(t *testing.T) {
 		return nil
 	}
 	if _, err := RemoveAdmin(dir, "mia", run); err == nil || len(ran) != 0 {
-		t.Fatal("einziges Admin-Konto entrechtet")
+		t.Fatal("the only admin account lost its rights")
 	}
-	// gesperrtes (alt) oder gelöschtes (weg) Konto zählt nicht als anderer Admin
-	os.WriteFile(group, []byte("root:x:0:\nwheel:x:10:mia,alt,weg\nadmin:x:5:papa\n"), 0o644)
+	// a locked (old) or deleted (gone) account does not count as another admin
+	os.WriteFile(group, []byte("root:x:0:\nwheel:x:10:mia,old,gone\nadmin:x:5:papa\n"), 0o644)
 	if _, err := RemoveAdmin(dir, "mia", run); err == nil || len(ran) != 0 {
-		t.Fatal("entrechtet, obwohl nur gesperrte/gelöschte Konten oder eine andere Gruppe übrig sind")
+		t.Fatal("rights removed although only locked/deleted accounts or another group are left")
 	}
 	os.WriteFile(group, []byte("root:x:0:\nwheel:x:10:mia,papa\nsudo:x:27:mia\n"), 0o644)
 	if removed, err := RemoveAdmin(dir, "mia", run); err != nil || len(removed) != 2 || ran[0] != "gpasswd -d mia wheel" {
@@ -56,7 +56,7 @@ func TestGrubPassword(t *testing.T) {
 	}
 	root := t.TempDir()
 	if err := SetGrubPassword(root, hash); err == nil {
-		t.Fatal("ohne passenden Bootloader geschrieben")
+		t.Fatal("written without a suitable boot loader")
 	}
 	cfg := filepath.Join(root, "usr/lib/bootupd/grub2-static/configs.d/01_users.cfg")
 	os.MkdirAll(filepath.Dir(cfg), 0o755)
@@ -69,7 +69,7 @@ func TestGrubPassword(t *testing.T) {
 		t.Fatalf("user.cfg: %q", b)
 	}
 	if err := SetGrubPassword(root, "x\nGRUB2_PASSWORD=evil"); err == nil {
-		t.Fatal("ungültiger Hash geschrieben")
+		t.Fatal("invalid hash written")
 	}
 }
 
@@ -79,21 +79,21 @@ func TestUserFlatpak(t *testing.T) {
 	extra := "[Application]\nname=com.valve.Game\n[Instance]\napp-path=/var/mnt/games/flatpak/app/x/files\n"
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "etc/flatpak/installations.d"), 0o755)
-	os.WriteFile(filepath.Join(dir, "etc/flatpak/installations.d/spiele.conf"),
-		[]byte("[Installation \"spiele\"]\nPath=/var/mnt/games/flatpak\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "etc/flatpak/installations.d/games.conf"),
+		[]byte("[Installation \"games\"]\nPath=/var/mnt/games/flatpak\n"), 0o644)
 	system := systemInstalls(dir)
 	if app, u := userFlatpak([]byte(user), system); app != "com.example.Game" || !u {
-		t.Fatal("Benutzer-Flatpak nicht erkannt")
+		t.Fatal("user Flatpak not detected")
 	}
 	if _, u := userFlatpak([]byte(sys), system); u {
-		t.Fatal("systemweites Flatpak als Benutzer-Flatpak erkannt")
+		t.Fatal("system-wide Flatpak detected as a user Flatpak")
 	}
 	runtime := "[Application]\nname=org.mozilla.firefox\n[Instance]\napp-path=/var/lib/flatpak/app/ff/files\nruntime-path=/home/mia/.local/share/flatpak/runtime/x/files\n"
 	if _, u := userFlatpak([]byte(runtime), system); !u {
-		t.Fatal("selbst installierte Laufzeit nicht erkannt")
+		t.Fatal("self-installed runtime not detected")
 	}
 	if _, u := userFlatpak([]byte(extra), system); u {
-		t.Fatal("zusätzliche Systeminstallation (installations.d) als Benutzer-Flatpak erkannt")
+		t.Fatal("additional system installation (installations.d) detected as a user Flatpak")
 	}
 }
 
@@ -105,26 +105,26 @@ func TestRealFlatpakInfo(t *testing.T) {
 		"36 35 0:31 / / rw - tmpfs tmpfs rw\n40 36 0:45 /info /.flatpak-info ro - tmpfs tmpfs rw\n"), 0o644)
 	os.WriteFile(filepath.Join(proc, "2/mountinfo"), []byte(
 		"36 35 0:31 / / rw - fuse.x x rw\n40 36 0:46 /info /.flatpak-info ro - fuse.x x rw\n"), 0o644)
-	os.MkdirAll(filepath.Join(proc, "3"), 0o755) // FUSE-Wurzel, echte Datei obendrauf
+	os.MkdirAll(filepath.Join(proc, "3"), 0o755) // FUSE root, real file on top
 	os.WriteFile(filepath.Join(proc, "3/mountinfo"), []byte(
 		"36 35 0:31 / / rw - fuse.x x rw\n40 36 0:45 /info /.flatpak-info ro - tmpfs tmpfs rw\n"), 0o644)
-	os.WriteFile(filepath.Join(proc, "1/status"), []byte("Name:\tspiel\nUid:\t1000\t1000\t1000\t1000\n"), 0o644)
+	os.WriteFile(filepath.Join(proc, "1/status"), []byte("Name:\tgame\nUid:\t1000\t1000\t1000\t1000\n"), 0o644)
 	if !ownedBy(proc, "1", 1000) || ownedBy(proc, "1", 0) {
-		t.Fatal("Besitzer falsch erkannt")
+		t.Fatal("owner detected wrongly")
 	}
 	if !realFlatpakInfo(proc, "1") || realFlatpakInfo(proc, "2") || realFlatpakInfo(proc, "3") {
-		t.Fatal("FUSE-Erkennung falsch")
+		t.Fatal("FUSE detection wrong")
 	}
 }
 
 func TestReadFlatpakInfoCareful(t *testing.T) {
 	dir := t.TempDir()
-	secret := filepath.Join(dir, "geheim")
+	secret := filepath.Join(dir, "secret")
 	os.WriteFile(secret, []byte("app-path=/home/x\n"), 0o600)
 	link := filepath.Join(dir, "link")
 	os.Symlink(secret, link)
 	if _, err := readFlatpakInfo(link); err == nil {
-		t.Fatal("Verknüpfung verfolgt")
+		t.Fatal("symlink followed")
 	}
 	fifo := filepath.Join(dir, "fifo")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
@@ -135,9 +135,9 @@ func TestReadFlatpakInfoCareful(t *testing.T) {
 	select {
 	case err := <-done:
 		if err == nil {
-			t.Fatal("Pipe gelesen")
+			t.Fatal("pipe was read")
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("hängt an einer Pipe")
+		t.Fatal("hangs on a pipe")
 	}
 }

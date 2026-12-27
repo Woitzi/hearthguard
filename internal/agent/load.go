@@ -14,14 +14,14 @@ import (
 	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
-// loadMeter misst die Auslastung, wenn die Eltern-App danach fragt. Die CPU
-// ist der Durchschnitt seit der letzten Messung (bei der Ansicht „Auslastung“
-// fragt die App alle paar Sekunden).
+// loadMeter measures the load when the parent app asks for it. The CPU value is the
+// average since the last measurement (while the load panel is open, the app asks every
+// few seconds).
 type loadMeter struct {
 	mu              sync.Mutex
-	root            string // "" = echtes System (Tests: Ordner mit proc/ und sys/)
+	root            string // "" = real system (tests: folder with proc/ and sys/)
 	idle, total     uint64
-	at              time.Time // Zeitpunkt von idle/total
+	at              time.Time // time of idle/total
 	nvidia, checked bool
 }
 
@@ -32,8 +32,8 @@ func (m *loadMeter) read() *protocol.Load {
 	defer m.mu.Unlock()
 	l := &protocol.Load{CPU: -1, GPU: -1}
 	if m.root == "" && time.Since(m.at) > 10*time.Second {
-		// erste Messung oder lange keine (Anzeige war zu): kurz vergleichen,
-		// sonst käme der Durchschnitt seit der letzten Abfrage heraus
+		// first measurement or none for a long time (panel was closed): compare briefly,
+		// otherwise the result would be the average since the last query
 		m.idle, m.total, _ = cpuTimes(m.path("/proc/stat"))
 		time.Sleep(250 * time.Millisecond)
 	}
@@ -49,7 +49,7 @@ func (m *loadMeter) read() *protocol.Load {
 	return l
 }
 
-// cpuTimes: Summe aller und der untätigen Takte aus /proc/stat.
+// cpuTimes: sum of all ticks and of the idle ticks from /proc/stat.
 func cpuTimes(path string) (idle, total uint64, ok bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -74,7 +74,7 @@ func cpuTimes(path string) (idle, total uint64, ok bool) {
 	return idle, total, true
 }
 
-// memInfo: Gesamt- und belegter Arbeitsspeicher (belegt = gesamt − verfügbar).
+// memInfo: total and used memory (used = total − available).
 func memInfo(path string) (total, used uint64) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -100,16 +100,16 @@ func memInfo(path string) (total, used uint64) {
 	return total, total - avail
 }
 
-// gpu: AMD (amdgpu) über sysfs, NVIDIA über nvidia-smi; bei mehreren zählt
-// die Karte mit dem meisten Grafikspeicher (die echte Grafikkarte, nicht die
-// Prozessorgrafik). Intel liefert keine einfache Auslastung – dann -1.
+// gpu: AMD (amdgpu) via sysfs, NVIDIA via nvidia-smi; with several, the card with the
+// most video memory counts (the real graphics card, not the integrated one). Intel offers
+// no simple load value – then -1.
 func (m *loadMeter) gpu(l *protocol.Load) {
 	cards, _ := filepath.Glob(m.path("/sys/class/drm/card[0-9]*/device/gpu_busy_percent"))
 	for _, busyFile := range cards {
 		dir := filepath.Dir(busyFile)
 		total := readUint(filepath.Join(dir, "mem_info_vram_total"))
 		if total < l.VRAMTotal {
-			continue // die größte Karte zählt (Zusatzkarte statt Prozessorgrafik)
+			continue // the largest card counts (dedicated card instead of integrated graphics)
 		}
 		l.GPU = float64(min(readUint(busyFile), 100))
 		l.VRAMTotal, l.VRAMUsed = total, readUint(filepath.Join(dir, "mem_info_vram_used"))
@@ -138,7 +138,7 @@ func (m *loadMeter) gpu(l *protocol.Load) {
 		return
 	}
 	num := func(s string) uint64 { n, _ := strconv.ParseUint(strings.TrimSpace(s), 10, 64); return n }
-	if total := num(f[2]) << 20; total > l.VRAMTotal { // MiB; NVIDIA-Karte neben Prozessorgrafik
+	if total := num(f[2]) << 20; total > l.VRAMTotal { // MiB; NVIDIA card next to integrated graphics
 		l.GPU, l.VRAMUsed, l.VRAMTotal = float64(min(num(f[0]), 100)), num(f[1])<<20, total
 	}
 }

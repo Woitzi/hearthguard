@@ -1,5 +1,5 @@
 [Unit]
-Description=Hearthguard-Agent (Kinderschutz)
+Description=Hearthguard agent (parental controls)
 After=network-online.target systemd-logind.service
 Wants=network-online.target
 
@@ -7,7 +7,7 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/hearthguard-agent run
 Restart=always
 RestartSec=5
-# Hängt der Agent, startet systemd ihn neu (er meldet sich bei jedem Prüfschritt)
+# If the agent hangs, systemd restarts it (it reports in on every check)
 WatchdogSec=120
 NotifyAccess=main
 StateDirectory=hearthguard

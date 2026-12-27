@@ -26,7 +26,7 @@ func TestSetupThenUninstall(t *testing.T) {
 	}
 	var calls []string
 	run := func(n string, a ...string) error { calls = append(calls, n+" "+strings.Join(a, " ")); return nil }
-	foreign := "ssh-ed25519 BBBBfremd papa\n"
+	foreign := "ssh-ed25519 BBBBforeign papa\n"
 	put("/root/.ssh/authorized_keys", foreign)
 	put("/etc/grub.d/01_users", "user.cfg")
 	put("/boot/grub2/x", "")
@@ -46,20 +46,20 @@ func TestSetupThenUninstall(t *testing.T) {
 	}
 	for _, p := range []string{BinPath, "/etc/hearthguard", unitPath, sshdDropIn, polkitRule, stateDir, grubUserCfg} {
 		if _, err := os.Stat(filepath.Join(root, p)); !os.IsNotExist(err) {
-			t.Errorf("%s ist noch da", p)
+			t.Errorf("%s is still there", p)
 		}
 	}
 	if b, _ := os.ReadFile(filepath.Join(root, "/root/.ssh/authorized_keys")); string(b) != foreign {
-		t.Errorf("fremder Schlüssel verändert: %q", b)
+		t.Errorf("foreign key changed: %q", b)
 	}
 	stop := slices.Index(calls, "systemctl stop hearthguard-agent.service")
 	unlock := slices.Index(calls, "usermod --expiredate  "+me.Username)
 	if stop < 0 || unlock < stop {
-		t.Errorf("erst Dienst beenden, dann Konto entsperren: %v", calls)
+		t.Errorf("stop the service first, then unlock the account: %v", calls)
 	}
-	// ein zweites Mal ist harmlos
+	// a second time is harmless
 	if err := Uninstall(root, run, io.Discard); err != nil {
-		t.Errorf("zweiter Lauf: %v", err)
+		t.Errorf("second run: %v", err)
 	}
 }
 
@@ -71,19 +71,19 @@ func TestUninstallStopsWhenUnlockFails(t *testing.T) {
 	}
 	run := func(n string, _ ...string) error {
 		if n == "usermod" {
-			return errors.New("passwd gesperrt")
+			return errors.New("passwd locked")
 		}
 		return nil
 	}
 	if Uninstall(root, run, io.Discard) == nil {
-		t.Fatal("Fehler nicht gemeldet")
+		t.Fatal("error not reported")
 	}
 	for _, p := range []string{BinPath, ConfigPath, unitPath, sshdDropIn} {
 		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
-			t.Errorf("%s fehlt für den zweiten Versuch", p)
+			t.Errorf("%s is missing for the second attempt", p)
 		}
 	}
-	// doch wieder einrichten: die steckengebliebene Deinstallation ist vergessen
+	// set up again after all: the stuck uninstall is forgotten
 	state := filepath.Join(root, stateDir, "state.json")
 	os.MkdirAll(filepath.Dir(state), 0o755)
 	os.WriteFile(state, []byte(`{"removing":true}`), 0o600)
@@ -91,7 +91,7 @@ func TestUninstallStopsWhenUnlockFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(state); !os.IsNotExist(err) {
-		t.Error("Deinstallation würde nach neuem Einrichten fortgesetzt")
+		t.Error("uninstall would be continued after a new setup")
 	}
 }
 
@@ -101,17 +101,17 @@ func TestUninstallKeepsForeignGrubConfig(t *testing.T) {
 	os.MkdirAll(filepath.Dir(file), 0o755)
 	os.WriteFile(file, []byte("GRUB2_PASSWORD=x\nset timeout=5\n"), 0o600)
 	if removeGrubPassword(root) == nil {
-		t.Error("eigene Einträge nicht gemeldet")
+		t.Error("own entries not reported")
 	}
 	if _, err := os.Stat(file); err != nil {
-		t.Error("fremde user.cfg gelöscht")
+		t.Error("foreign user.cfg deleted")
 	}
 }
 
-// Beschädigte Einstellungen oder ein gelöschtes Kinderkonto dürfen das
-// Entfernen nicht blockieren (usermod schlägt dort immer fehl).
+// Damaged settings or a deleted child account must not block the removal (usermod always
+// fails there).
 func TestUninstallWithoutAccount(t *testing.T) {
-	for name, cfg := range map[string]string{"beschädigt": "{", "Konto weg": `{"user":"gibtsnicht-hg"}`} {
+	for name, cfg := range map[string]string{"damaged": "{", "account gone": `{"user":"no-such-account-hg"}`} {
 		root := t.TempDir()
 		for _, p := range []string{ConfigPath, BinPath, unitPath} {
 			f := filepath.Join(root, p)
@@ -120,7 +120,7 @@ func TestUninstallWithoutAccount(t *testing.T) {
 		}
 		run := func(n string, _ ...string) error {
 			if n == "usermod" {
-				return errors.New("Konto gibt es nicht")
+				return errors.New("account does not exist")
 			}
 			return nil
 		}
@@ -128,7 +128,7 @@ func TestUninstallWithoutAccount(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if _, err := os.Stat(filepath.Join(root, BinPath)); !os.IsNotExist(err) {
-			t.Errorf("%s: nicht entfernt", name)
+			t.Errorf("%s: not removed", name)
 		}
 	}
 }

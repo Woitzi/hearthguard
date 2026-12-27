@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Baut die Eltern-App (Qt) und die beiden Kommandozeilen-Programme nach dist/.
-# Die App braucht Qt-6-Entwicklerdateien und einen C++-Compiler. Auf Bazzite und
-# anderen Atomic-Systemen in einer Distrobox bauen (einmalig einrichten):
+# Builds the parent app (Qt) and the two command-line programs into dist/.
+# The app needs the Qt 6 development files and a C++ compiler. On Bazzite and
+# other atomic systems build in a Distrobox (set up once):
 #   distrobox create -n hearthguard-build -i registry.fedoraproject.org/fedora:latest
 #   distrobox enter hearthguard-build -- sudo dnf install -y qt6-qtbase-devel gcc-c++ golang
-# Danach: desktop/bauen.sh   (erkennt die Box selbst)
+# Then: desktop/build.sh   (finds the box by itself)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=${GOTOOLCHAIN:-go1.27.5}
 if ! pkg-config --exists Qt6Widgets 2>/dev/null && command -v distrobox >/dev/null; then
-  exec distrobox enter hearthguard-build -- "$PWD/desktop/bauen.sh"
+  exec distrobox enter hearthguard-build -- "$PWD/desktop/build.sh"
 fi
 mkdir -p dist
-# ohne cgo: eigenständige Programme, laufen auf jeder Linux-Distribution (auch ältere glibc, musl)
+# without cgo: self-contained programs that run on any Linux distribution (also older glibc, musl)
 CGO_ENABLED=0 go build -ldflags '-s -w' -o dist/ ./cmd/hearthguard ./cmd/hearthguard-agent
 (cd desktop && go build -ldflags '-s -w' -o ../dist/hearthguard-app .)
 ls -la dist/

@@ -24,19 +24,19 @@ func TestLoadMeter(t *testing.T) {
 	write("sys/class/drm/card1/device/mem_info_vram_used", "4294967296\n")
 
 	m := &loadMeter{root: root}
-	if l := m.read(); l.CPU != -1 { // erste Messung: noch kein Vergleich
-		t.Fatalf("CPU ohne Vergleich: %v", l.CPU)
+	if l := m.read(); l.CPU != -1 { // first measurement: nothing to compare yet
+		t.Fatalf("CPU without comparison: %v", l.CPU)
 	}
-	write("proc/stat", "cpu  250 0 150 900 0 0 0 0 0 0\n") // +200 belegt, +100 frei
+	write("proc/stat", "cpu  250 0 150 900 0 0 0 0 0 0\n") // +200 busy, +100 idle
 	l := m.read()
 	if int(l.CPU) != 66 || l.MemTotal != 16000000*1024 || l.MemUsed != 12000000*1024 {
-		t.Fatalf("CPU/RAM falsch: %+v", l)
+		t.Fatalf("wrong CPU/RAM: %+v", l)
 	}
 	if l.GPU != 87 || l.VRAMUsed != 4<<30 || l.VRAMTotal != 16<<30 {
-		t.Fatalf("Grafikkarte falsch (größte Karte zählt): %+v", l)
+		t.Fatalf("wrong graphics card (the largest card counts): %+v", l)
 	}
-	// echtes System: nur dass nichts abstürzt (Werte zur Kontrolle im Log)
+	// real system: only that nothing crashes (values in the log for checking)
 	real := &loadMeter{}
 	real.read()
-	t.Logf("dieser PC: %+v", *real.read())
+	t.Logf("this PC: %+v", *real.read())
 }

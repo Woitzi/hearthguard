@@ -1,147 +1,145 @@
-<h1 align="center"><img src="docs/wortmarke.png" alt="Hearthguard" width="640"></h1>
+<h1 align="center"><img src="docs/wordmark.png" alt="Hearthguard" width="640"></h1>
 
-[![Lizenz: GPL-3.0](https://img.shields.io/badge/Lizenz-GPL--3.0-blue)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-woitzi-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/woitzi)
 
-Kinderschutz für Linux: Vom Eltern-PC aus mehrere Kinder-PCs verwalten – Tageslimit,
-erlaubte Uhrzeiten, „+30 Minuten“, „Jetzt sperren“, Ausschalten per Timer.
-Gesteuert wird per **SSH**; der Schutz wirkt auch, wenn der Eltern-PC aus ist.
-Zuerst für Bazzite, dann für Fedora und alle systemd-Distributionen.
-Konzept und Fahrplan: [KONZEPT.md](KONZEPT.md).
+Parental controls for Linux: manage several child PCs from one parent PC – daily limit,
+allowed hours, "+30 minutes", "Lock now", timed shutdown.
+Everything is controlled over **SSH**; protection keeps working while the parent PC is off.
+Bazzite first, then Fedora and all systemd distributions.
+Concept and roadmap: [CONCEPT.md](CONCEPT.md).
 
-> **Stand:** Eltern-App (Qt) und Kommandozeile, Steuerung per SSH; Zeitlimits und Sperrzeiten, die PCs eines
-> Kindes gleichen ihre Zeit direkt ab (UDP 47474), auch wenn der Eltern-PC aus ist; Abriegeln (keine
-> Admin-Rechte, keine Installationen, Startmenü-Passwort).
-> Noch jung und nur auf Bazzite/Fedora erprobt – erst im Prüfmodus testen, Nutzung auf eigene Verantwortung.
->
-> *English: Hearthguard is a parental-control tool for Linux. A parent PC manages several child PCs over SSH
-> (time limits, bedtimes, remote lock/shutdown, install and program-start lock). The UI and docs are German for now.*
+> **Status:** parent app (Qt) and command line, controlled over SSH; time limits and bedtimes; the PCs of one
+> child sync their time directly (UDP 47474), even while the parent PC is off; lockdown (no admin rights,
+> no installing software, boot menu password).
+> Still young and only tried on Bazzite/Fedora – test with a dry run first, use at your own risk.
 
-> ⚠️ **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Kinder-PC
-> komplett blockieren – kein Programm startete mehr, auch nicht für den Admin. Ab 0.7.0 ist sie entfernt.
-> Betroffene PCs: neu einrichten (ersetzt den Agenten) oder dort `sudo systemctl disable --now hearthguard-agent`.
+> ⚠️ **Do not use agent versions 0.5.0 and 0.6.0:** their program-start lock could freeze the child PC
+> completely – no program would start any more, not even for the admin. It was removed in 0.7.0.
+> Affected PCs: run the setup again (replaces the agent), or run `sudo systemctl disable --now hearthguard-agent` there.
 
-## Bauen
+Since 0.7.0 the interface, all commands and all options are in English (`hearthguard` lists them).
+
+## Building
 
 ```sh
-desktop/bauen.sh          # App + Kommandozeile + Agent nach dist/ (Qt-Teil in der Distrobox, siehe Skript)
+desktop/build.sh          # app + command line + agent into dist/ (Qt part in a Distrobox, see the script)
 go test ./...
 ```
 
-## Eltern-App
+## Parent app
 
-**Als AppImage** (eine Datei, nichts zu installieren; 64-Bit-Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 oder neuer,
-`ssh` muss vorhanden sein; meldet Ubuntu/Debian `libOpenGL.so.0`: `sudo apt install libopengl0`). Bauen braucht nur podman:
+**As an AppImage** (one file, nothing to install; 64-bit Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 or newer,
+`ssh` must be available; if Ubuntu/Debian reports `libOpenGL.so.0`: `sudo apt install libopengl0`). Building only needs podman:
 
 ```sh
 packaging/appimage.sh                            # → dist/Hearthguard-x86_64.AppImage
-./dist/Hearthguard-x86_64.AppImage               # App starten
-./dist/Hearthguard-x86_64.AppImage cli status    # Kommandozeile
+./dist/Hearthguard-x86_64.AppImage               # start the app
+./dist/Hearthguard-x86_64.AppImage cli status    # command line
 ```
 
-Autostart: Rechtsklick auf das Symbol in der Kontrollleiste → „Bei der Anmeldung starten“. Wird die
-AppImage-Datei danach verschoben, den Haken einmal aus- und wieder einschalten.
+Autostart: right-click the system tray icon → "Start at login". If you move the AppImage file
+afterwards, switch the option off and on again once.
 
-**Oder fest installieren:**
+**Or install it:**
 
 ```sh
-desktop/installieren.sh               # nach ~/.local/bin, Eintrag im Startmenü
-desktop/installieren.sh --autostart   # zusätzlich bei der Anmeldung im Hintergrund starten
+desktop/install.sh               # to ~/.local/bin, with a start menu entry
+desktop/install.sh --autostart   # also start in the background at login
 ```
 
-Die App zeigt pro Kind Restzeit, Spielzeit und Geräte, mit Knöpfen für +15/+30/+60 Minuten,
-„Jetzt sperren“, Regeln (Tageslimit, Zeitfenster) und Ausschalten per Timer. Sie gleicht alle
-30 Sekunden ab, meldet „Zeit ist um“ und nicht erreichbare Geräte über die Kontrollleiste und
-läuft nach dem Schließen des Fensters dort weiter. „Kinder-PC einrichten“ überträgt den Agenten
-per SSH auf einen neuen Kinder-PC, richtet ihn dort mit sudo ein und ordnet ihn dem Kind zu
-(Admin-Konto und Passwort des Kinder-PCs werden abgefragt, nicht gespeichert). Voraussetzung:
-SSH ist auf dem Kinder-PC an (`sudo systemctl enable --now sshd`). Ohne SSH zeigt derselbe
-Dialog den Befehl zum Abtippen.
+For each child the app shows time left, play time and devices, with buttons for +15/+30/+60 minutes,
+"Lock now", rules (daily limit, time window) and timed shutdown. It syncs every 30 seconds, reports
+"Time is up" and unreachable devices through the system tray and keeps running there after you close
+the window. "Set up child PC" copies the agent to a new child PC over SSH, sets it up there with sudo
+and assigns it to the child (it asks for the admin account and password of the child PC and does not
+store the password). SSH must be enabled on the child PC (`sudo systemctl enable --now sshd`).
+Without SSH, the same dialog shows the command to type in.
 
-Beim Einrichten lässt sich der Kinder-PC zusätzlich **abriegeln** (Installieren, Systemeinstellungen,
-Uhrzeit, Firewall und Admin-Programme gesperrt; Admin-Rechte des Kinderkontos entfernen) und ein
-**Startmenü-Passwort** (GRUB) setzen. Abgeriegelt kann das Kind ein neues WLAN nur für sich selbst
-anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Kinder-PC klappt „Auslastung“ Prozessor, Grafikkarte und
-Speicher auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
+During setup you can also **lock down** the child PC (installing software, system settings, clock,
+firewall and admin programs blocked; admin rights removed from the child account) and set a
+**boot menu password** (GRUB). When locked down, the child can only add a new Wi-Fi network for
+itself – untick "available to all users" in the Wi-Fi dialog. For each child PC, "Load" shows CPU,
+graphics card and memory (updated every 3 seconds while expanded).
 
-**Konsole:** Je Kinder-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
-dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.
+**Console:** for each child PC, "Console" opens a terminal with SSH to that PC's admin account (e.g. to
+install something there); on the command line `hearthguard console DEVICE [ADMINACCOUNT]`.
 
-## Kinder-PC einrichten (einmalig, mit sudo)
+## Setting up a child PC (once, with sudo)
 
-Das Kind braucht ein **eigenes Konto ohne Administrator-Rechte** (nicht in `wheel`/`sudo`),
-sonst kann es Hearthguard abschalten. Auf dem Eltern-PC zeigt `hearthguard einrichten` den
-passenden Befehl samt Schlüssel. Dann `hearthguard-agent` auf den Kinder-PC kopieren und:
+The child needs its **own account without administrator rights** (not in `wheel`/`sudo`), otherwise
+it can switch Hearthguard off. On the parent PC, `hearthguard setup-command` shows the matching
+command including the key. Then copy `hearthguard-agent` to the child PC and run:
 
 ```sh
-sudo ./hearthguard-agent setup -user <kinderkonto> -key 'ssh-ed25519 AAAA… eltern@pc'
+sudo ./hearthguard-agent setup -user <childaccount> -key 'ssh-ed25519 AAAA… parent@pc'
 ```
 
-Das richtet ein:
+This sets up:
 
-| Was | Wo |
+| What | Where |
 |---|---|
-| Programm | `/usr/local/bin/hearthguard-agent` (auf Bazzite/Atomic beschreibbar) |
-| Dienst | `/etc/systemd/system/hearthguard-agent.service`, gestartet |
-| Konto und Geräte-ID | `/etc/hearthguard/agent.json` |
-| Eltern-Schlüssel, **nur** für Hearthguard-Befehle | `/root/.ssh/authorized_keys`: `command="/usr/local/bin/hearthguard-agent ssh",restrict …` |
-| root nur mit erzwungenem Befehl | `/etc/ssh/sshd_config.d/00-hearthguard.conf` |
-| SSH-Dienst an, Firewall offen | `systemctl enable --now sshd`, `firewall-cmd --add-service=ssh` |
+| Program | `/usr/local/bin/hearthguard-agent` (writable on Bazzite/Atomic) |
+| Service | `/etc/systemd/system/hearthguard-agent.service`, started |
+| Account and device ID | `/etc/hearthguard/agent.json` |
+| Parent key, for Hearthguard commands **only** | `/root/.ssh/authorized_keys`: `command="/usr/local/bin/hearthguard-agent ssh",restrict …` |
+| root only with a forced command | `/etc/ssh/sshd_config.d/00-hearthguard.conf` |
+| SSH service on, firewall open | `systemctl enable --now sshd`, `firewall-cmd --add-service=ssh` |
 
-Mehrfach ausführen ist harmlos (Geräte-ID bleibt gleich).
+Running it several times is harmless (the device ID stays the same). Add `-lock` for the lockdown,
+`-unlock` to lift it again and `-remove-admin` to take admin rights away from the child account.
 
-**Wieder entfernen:** in der App „Deinstallieren“ (ein PC) oder „Alle deinstallieren“, auf der Kommandozeile
-`hearthguard deinstallieren GERÄT` bzw. `hearthguard alle-deinstallieren ja`. Der Agent löscht dann Sperren, Dienst,
-Einstellungen, Startmenü-Passwort und den SSH-Zugang der Eltern-App; nicht erreichbare PCs bleiben eingetragen.
-Am Kinder-PC selbst geht es mit `sudo hearthguard-agent entfernen`. Der SSH-Dienst bleibt an, und entzogene
-Admin-Rechte bleiben entzogen, (zurückgeben: `sudo usermod -aG wheel KONTO`), ebenso ein vor 0.6.0
-gesetztes Startmenü-Passwort (`sudo rm /boot/grub2/user.cfg`). Agenten vor 0.6.0 zuerst über
-„Kinder-PC einrichten“ aktualisieren.
+**Removing it again:** "Uninstall" (one PC) or "Uninstall all" in the app, or `hearthguard uninstall DEVICE`
+and `hearthguard uninstall-all yes` on the command line. The agent then deletes the locks, the service, its
+settings, the boot menu password and the parent app's SSH access; PCs that cannot be reached stay registered.
+On the child PC itself, use `sudo hearthguard-agent uninstall`. The SSH service stays on, and removed admin
+rights stay removed (to give them back: `sudo usermod -aG wheel ACCOUNT`), as does a boot menu password set
+before 0.6.0 (`sudo rm /boot/grub2/user.cfg`). Update agents older than 0.6.0 with "Set up child PC" first.
 
-## Kommandozeile (Eltern-PC)
+## Command line (parent PC)
 
 ```sh
-hearthguard kind-neu Mia 90              # Kind mit 90 Minuten am Tag
-hearthguard regeln Mia 90 08:00 20:00    # plus erlaubtes Zeitfenster
-hearthguard geraet-neu kinder-pc Mia     # eingerichteten PC zuordnen (Name oder IP)
-hearthguard status                       # alles abgleichen und anzeigen
-hearthguard zeit Mia +30 | sperren Mia | freigeben Mia
-hearthguard aus kinder-pc 15 | aus-abbrechen kinder-pc
+hearthguard add-child Mia 90             # child with 90 minutes a day
+hearthguard rules Mia 90 08:00 20:00     # plus allowed time window
+hearthguard add-device child-pc Mia      # assign a PC that is set up (name or IP)
+hearthguard status                       # sync and show everything
+hearthguard time Mia +30 | lock Mia | unlock Mia
+hearthguard shutdown child-pc 15 | cancel-shutdown child-pc
 ```
 
-Daten: `~/.config/hearthguard/household.json`. Tageswechsel und Sperrzeiten richten sich nach
-der Zeitzone des Eltern-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Kinder-PCs übernehmen sie.
+Data: `~/.config/hearthguard/household.json`. Day changes and bedtimes follow the time zone of the
+parent PC (to override: `HEARTHGUARD_TZ=Europe/Berlin`); the child PCs adopt it.
 
-## Was der Agent tut
+## What the agent does
 
-| Ereignis | Wirkung |
+| Event | Effect |
 |---|---|
-| 5 / 1 Minute vor Ende | Desktop-Hinweis |
-| Zeit aufgebraucht, Sperrzeit oder „sperren“ | Konto wird gesperrt (Ablaufdatum, wirkt auch gegen Auto-Login) und abgemeldet – bei „sperren“ sofort |
-| „zeit +30“ oder „freigeben“ | Konto wird sofort wieder entsperrt |
-| „aus“ | Hinweise 5/1 Minute vorher, dann `systemctl poweroff` |
-| Eltern-PC aus | arbeitet mit den letzten Regeln weiter (Limit, Sperrzeit, Ausschalt-Termin) |
-| Zustandsdatei kaputt | sperrt vorsichtshalber, bis neue Regeln kommen |
+| 5 / 1 minute before the end | desktop notification |
+| time used up, bedtime or "lock" | the account is locked (expiry date, also works against auto-login) and logged out – immediately with "lock" |
+| "time +30" or "unlock" | the account is unlocked immediately |
+| "shutdown" | notifications 5/1 minute before, then `systemctl poweroff` |
+| parent PC off | keeps working with the last rules (limit, bedtime, scheduled shutdown) |
+| state file damaged | locks as a precaution until new rules arrive |
 
-Spiele werden über Steams Startprozess (`reaper SteamLaunch AppId=…`) erkannt.
-Testen ohne Eingriffe: `hearthguard-agent run -dry-run -config … -state … -socket …` (auch ohne root).
+Games are recognized by Steam's launch process (`reaper SteamLaunch AppId=…`).
+Testing without any effect: `hearthguard-agent run -dry-run -config … -state … -socket …` (also without root).
 
-## Mitmachen und Sicherheit
+## Contributing and security
 
-Fehler und Ideen gern als Issue. Sicherheitslücken (Wege, die Sperren zu umgehen) bitte nicht öffentlich,
-sondern über die private Meldefunktion von GitHub („Report a vulnerability“). Bekannte Grenzen stehen
-offen in [KONZEPT.md](KONZEPT.md) – Hearthguard schützt gegen Kinder, nicht gegen Profis mit Zeit und
-physischem Zugriff.
+Please report bugs and ideas as issues. Security problems (ways around the locks) should not be posted
+publicly; please use GitHub's private reporting ("Report a vulnerability"). Known limits are listed openly
+in [CONCEPT.md](CONCEPT.md) – Hearthguard protects against children, not against professionals with time
+and physical access.
 
-## Unterstützen
+## Support
 
-Gefällt dir Hearthguard? Über einen Kaffee freue ich mich: ☕ https://buymeacoffee.com/woitzi
+Do you like Hearthguard? I am happy about a coffee: ☕ https://buymeacoffee.com/woitzi
 
-## Danke
+## Thanks
 
-Danke an [Kleeblatt](https://github.com/mordu646/kleeblatt) – ein kleiner Server-Manager für Debian
-über SSH – für die Inspiration.
+Thanks to [Kleeblatt](https://github.com/mordu646/kleeblatt) – a small server manager for Debian
+over SSH – for the inspiration.
 
-## Lizenz
+## License
 
-GPL-3.0, siehe [LICENSE](LICENSE).
+GPL-3.0, see [LICENSE](LICENSE).

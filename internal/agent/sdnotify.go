@@ -5,16 +5,15 @@ import (
 	"os"
 )
 
-// Watchdog meldet systemd „lebe noch“ (WatchdogSec in der Dienstdatei).
-// Bleibt die Meldung aus – etwa weil der Agent hängt –, startet systemd ihn
-// neu.
+// Watchdog tells systemd "still alive" (WatchdogSec in the service file). If the message
+// stops coming – for example because the agent hangs – systemd restarts it.
 func Watchdog() {
 	addr := os.Getenv("NOTIFY_SOCKET")
 	if addr == "" {
 		return
 	}
 	if addr[0] == '@' {
-		addr = "\x00" + addr[1:] // abstrakter Socket
+		addr = "\x00" + addr[1:] // abstract socket
 	}
 	c, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: addr, Net: "unixgram"})
 	if err != nil {

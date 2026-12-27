@@ -1,19 +1,19 @@
-# Bau-Umgebung für packaging/appimage.sh: Debian 12 hat das älteste Qt (6.4) und
-# eine alte glibc (2.36) – damit läuft das AppImage auch auf älteren Systemen.
+# Build environment for packaging/appimage.sh: Debian 12 has an old Qt (6.4) and
+# an old glibc (2.36), so the AppImage also runs on older systems.
 FROM docker.io/library/debian:12
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl file g++ pkg-config desktop-file-utils patchelf \
       qt6-base-dev libqt6svg6-dev qt6-wayland libgl-dev libxcb-cursor0 \
     && rm -rf /var/lib/apt/lists/*
-# Feste Versionen mit Prüfsumme: niemand kann uns andere Werkzeuge unterschieben
+# Pinned versions with checksums: nobody can slip us different tools
 RUN set -e; cd /opt; \
-    hol() { curl -fsSL -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; chmod +x "$1"; }; \
+    get() { curl -fsSL -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; chmod +x "$1"; }; \
     gh=https://github.com; \
-    hol go.tar.gz https://go.dev/dl/go1.27.5.linux-amd64.tar.gz 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91; \
+    get go.tar.gz https://go.dev/dl/go1.27.5.linux-amd64.tar.gz 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91; \
     tar -xzf go.tar.gz; rm go.tar.gz; \
-    hol linuxdeploy $gh/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d; \
-    hol linuxdeploy-plugin-qt $gh/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage 15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724; \
-    hol appimagetool $gh/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0; \
-    hol runtime $gh/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+    get linuxdeploy $gh/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d; \
+    get linuxdeploy-plugin-qt $gh/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage 15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724; \
+    get appimagetool $gh/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0; \
+    get runtime $gh/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 ENV PATH=/opt/go/bin:/opt:/usr/bin:/bin GOTOOLCHAIN=local GOFLAGS=-buildvcs=false \
     GOPATH=/cache/go GOCACHE=/cache/build APPIMAGE_EXTRACT_AND_RUN=1 QMAKE=/usr/bin/qmake6

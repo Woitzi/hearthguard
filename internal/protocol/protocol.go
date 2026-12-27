@@ -1,5 +1,5 @@
-// Package protocol enthält die Nachrichten zwischen Eltern-App und Agent (Kinder-PC)
-// sowie die Zeitregel, die beide Seiten gleich berechnen.
+// Package protocol contains the messages between the parent app and the agent (child PC)
+// and the time rule that both sides calculate in the same way.
 package protocol
 
 import (
@@ -9,123 +9,122 @@ import (
 	"time"
 )
 
-// ChildRules: dauerhafte Regeln eines Kindes (gelten jeden Tag).
+// ChildRules: permanent rules of a child (apply every day).
 type ChildRules struct {
 	LimitSeconds int `json:"limit_seconds"`
-	// From/Until: erlaubtes Zeitfenster „HH:MM“, leer = ganzer Tag.
+	// From/Until: allowed time window "HH:MM", empty = all day.
 	From  string `json:"from,omitempty"`
 	Until string `json:"until,omitempty"`
 }
 
-// Request schickt die Eltern-App per SSH an den Agenten (JSON auf stdin).
-// Leer = nur Stand abfragen.
+// Request is sent by the parent app to the agent over SSH (JSON on stdin). Empty = only
+// query the state.
 type Request struct {
-	// Seq: fortlaufende Befehlsnummer des Haushalts (0 = nur abfragen). Der
-	// Agent verwirft Befehle mit kleinerer Nummer als der zuletzt übernommenen
-	// – kommt ein älterer Befehl verspätet an, überschreibt er nichts Neueres.
+	// Seq: consecutive command number of the household (0 = query only). The agent
+	// discards commands with a lower number than the last one applied – if an older
+	// command arrives late, it does not overwrite anything newer.
 	Seq int64 `json:"seq,omitempty"`
-	// DeviceID: Zielgerät. Antwortet unter der Adresse ein anderes Gerät
-	// (z. B. IP-Adressen getauscht), lehnt es ab, statt fremde Regeln zu übernehmen.
+	// DeviceID: target device. If a different device answers at the address (e.g. swapped
+	// IP addresses), it refuses instead of applying someone else's rules.
 	DeviceID string `json:"device_id,omitempty"`
-	// Desired: vollständiger Soll-Zustand. Alle Werte sind Gesamtstände, keine
-	// Zuwächse – derselbe Request zweimal richtet keinen Schaden an.
+	// Desired: complete desired state. All values are totals, not increments – the same
+	// request twice does no harm.
 	Desired *Desired `json:"desired,omitempty"`
-	// Release: Gerät wird aus der Eltern-App entfernt – Regeln vergessen,
-	// Konto entsperren.
+	// Release: the device is being removed from the parent app – forget the rules,
+	// unlock the account.
 	Release bool `json:"release,omitempty"`
-	// Uninstall: wie Release, danach entfernt sich der Agent samt SSH-Zugang
-	// vom Kinder-PC (nur mit DeviceID). Agenten vor 0.6.0 ignorieren das –
-	// Status.Uninstalling bestätigt es.
+	// Uninstall: like Release, then the agent removes itself and the SSH access from the
+	// child PC (only with DeviceID). Agents before 0.6.0 ignore this –
+	// Status.Uninstalling confirms it.
 	Uninstall bool `json:"uninstall,omitempty"`
-	// Load: Auslastung mitschicken (nur bei aufgeklappter Anzeige – die
-	// Messung weckt z. B. eine NVIDIA-Karte im Laptop).
+	// Load: include the load (only while the panel is expanded – measuring wakes up
+	// e.g. an NVIDIA card in a laptop).
 	Load bool `json:"load,omitempty"`
 }
 
 type Desired struct {
-	// ParentTime: Uhr des Eltern-PCs – der Agent richtet seine Uhr daran aus.
+	// ParentTime: the parent PC's clock – the agent sets its own clock by it.
 	ParentTime time.Time  `json:"parent_time"`
-	TimeZone   string     `json:"time_zone"` // Zeitzone des Haushalts (IANA-Name)
+	TimeZone   string     `json:"time_zone"` // time zone of the household (IANA name)
 	Rules      ChildRules `json:"rules"`
-	// Bonus: Zusatzzeit je Tag (JJJJ-MM-TT → Sekunden, Gesamtwert des Tages).
+	// Bonus: extra time per day (YYYY-MM-DD → seconds, total for the day).
 	Bonus map[string]int `json:"bonus"`
-	// BlockedDay: an diesem Tag gesperrt („Jetzt sperren“), sonst "".
+	// BlockedDay: locked on this day ("Lock now"), otherwise "".
 	BlockedDay string `json:"blocked_day"`
-	// ShutdownAt: Ausschalt-Termin, nil = keiner. Ein schon erledigter Termin
-	// (Status.ShutdownDone) wird nicht wiederholt.
+	// ShutdownAt: scheduled shutdown, nil = none. One that is already done
+	// (Status.ShutdownDone) is not repeated.
 	ShutdownAt *time.Time `json:"shutdown_at"`
-	// Peers: heutige Gesamtstände der anderen Geräte desselben Kindes
-	// (Geräte-ID → Tag → Sekunden). Pro Gerät und Tag zählt der höchste je
-	// gemeldete Stand.
+	// Peers: today's totals of the child's other devices (device ID → day → seconds).
+	// The highest total ever reported per device and day counts.
 	Peers map[string]map[string]int `json:"peers"`
-	// Own: zuletzt bekannte eigene Stände dieses Geräts (Tag → Sekunden). Hat
-	// der Kinder-PC seinen Zustand verloren, zählt er davon weiter statt von 0.
+	// Own: last known totals of this device itself (day → seconds). If the child PC has
+	// lost its state, it continues counting from there instead of from 0.
 	Own map[string]int `json:"own"`
-	// GroupKey: Schlüssel des Kindes für den direkten Abgleich zwischen seinen
-	// PCs (siehe PeerReport); PeerHosts: Adressen der anderen Geräte (SSH-Ziel
-	// der Eltern-App und die IPs, die das Gerät selbst gemeldet hat).
+	// GroupKey: the child's key for the direct sync between its PCs (see PeerReport);
+	// PeerHosts: addresses of the other devices (the parent app's SSH target and the IPs
+	// the device reported itself).
 	GroupKey  []byte              `json:"group_key,omitempty"`
 	PeerHosts map[string][]string `json:"peer_hosts,omitempty"`
 }
 
-// Status antwortet der Agent auf jeden Request.
+// Status is the agent's answer to every request.
 type Status struct {
-	// Error: Request abgelehnt (dann ist sonst nichts gefüllt).
+	// Error: request refused (nothing else is filled in then).
 	Error string `json:"error,omitempty"`
-	// Stale: Befehl verworfen, weil schon ein neuerer übernommen ist (kein
-	// Fehler – der neuere enthält alle Änderungen bis dahin).
+	// Stale: command discarded because a newer one has already been applied (not an error
+	// – the newer one contains all changes up to then).
 	Stale bool `json:"stale,omitempty"`
-	// Uninstalling: Der Agent entfernt sich gleich.
+	// Uninstalling: the agent is about to remove itself.
 	Uninstalling bool   `json:"uninstalling,omitempty"`
 	DeviceID     string `json:"device_id"`
 	Hostname     string `json:"hostname"`
 	Version      string `json:"version"`
-	// PeerError: direkter Abgleich mit den anderen PCs des Kindes gestört.
+	// PeerError: the direct sync with the child's other PCs is failing.
 	PeerError string `json:"peer_error,omitempty"`
-	// PeerSince: seit wann der Abgleich läuft; PeerSeen: wann zuletzt ein
-	// gültiger Bericht je Gerät kam (Uhr der Eltern-App).
+	// PeerSince: since when the sync has been running; PeerSeen: when the last valid
+	// report arrived from each device (the parent app's clock).
 	PeerSince time.Time            `json:"peer_since,omitzero"`
 	PeerSeen  map[string]time.Time `json:"peer_seen,omitempty"`
-	// Addrs: eigene IPv4-Adressen im Heimnetz (für den Abgleich der anderen).
+	// Addrs: own IPv4 addresses in the home network (for the others to sync with).
 	Addrs []string `json:"addrs,omitempty"`
-	// Load: aktuelle Auslastung des PCs (nil = unbekannt).
+	// Load: current load of the PC (nil = unknown).
 	Load *Load `json:"load,omitempty"`
-	// ChildIsAdmin: Kinderkonto hat Admin-Rechte – Schutz wäre umgehbar.
+	// ChildIsAdmin: the child account has admin rights – protection could be bypassed.
 	ChildIsAdmin bool   `json:"child_is_admin"`
-	Active       bool   `json:"active"`                // Kind gerade angemeldet
-	GameAppID    string `json:"game_app_id,omitempty"` // läuft gerade
+	Active       bool   `json:"active"`                // child is logged in right now
+	GameAppID    string `json:"game_app_id,omitempty"` // running right now
 	Locked       bool   `json:"locked"`
-	// Totals: eigene Gesamtstände je Tag (letzte KeepDays Tage).
+	// Totals: own totals per day (last KeepDays days).
 	Totals map[string]int `json:"totals"`
-	// GamesToday: heutige Spielzeit je Steam-AppID auf diesem Gerät.
+	// GamesToday: today's play time per Steam AppID on this device.
 	GamesToday   map[string]int `json:"games_today,omitempty"`
 	ShutdownAt   *time.Time     `json:"shutdown_at,omitempty"`
 	ShutdownDone *time.Time     `json:"shutdown_done,omitempty"`
 }
 
-// KeepDays: so lange bleiben Tageswerte erhalten (Agent und Eltern-App).
+// KeepDays: how long daily values are kept (agent and parent app).
 const KeepDays = 31
 
-// Day: Tageskennung „JJJJ-MM-TT“ (t in der Zeitzone des Haushalts).
+// Day: day identifier "YYYY-MM-DD" (t in the household's time zone).
 func Day(t time.Time) string { return t.Format(time.DateOnly) }
 
-// PruneDays löscht Tageswerte, die älter als KeepDays sind.
+// PruneDays deletes daily values older than KeepDays.
 func PruneDays[V any](m map[string]V, now time.Time) {
 	cut := Day(now.AddDate(0, 0, -KeepDays))
 	maps.DeleteFunc(m, func(day string, _ V) bool { return day < cut })
 }
 
-// NewID: zufällige Kennung (n Byte, URL-sicher kodiert).
+// NewID: random identifier (n bytes, URL-safe encoding).
 func NewID(n int) string {
 	b := make([]byte, n)
-	rand.Read(b) // liefert laut Doku nie einen Fehler
+	rand.Read(b) // never returns an error according to the docs
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Remaining ist DIE Zeitregel: erlaubte Restzeit in Sekunden für heute.
-// bonus und blocked gelten für heute, used = heute genutzt (alle Geräte des
-// Kindes). now muss in der Zeitzone des Haushalts sein. Agent und Eltern-App
-// rechnen beide damit – so zeigen sie immer dasselbe an.
+// Remaining is THE time rule: allowed time left for today in seconds. bonus and blocked
+// apply to today, used = used today (all of the child's devices). now must be in the
+// household's time zone. Agent and parent app both calculate with it – so they always
+// show the same.
 func Remaining(r ChildRules, bonus int, blocked bool, used int, now time.Time) int {
 	if blocked {
 		return 0
@@ -137,7 +136,7 @@ func Remaining(r ChildRules, bonus int, blocked bool, used int, now time.Time) i
 	return rem
 }
 
-// ParseHM liest „HH:MM“ als Minuten seit Mitternacht.
+// ParseHM reads "HH:MM" as minutes since midnight.
 func ParseHM(s string) (int, bool) {
 	t, err := time.Parse("15:04", s)
 	if err != nil {
@@ -146,8 +145,8 @@ func ParseHM(s string) (int, bool) {
 	return t.Hour()*60 + t.Minute(), true
 }
 
-// WindowRemaining: Sekunden bis Ende des erlaubten Fensters; 0 = gerade Sperrzeit.
-// -1 = kein Fenster eingestellt. Fenster über Mitternacht (From > Until) wird unterstützt.
+// WindowRemaining: seconds until the end of the allowed window; 0 = currently outside it.
+// -1 = no window set. A window across midnight (From > Until) is supported.
 func WindowRemaining(fromHM, untilHM string, now time.Time) int {
 	from, ok1 := ParseHM(fromHM)
 	until, ok2 := ParseHM(untilHM)
@@ -162,7 +161,7 @@ func WindowRemaining(fromHM, untilHM string, now time.Time) int {
 		}
 		return u - sec
 	}
-	// über Mitternacht, z. B. 18:00–02:00
+	// across midnight, e.g. 18:00–02:00
 	if sec >= f {
 		return 86400 - sec + u
 	}
@@ -172,8 +171,8 @@ func WindowRemaining(fromHM, untilHM string, now time.Time) int {
 	return 0
 }
 
-// Load: Auslastung eines Kinder-PCs. Prozentwerte 0–100, -1 = nicht messbar
-// (z. B. Grafikkarte ohne passende Schnittstelle); Speicher in Bytes.
+// Load: load of a child PC. Percentages 0–100, -1 = not measurable (e.g. graphics card
+// without a suitable interface); memory in bytes.
 type Load struct {
 	CPU       float64 `json:"cpu"`
 	MemUsed   uint64  `json:"mem_used"`

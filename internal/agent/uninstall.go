@@ -17,10 +17,10 @@ import (
 
 const stateDir = "/var/lib/hearthguard"
 
-// Uninstall macht rückgängig, was Setup angelegt hat (als root). Fehler
-// beim Beenden des Dienstes oder Entsperren des Kontos brechen ab, solange noch
-// alles für einen zweiten Versuch da ist; spätere halten den Rest nicht auf. Der SSH-Dienst bleibt an, entzogene Admin-Rechte bleiben entzogen.
-// root/run wie in SetupOptions (Tests).
+// Uninstall undoes what Setup created (as root). Errors while stopping the service or
+// unlocking the account abort as long as everything is still in place for a second
+// attempt; later ones do not hold up the rest. The SSH service stays on, removed admin
+// rights stay removed. root/run as in SetupOptions (tests).
 func Uninstall(root string, run func(string, ...string) error, out io.Writer) error {
 	path := func(p string) string { return filepath.Join(root, p) }
 	var errs []error
@@ -31,29 +31,29 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 	}
 	var cfg Config
 	if err := fsutil.ReadJSON(path(ConfigPath), &cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(out, "Hinweis: Einstellungen nicht lesbar: %v\n", err) // beschädigt: trotzdem entfernen
+		fmt.Fprintf(out, "Note: settings not readable: %v\n", err) // damaged: remove anyway
 	}
 
-	// Zuerst den Dienst beenden: Er könnte das Konto sonst erneut sperren.
+	// Stop the service first: otherwise it could lock the account again.
 	if _, err := os.Stat(path(unitPath)); err == nil {
 		try(run("systemctl", "stop", "hearthguard-agent.service"))
 	}
 	var unknown user.UnknownUserError
 	if _, err := user.Lookup(cfg.User); errors.As(err, &unknown) && cfg.User != "" {
-		fmt.Fprintf(out, "Hinweis: Konto %s gibt es nicht mehr.\n", cfg.User)
+		fmt.Fprintf(out, "Note: account %s no longer exists.\n", cfg.User)
 	} else if cfg.User != "" {
 		try(run("usermod", "--expiredate", "", cfg.User))
 	} else {
-		fmt.Fprintln(out, `HINWEIS: Kinderkonto unbekannt – ggf. selbst entsperren: usermod --expiredate "" KONTO`)
+		fmt.Fprintln(out, `NOTE: child account unknown – unlock it yourself if necessary: usermod --expiredate "" ACCOUNT`)
 	}
 	if len(errs) > 0 {
-		return errors.Join(append(errs, errors.New("abgebrochen – bitte erneut versuchen"))...)
+		return errors.Join(append(errs, errors.New("aborted – please try again"))...)
 	}
 	try(os.Remove(path(polkitRule)))
 	if cfg.GrubPassword {
 		try(removeGrubPassword(root))
 	} else if b, _ := os.ReadFile(path(grubUserCfg)); strings.Contains(string(b), "GRUB2_PASSWORD=") {
-		fmt.Fprintf(out, "HINWEIS: Das Startmenü-Passwort bleibt gesetzt. Entfernen: sudo rm %s\n", grubUserCfg)
+		fmt.Fprintf(out, "NOTE: the boot menu password stays set. To remove it: sudo rm %s\n", grubUserCfg)
 	}
 	if _, err := os.Stat(path(unitPath)); err == nil {
 		try(run("systemctl", "disable", "hearthguard-agent.service"))
@@ -61,10 +61,10 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 	try(os.Remove(path(unitPath)))
 	try(run("systemctl", "daemon-reload"))
 	if _, err := exec.LookPath("firewall-cmd"); err == nil {
-		// nur Hinweis: Die Firewall kann aus sein
+		// only a note: the firewall may be off
 		if err := errors.Join(run("firewall-cmd", "--permanent", fmt.Sprintf("--remove-port=%d/udp", protocol.PeerPort)),
 			run("firewall-cmd", "--reload")); err != nil {
-			fmt.Fprintf(out, "Hinweis: %v\n", err)
+			fmt.Fprintf(out, "Note: %v\n", err)
 		}
 	}
 	rootHome := "/root"
@@ -74,7 +74,7 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 	keys := filepath.Join(rootHome, ".ssh", "authorized_keys")
 	try(removeAuthorizedKeys(path(keys)))
 	if _, err := exec.LookPath("restorecon"); err == nil {
-		run("restorecon", path(keys)) // neu geschriebene Datei: SELinux-Kennung
+		run("restorecon", path(keys)) // newly written file: SELinux label
 	}
 	if err := os.Remove(path(sshdDropIn)); err == nil {
 		try(run("systemctl", "try-reload-or-restart", sshdUnit()))
@@ -83,12 +83,12 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 	}
 	try(os.RemoveAll(path(stateDir)))
 	try(os.Remove(path(ConfigPath)))
-	os.Remove(path(filepath.Dir(ConfigPath))) // nur wenn leer
+	os.Remove(path(filepath.Dir(ConfigPath))) // only if empty
 	try(os.Remove(path(BinPath)))
 	return errors.Join(errs...)
 }
 
-// removeAuthorizedKeys entfernt nur die Zeilen, die Setup angelegt hat.
+// removeAuthorizedKeys removes only the lines that Setup created.
 func removeAuthorizedKeys(file string) error {
 	old, err := os.ReadFile(file)
 	if err != nil {
@@ -108,7 +108,7 @@ func removeAuthorizedKeys(file string) error {
 
 var grubCfgLine = regexp.MustCompile(`^GRUB2_PASSWORD=\S+\s*$`)
 
-// removeGrubPassword löscht user.cfg – nur wenn darin nichts anderes steht.
+// removeGrubPassword deletes user.cfg – only if it contains nothing else.
 func removeGrubPassword(root string) error {
 	file := filepath.Join(root, grubUserCfg)
 	b, err := os.ReadFile(file)
@@ -116,7 +116,7 @@ func removeGrubPassword(root string) error {
 		return err
 	}
 	if !grubCfgLine.Match(b) {
-		return fmt.Errorf("%s enthält eigene Einträge – Startmenü-Passwort bitte von Hand entfernen", grubUserCfg)
+		return fmt.Errorf("%s contains entries of your own – please remove the boot menu password by hand", grubUserCfg)
 	}
 	return os.Remove(file)
 }

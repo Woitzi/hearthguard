@@ -15,14 +15,14 @@ func TestSealOpenReport(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if _, err := OpenReport(bytes.Repeat([]byte{2}, 32), pkt); err == nil {
-		t.Fatal("falscher Schlüssel angenommen")
+		t.Fatal("wrong key accepted")
 	}
 	bad := bytes.Clone(pkt)
 	bad[len(bad)-3] ^= 1
 	if _, err := OpenReport(key, bad); err == nil {
-		t.Fatal("veränderter Bericht angenommen")
+		t.Fatal("modified report accepted")
 	}
 	if _, err := OpenReport(nil, pkt); err == nil {
-		t.Fatal("ohne Schlüssel angenommen")
+		t.Fatal("accepted without a key")
 	}
 }

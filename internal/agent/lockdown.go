@@ -21,40 +21,40 @@ import (
 	"github.com/Woitzi/hearthguard/internal/fsutil"
 )
 
-// Abriegeln (Stufe 2): Was ein normales Konto unter Linux trotzdem darf,
-// wird für das Kinderkonto gesperrt – Installieren, Systemdienste, Uhrzeit,
-// Firewall, Programme mit Admin-Rechten (pkexec) usw. Erlaubt bleibt
-// Alltägliches: WLAN, Ausschalten, USB-Sticks, Ton, Energieprofile.
+// Lockdown (stage 2): what a normal account may still do under Linux is blocked for the
+// child account – installing, system services, clock, firewall, programs with admin
+// rights (pkexec) and so on. Everyday things stay allowed: Wi-Fi, shutting down, USB
+// sticks, sound, power profiles.
 
 const (
-	// 00-: polkit wertet Regeln nach Dateinamen sortiert aus, die erste
-	// Entscheidung gilt – so kommt keine andere Regel davor.
+	// 00-: polkit evaluates rules sorted by file name and the first decision counts –
+	// so no other rule comes before it.
 	polkitRule  = "/etc/polkit-1/rules.d/00-hearthguard.rules"
 	grubUserCfg = "/boot/grub2/user.cfg"
 )
 
-// polkitAllowed: Aktionen, die für das Kind normal bleiben – genaue Namen,
-// mit „*“ am Ende als Anfang eines Namens. Genau statt großzügig: z. B. darf
-// „filesystem-mount“ (USB-Stick) nicht auch „filesystem-mount-system“
-// (interne Platten, Bootpartition) erlauben.
+// polkitAllowed: actions that stay normal for the child – exact names, or with "*" at
+// the end the beginning of a name. Exact rather than generous: e.g. "filesystem-mount"
+// (USB stick) must not also allow "filesystem-mount-system" (internal disks, boot
+// partition).
 var polkitAllowed = []string{
-	// ausschalten, neu starten, Ruhezustand – aber NICHT „set-reboot-to-…“
-	// (Neustart direkt ins BIOS oder in einen älteren Systemstand)
+	// shut down, restart, suspend – but NOT "set-reboot-to-…" (restart straight into
+	// the BIOS or an older system version)
 	"org.freedesktop.login1.power-off*", "org.freedesktop.login1.reboot*",
 	"org.freedesktop.login1.suspend*", "org.freedesktop.login1.hibernate*",
 	"org.freedesktop.login1.inhibit-*",
-	// WLAN: an/aus, verbinden, eigene Zugänge (nicht: systemweite ändern –
-	// darüber ließe sich z. B. die Firewall-Zone verstellen)
+	// Wi-Fi: on/off, connect, own connections (not: changing system-wide ones – that
+	// could be used e.g. to change the firewall zone)
 	"org.freedesktop.NetworkManager.network-control",
 	"org.freedesktop.NetworkManager.enable-disable-*",
 	"org.freedesktop.NetworkManager.wifi.*",
 	"org.freedesktop.NetworkManager.settings.modify.own",
 	"org.freedesktop.NetworkManager.checkpoint-rollback",
-	// USB-Sticks (nur am eigenen Platz, keine internen Laufwerke)
+	// USB sticks (only at the own seat, no internal drives)
 	"org.freedesktop.udisks2.filesystem-mount",
 	"org.freedesktop.udisks2.eject-media",
 	"org.freedesktop.udisks2.power-off-drive",
-	// Energie, Ton, Fingerabdruck, Zubehör
+	// power, sound, fingerprint, accessories
 	"org.freedesktop.upower.*", "org.freedesktop.UPower.PowerProfiles.*",
 	"net.hadess.PowerProfiles.*", "org.kde.powerdevil.backlighthelper.*",
 	"org.freedesktop.RealtimeKit1.*",
@@ -66,18 +66,18 @@ var polkitAllowed = []string{
 
 var safeUser = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*\$?$`)
 
-// PolkitRules: Regeldatei für das Kinderkonto.
+// PolkitRules: rule file for the child account.
 func PolkitRules(user string) (string, error) {
 	if !safeUser.MatchString(user) {
-		return "", fmt.Errorf("ungültiger Kontoname %q", user)
+		return "", fmt.Errorf("invalid account name %q", user)
 	}
-	// JSON ist gültiges JavaScript – sicher gequotet
+	// JSON is valid JavaScript – safely quoted
 	name, _ := json.Marshal(user)
 	list, _ := json.MarshalIndent(polkitAllowed, "  ", "  ")
-	return fmt.Sprintf(`// Hearthguard: Das Kinderkonto darf nur Alltägliches (WLAN, Ausschalten,
-// USB-Sticks, Ton, Energie). Alles andere – Installieren, Systemdienste,
-// Uhrzeit, Firewall, Admin-Programme – wird abgelehnt.
-// Legt der Hearthguard-Agent an (abgeriegelt + eingerichtet), beim Entfernen gelöscht.
+	return fmt.Sprintf(`// Hearthguard: the child account may only do everyday things (Wi-Fi, shutting
+// down, USB sticks, sound, power). Everything else – installing, system services,
+// clock, firewall, admin programs – is denied.
+// Created by the Hearthguard agent (locked down + set up), deleted on removal.
 polkit.addRule(function(action, subject) {
   if (subject.user != %s) {
     return polkit.Result.NOT_HANDLED;
@@ -94,11 +94,11 @@ polkit.addRule(function(action, subject) {
 `, name, list), nil
 }
 
-// adminGroups: Gruppen, die unter Fedora/Debian/Arch Admin-Rechte geben.
+// adminGroups: groups that give admin rights on Fedora/Debian/Arch.
 var adminGroups = []string{"wheel", "sudo", "admin"}
 
-// colonField: Feld n des Eintrags name in Dateien wie passwd, group, shadow
-// (Felder durch „:“ getrennt; erste Datei mit dem Eintrag gilt).
+// colonField: field n of the entry name in files such as passwd, group, shadow (fields
+// separated by ":"; the first file containing the entry counts).
 func colonField(root, name string, n int, files ...string) (string, bool) {
 	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(root, f))
@@ -115,8 +115,7 @@ func colonField(root, name string, n int, files ...string) (string, bool) {
 	return "", false
 }
 
-// groupMembers: Mitglieder einer Gruppe in /etc/group (nur dort ändert
-// gpasswd etwas).
+// groupMembers: members of a group in /etc/group (the only place gpasswd changes).
 func groupMembers(root, group string) []string {
 	if m, _ := colonField(root, group, 3, "/etc/group"); m != "" {
 		return strings.Split(m, ",")
@@ -124,9 +123,9 @@ func groupMembers(root, group string) []string {
 	return nil
 }
 
-// canLogin: Gibt es das Konto wirklich, und kann man sich damit anmelden
-// (Anmelde-Shell, nicht gesperrt, mit Passwort)? Ein gelöschtes oder
-// gesperrtes Konto in der Gruppenliste darf nicht als „anderer Admin“ zählen.
+// canLogin: does the account really exist, and can someone log in with it (login shell,
+// not locked, has a password)? A deleted or locked account in the group list must not
+// count as "another admin".
 func canLogin(root, name string) bool {
 	shell, ok := colonField(root, name, 6, "/etc/passwd", "/usr/lib/passwd")
 	if !ok || strings.HasSuffix(shell, "nologin") || strings.HasSuffix(shell, "/false") {
@@ -138,11 +137,11 @@ func canLogin(root, name string) bool {
 	return true
 }
 
-// RemoveAdmin nimmt dem Kinderkonto die Admin-Gruppen – aber nur, wenn
-// danach noch ein anderes nutzbares Konto Admin ist (sonst sperrt man sich aus).
+// RemoveAdmin takes the admin groups away from the child account – but only if another
+// usable account is still an admin afterwards (otherwise you lock yourself out).
 func RemoveAdmin(root, user string, run func(string, ...string) error) (removed []string, err error) {
-	// Ein anderes Konto muss in einer DER Gruppen sein, aus denen das Kind
-	// fliegt – eine Gruppe, die hier gar keine Rechte gibt, zählt nicht.
+	// Another account must be in one of THE groups the child is removed from – a group
+	// that gives no rights here does not count.
 	var others bool
 	var mine []string
 	for _, g := range adminGroups {
@@ -156,7 +155,7 @@ func RemoveAdmin(root, user string, run func(string, ...string) error) (removed 
 		return nil, nil
 	}
 	if !others {
-		return nil, errors.New("kein anderes nutzbares Admin-Konto – bitte erst ein eigenes Eltern-Konto mit Admin-Rechten anlegen")
+		return nil, errors.New("no other usable admin account – please create your own parent account with admin rights first")
 	}
 	for _, g := range mine {
 		if err := run("gpasswd", "-d", user, g); err != nil {
@@ -167,12 +166,12 @@ func RemoveAdmin(root, user string, run func(string, ...string) error) (removed 
 	return removed, nil
 }
 
-// grubHash: ein Passwort-Hash im Format von grub2-mkpasswd-pbkdf2.
+// grubHash: a password hash in the format of grub2-mkpasswd-pbkdf2.
 var grubHash = regexp.MustCompile(`^grub\.pbkdf2\.sha512\.[0-9]+\.[0-9A-F]+\.[0-9A-F]+$`)
 
-// ReadGrubHash sucht in r den ersten GRUB-Hash – auch mitten in einer Zeile,
-// so passt direkt die Ausgabe von grub2-mkpasswd-pbkdf2 („PBKDF2 hash of
-// your password is grub.pbkdf2…“).
+// ReadGrubHash finds the first GRUB hash in r – even in the middle of a line, so the
+// output of grub2-mkpasswd-pbkdf2 ("PBKDF2 hash of your password is grub.pbkdf2…")
+// works directly.
 func ReadGrubHash(r io.Reader) (string, error) {
 	sc := bufio.NewScanner(io.LimitReader(r, 8<<10))
 	for sc.Scan() {
@@ -182,11 +181,11 @@ func ReadGrubHash(r io.Reader) (string, error) {
 			}
 		}
 	}
-	return "", errors.New("kein GRUB-Passwort-Hash gefunden")
+	return "", errors.New("no GRUB password hash found")
 }
 
-// grubSupportsUserCfg: Wertet der Bootloader /boot/grub2/user.cfg aus?
-// (Fedora und Fedora Atomic/Bazzite: ja; Debian/Ubuntu nutzen anderes.)
+// grubSupportsUserCfg: does the boot loader evaluate /boot/grub2/user.cfg? (Fedora and
+// Fedora Atomic/Bazzite: yes; Debian/Ubuntu use something else.)
 func grubSupportsUserCfg(root string) bool {
 	for _, p := range []string{"/usr/lib/bootupd/grub2-static/configs.d/01_users.cfg", "/etc/grub.d/01_users"} {
 		if b, err := os.ReadFile(filepath.Join(root, p)); err == nil && bytes.Contains(b, []byte("user.cfg")) {
@@ -196,20 +195,20 @@ func grubSupportsUserCfg(root string) bool {
 	return false
 }
 
-// SetGrubPassword schreibt den Hash dorthin, wo grub2-setpassword ihn ablegt:
-// Starten bleibt ohne Passwort möglich, Einträge ändern nicht mehr.
+// SetGrubPassword writes the hash to where grub2-setpassword puts it: starting stays
+// possible without a password, editing entries does not.
 func SetGrubPassword(root, hash string) error {
 	if !grubHash.MatchString(hash) {
-		return errors.New("ungültiger GRUB-Passwort-Hash")
+		return errors.New("invalid GRUB password hash")
 	}
 	if !grubSupportsUserCfg(root) {
-		return errors.New("dieser Bootloader liest /boot/grub2/user.cfg nicht – GRUB-Passwort bitte von Hand setzen")
+		return errors.New("this boot loader does not read /boot/grub2/user.cfg – please set the GRUB password by hand")
 	}
 	return fsutil.WriteFile(filepath.Join(root, grubUserCfg), []byte("GRUB2_PASSWORD="+hash+"\n"), 0o600)
 }
 
-// systemInstalls: Pfade systemweiter Flatpak-Installationen (nur root kann
-// dort installieren) – Standard plus zusätzliche aus installations.d.
+// systemInstalls: paths of system-wide Flatpak installations (only root can install
+// there) – the default plus additional ones from installations.d.
 func systemInstalls(root string) []string {
 	paths := []string{"/var/lib/flatpak/", "/usr/"}
 	files, _ := filepath.Glob(filepath.Join(root, "/etc/flatpak/installations.d/*.conf"))
@@ -227,11 +226,11 @@ func systemInstalls(root string) []string {
 	return paths
 }
 
-// userFlatpak: Stammt ein Flatpak-Prozess (Programm ODER Laufzeit) aus einer
-// Installation, die das Kind selbst angelegt hat (flatpak --user, ohne Admin
-// möglich – also alles außerhalb der systemweiten Installationen)?
+// userFlatpak: does a Flatpak process (program OR runtime) come from an installation the
+// child created (flatpak --user, possible without admin – that is, anything outside the
+// system-wide installations)?
 func userFlatpak(info []byte, system []string) (app string, user bool) {
-	var paths []string // Programm und Laufzeit (beides kann selbst installiert sein)
+	var paths []string // program and runtime (both can be self-installed)
 	for line := range strings.Lines(string(info)) {
 		line = strings.TrimSpace(line)
 		if v, ok := strings.CutPrefix(line, "name="); ok && app == "" {
@@ -249,18 +248,17 @@ func userFlatpak(info []byte, system []string) (app string, user bool) {
 	return app, slices.ContainsFunc(paths, func(p string) bool { return !trusted(p) })
 }
 
-// realFlatpakInfo: Echte Flatpaks binden .flatpak-info aus dem Laufzeitordner
-// ein (tmpfs). Liegt sie auf FUSE (vom Kind gebaut), könnte schon das Öffnen
-// ewig hängen – dann gar nicht erst anfassen. mountinfo erzeugt der Kernel
-// selbst, das Lesen hängt nie.
+// realFlatpakInfo: real Flatpaks mount .flatpak-info from the runtime folder (tmpfs). If
+// it is on FUSE (built by the child), merely opening it could hang forever – then do
+// not touch it at all. mountinfo is generated by the kernel itself, reading it never
+// hangs.
 func realFlatpakInfo(procRoot, pid string) bool {
 	b, err := os.ReadFile(filepath.Join(procRoot, pid, "mountinfo"))
 	if err != nil {
 		return false
 	}
-	// Gar kein FUSE im Dateibaum des Prozesses (auch nicht darunter, etwa
-	// als Wurzel mit eingebundener Datei obendrauf) – echte Flatpaks nutzen
-	// dort keins.
+	// No FUSE at all in the process's file tree (not below it either, such as a root with
+	// the file mounted on top) – real Flatpaks do not use any there.
 	ok := false
 	for line := range strings.Lines(string(b)) {
 		f := strings.Fields(line)
@@ -273,8 +271,8 @@ func realFlatpakInfo(procRoot, pid string) bool {
 	return ok
 }
 
-// readWithTimeout liest .flatpak-info mit Zeitgrenze: Hängt es trotz aller
-// Vorsicht, geht die Suche bei den anderen Prozessen weiter.
+// readWithTimeout reads .flatpak-info with a time limit: if it hangs despite all
+// precautions, the scan continues with the other processes.
 func readWithTimeout(path string) ([]byte, error) {
 	type result struct {
 		b   []byte
@@ -288,14 +286,13 @@ func readWithTimeout(path string) ([]byte, error) {
 	case r := <-ch:
 		return r.b, r.err
 	case <-t.C:
-		return nil, errors.New("Zeitüberschreitung")
+		return nil, errors.New("timeout")
 	}
 }
 
-// readFlatpakInfo liest die Datei vorsichtig: Sie liegt im Dateibaum eines
-// Kinderprozesses, das Kind könnte also eine Verknüpfung, eine Pipe oder
-// Riesenmengen unterschieben. Nur echte Dateien, ohne Verknüpfung, höchstens
-// 64 KB, nichts, was beim Öffnen hängt.
+// readFlatpakInfo reads the file carefully: it is in the file tree of one of the child's
+// processes, so the child could plant a symlink, a pipe or huge amounts of data. Only
+// real files, no symlinks, at most 64 KB, nothing that hangs on opening.
 func readFlatpakInfo(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
 	if err != nil {
@@ -307,14 +304,14 @@ func readFlatpakInfo(path string) ([]byte, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, errors.New(".flatpak-info ist keine normale Datei")
+		return nil, errors.New(".flatpak-info is not a regular file")
 	}
 	return io.ReadAll(io.LimitReader(f, 64<<10))
 }
 
-// ownedBy: Läuft der Prozess als uid? Aus /proc/PID/status (echte und
-// wirksame UID) – der Besitzer des Ordners /proc/PID wird bei „nicht
-// dumpbaren“ Prozessen zu root und taugt daher nicht.
+// ownedBy: does the process run as uid? From /proc/PID/status (real and effective UID)
+// – the owner of the /proc/PID folder becomes root for "non-dumpable" processes and is
+// therefore no use.
 func ownedBy(procRoot, pid string, uid uint32) bool {
 	b, err := os.ReadFile(filepath.Join(procRoot, pid, "status"))
 	if err != nil {
@@ -330,9 +327,9 @@ func ownedBy(procRoot, pid string, uid uint32) bool {
 	return false
 }
 
-// nsVerdict: Ergebnis je Prozess-Namensraum (alle Prozesse einer
-// Flatpak-Sandbox teilen ihn) – .flatpak-info wird so je Sandbox nur einmal
-// gelesen. hung merkt sich Namensräume, deren Datei schon einmal hing.
+// nsVerdict: result per process namespace (all processes of a Flatpak sandbox share it)
+// – so .flatpak-info is read only once per sandbox. hung remembers namespaces whose
+// file has hung before.
 type nsVerdict struct {
 	app  string
 	user bool
@@ -343,9 +340,9 @@ var (
 	hungNS = map[string]bool{}
 )
 
-// userFlatpaks: laufende Prozesse von uid aus Benutzer-Flatpaks (PID → App).
-// Prozesse im Namensraum des Systems (fast alle) sind nie Flatpaks und
-// werden ohne weiteres Lesen übersprungen.
+// userFlatpaks: running processes of uid from user Flatpaks (PID → app). Processes in
+// the system's namespace (almost all) are never Flatpaks and are skipped without reading
+// anything else.
 func userFlatpaks(procRoot string, uid uint32) map[int]string {
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
@@ -368,7 +365,7 @@ func userFlatpaks(procRoot string, uid uint32) map[int]string {
 			continue
 		}
 		if hungNS[n] {
-			seen[n] = nil // läuft noch: weiter merken
+			seen[n] = nil // still running: keep remembering it
 			continue
 		}
 		v, ok := seen[n]
@@ -379,9 +376,9 @@ func userFlatpaks(procRoot string, uid uint32) map[int]string {
 			}
 			info, err := readWithTimeout(filepath.Join(procRoot, e.Name(), "root", ".flatpak-info"))
 			if err != nil {
-				if err.Error() == "Zeitüberschreitung" {
+				if err.Error() == "timeout" {
 					hungNS[n] = true
-					log.Printf("Prozess %d: .flatpak-info hängt – Sandbox wird übersprungen", pid)
+					log.Printf("Process %d: .flatpak-info hangs – skipping this sandbox", pid)
 				}
 				continue
 			}
@@ -393,7 +390,7 @@ func userFlatpaks(procRoot string, uid uint32) map[int]string {
 			out[pid] = v.app
 		}
 	}
-	for n := range hungNS { // beendete Sandboxen vergessen
+	for n := range hungNS { // forget sandboxes that have ended
 		if _, ok := seen[n]; !ok {
 			delete(hungNS, n)
 		}
@@ -401,22 +398,21 @@ func userFlatpaks(procRoot string, uid uint32) map[int]string {
 	return out
 }
 
-// KillUserFlatpaks beendet die Benutzer-Flatpaks von uid und liefert ihre
-// App-IDs. Jeder Prozess wird über ein Prozess-Handle (pidfd) beendet, das
-// vor dem letzten Besitzer-Check geöffnet wurde – eine inzwischen neu
-// vergebene Prozessnummer trifft so nie einen fremden Prozess.
+// KillUserFlatpaks closes uid's user Flatpaks and returns their app IDs. Every process is
+// killed through a process handle (pidfd) opened before the last owner check – so a
+// process ID that has been reassigned in the meantime never hits someone else's process.
 func KillUserFlatpaks(procRoot string, uid uint32, dryRun bool) []string {
 	var apps []string
 	for pid, app := range userFlatpaks(procRoot, uid) {
-		p, err := os.FindProcess(pid) // Linux: hält ein pidfd
+		p, err := os.FindProcess(pid) // Linux: holds a pidfd
 		if err != nil {
 			continue
 		}
-		if ownedBy(procRoot, strconv.Itoa(pid), uid) { // gehört (noch) dem Kind
+		if ownedBy(procRoot, strconv.Itoa(pid), uid) { // belongs to the child (still)
 			if dryRun {
-				log.Printf("PROBELAUF: würde %s (Prozess %d) beenden", app, pid)
+				log.Printf("DRY RUN: would close %s (process %d)", app, pid)
 			} else if err := p.Kill(); err != nil {
-				log.Printf("%s beenden: %v", app, err)
+				log.Printf("closing %s: %v", app, err)
 				p.Release()
 				continue
 			}
@@ -429,8 +425,7 @@ func KillUserFlatpaks(procRoot string, uid uint32, dryRun bool) []string {
 	return apps
 }
 
-// writeLockdown schreibt die polkit-Regel (nur wenn sie sich ändert) oder
-// entfernt sie.
+// writeLockdown writes the polkit rule (only if it changes) or removes it.
 func writeLockdown(root, user string, on bool) error {
 	path := filepath.Join(root, polkitRule)
 	if !on {

@@ -17,8 +17,8 @@ var steamClient = &http.Client{Timeout: 10 * time.Second}
 
 const retryLookup = time.Hour
 
-// steamGameName fragt den Steam-Shop nach dem Namen eines Spiels.
-// Gesendet wird nur die AppID, keine Daten über Kind oder Gerät.
+// steamGameName asks the Steam store for the name of a game. Only the AppID is sent, no
+// data about the child or device.
 func steamGameName(appID string) (string, error) {
 	u := "https://store.steampowered.com/api/appdetails?filters=basic&appids=" + url.QueryEscape(appID)
 	resp, err := steamClient.Get(u)
@@ -27,7 +27,7 @@ func steamGameName(appID string) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Steam antwortet %s", resp.Status)
+		return "", fmt.Errorf("Steam answered %s", resp.Status)
 	}
 	var body map[string]struct {
 		Success bool `json:"success"`
@@ -40,7 +40,7 @@ func steamGameName(appID string) (string, error) {
 	}
 	e, ok := body[appID]
 	if !ok || !e.Success || e.Data.Name == "" {
-		return "", errors.New("unbekannt im Steam-Shop")
+		return "", errors.New("unknown in the Steam store")
 	}
 	return cleanName(e.Data.Name), nil
 }
@@ -53,11 +53,10 @@ func cleanName(s string) string {
 	return s
 }
 
-// LookupGameNames holt fehlende Spielnamen aus dem Steam-Shop – pro AppID
-// höchstens einmal pro Stunde (die App läuft tagelang; ohne Netz beim Start
-// oder bei Steam-Störungen wird es später erneut versucht). Bis zu
-// vier Anfragen gleichzeitig, gespeichert wird einmal am Ende. true = neue
-// Namen gefunden.
+// LookupGameNames fetches missing game names from the Steam store – at most once per
+// hour for each AppID (the app runs for days; without a network at startup or during
+// Steam outages it is tried again later). Up to four requests at a time, saved once at
+// the end. true = new names found.
 func (h *Household) LookupGameNames() bool {
 	h.mu.Lock()
 	h.refresh()

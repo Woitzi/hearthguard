@@ -1,6 +1,6 @@
-// Package parent ist der Kern der Eltern-App: Haushalt (Kinder, Geräte,
-// Regeln) verwalten und per SSH an die Kinder-PCs verteilen. Die Qt-Oberfläche
-// und das Kommandozeilen-Programm nutzen beide diesen Kern.
+// Package parent is the core of the parent app: it manages the household (children,
+// devices, rules) and distributes it to the child PCs over SSH. The Qt interface and the
+// command-line program both use this core.
 package parent
 
 import (
@@ -29,70 +29,69 @@ type Child struct {
 	ID    string              `json:"id"`
 	Name  string              `json:"name"`
 	Rules protocol.ChildRules `json:"rules"`
-	// Bonus: Zusatzsekunden je Tag; BlockedDay: an diesem Tag gesperrt.
+	// Bonus: extra seconds per day; BlockedDay: locked on that day.
 	Bonus      map[string]int `json:"bonus"`
 	BlockedDay string         `json:"blocked_day,omitempty"`
-	// Key: Schlüssel für den direkten Abgleich zwischen den PCs des Kindes
-	// (wird beim ersten Abgleich angelegt; household.json ist nur für den
-	// Eltern-Benutzer lesbar).
+	// Key: key for the direct sync between the child's PCs (created at the first sync;
+	// household.json is readable only by the parent user).
 	Key []byte `json:"key,omitempty"`
 }
 
 type Device struct {
-	ID      string   `json:"id"`              // Geräte-ID des Agenten (vom ersten Kontakt)
-	Name    string   `json:"name"`            // Anzeigename
-	Host    string   `json:"host"`            // SSH-Ziel: Name oder IP (Konto ist immer root)
-	Admin   string   `json:"admin,omitempty"` // Admin-Konto auf dem PC (für die Konsole)
+	ID      string   `json:"id"`              // device ID of the agent (from the first contact)
+	Name    string   `json:"name"`            // display name
+	Host    string   `json:"host"`            // SSH target: name or IP (the account is always root)
+	Admin   string   `json:"admin,omitempty"` // admin account on the PC (for the console)
 	ChildID string   `json:"child_id"`
-	Version string   `json:"version,omitempty"` // zuletzt gemeldete Agent-Version
-	Addrs   []string `json:"addrs,omitempty"`   // vom Gerät gemeldete IPs (für den Abgleich)
-	// Totals: zuletzt abgeholte Gesamtstände je Tag – für Verlauf und für die
-	// anderen Geräte desselben Kindes, wenn dieses gerade nicht erreichbar ist.
+	Version string   `json:"version,omitempty"` // last reported agent version
+	Addrs   []string `json:"addrs,omitempty"`   // IPs reported by the device (for syncing)
+	// Totals: last fetched totals per day – for the history and for the child's other
+	// devices while this one is not reachable.
 	Totals map[string]int            `json:"totals"`
-	Games  map[string]map[string]int `json:"games,omitempty"` // Tag → AppID → Sekunden
-	// ShutdownAt: geplanter Ausschalt-Termin (wird bei jedem Abgleich geschickt,
-	// bis das Gerät ihn als erledigt meldet).
+	Games  map[string]map[string]int `json:"games,omitempty"` // day → AppID → seconds
+	// ShutdownAt: scheduled shutdown (sent with every sync until the device reports it as
+	// done).
 	ShutdownAt *time.Time `json:"shutdown_at,omitempty"`
-	LastSeen   time.Time  `json:"last_seen"` // letzter erfolgreicher Kontakt
+	LastSeen   time.Time  `json:"last_seen"` // last successful contact
 }
 
-// live: letzter Stand und letzter Fehler eines Geräts (nur im Speicher).
-// Die Auslastung kommt getrennt (nur von Poll) und lebt eigenständig.
+// live: last state and last error of a device (in memory only). The load comes separately
+// (only from Poll) and has its own lifetime.
 type live struct {
 	status *protocol.Status
 	err    string
 	load   *protocol.Load
-	noLoad bool // Agent kennt keine Auslastung – nicht weiter fragen
+	noLoad bool // the agent does not know about load – stop asking
 }
 
 type data struct {
 	Children []*Child  `json:"children"`
 	Devices  []*Device `json:"devices"`
-	// GameNames: Steam-AppID → Name (Zwischenspeicher)
+	// GameNames: Steam AppID → name (cache)
 	GameNames map[string]string `json:"game_names"`
-	Seq       int64             `json:"seq"` // zuletzt vergebene Befehlsnummer
+	Seq       int64             `json:"seq"` // last command number assigned
 }
 
-// Transport schickt einen Befehl an ein Gerät (echt: ssh; in Tests: direkt).
+// Transport sends a command to a device (real: ssh; in tests: directly).
 type Transport interface {
 	Call(ctx context.Context, host string, req protocol.Request) (protocol.Status, error)
 }
 
-// Household hält den Zustand der Eltern-App (Datei household.json).
+// Household holds the state of the parent app (file household.json).
 type Household struct {
 	Path string
-	Loc  *time.Location // Zeitzone des Haushalts (IANA, geht an die Agenten)
+	Loc  *time.Location // time zone of the household (IANA, sent to the agents)
 	T    Transport
 	Now  func() time.Time
 
-	// GameLookup: Spielname zu einer Steam-AppID (nil = Steam-Shop fragen).
+	// GameLookup: game name for a Steam AppID (nil = ask the Steam store).
 	GameLookup func(appID string) (string, error)
 
 	mu        sync.Mutex
 	d         data
-	loadedMod time.Time // Änderungszeit der zuletzt gelesenen Datei
+	loadedMod time.Time // modification time of the file as last read
 	live      map[string]live
-	lookedUp  map[string]time.Time // AppID → letzter Versuch
+	lookedUp  map[string]time.Time // AppID → last attempt
 }
 
 func Open(path string, loc *time.Location, t Transport) (*Household, error) {
@@ -105,29 +104,30 @@ func (h *Household) today() (time.Time, string) {
 	return now, protocol.Day(now)
 }
 
-// ── Abfragen (Kopien, damit die Oberfläche nichts versehentlich ändert) ──
+// ── Queries (copies, so that the interface cannot change anything by accident)
+// ──
 
-// ChildView: alles, was die Oberfläche über ein Kind anzeigt (Kopien – die
-// Oberfläche darf sie lesen, während im Hintergrund abgeglichen wird).
+// ChildView: everything the interface shows about a child (copies – the interface may
+// read them while a sync runs in the background).
 type ChildView struct {
 	Child
 	UsedToday  int
-	LimitToday int // Limit + heutige Zusatzzeit
+	LimitToday int // limit + today's extra time
 	Remaining  int
 	Blocked    bool
-	// OutsideWindow: gerade außerhalb des erlaubten Zeitfensters (Sperrzeit)
+	// OutsideWindow: currently outside the allowed time window
 	OutsideWindow bool
 	Devices       []DeviceView
-	Games         map[string]int // heute: Spielname → Sekunden
+	Games         map[string]int // today: game name → seconds
 }
 
 type DeviceView struct {
 	Device
-	Status *protocol.Status // letzter Stand (nil = in diesem Programmlauf noch nicht erreicht)
-	Err    string           // letzter Fehler
-	// PeerWarning: beide Geräte erreichbar, aber dieses hört das andere nicht
+	Status *protocol.Status // last state (nil = not reached yet since the program started)
+	Err    string           // last error
+	// PeerWarning: both devices are reachable, but this one does not hear the other
 	PeerWarning string
-	Game        string // Name des gerade laufenden Spiels ("" = keins)
+	Game        string // name of the game running right now ("" = none)
 }
 
 func (h *Household) Children() []ChildView {
@@ -140,7 +140,7 @@ func (h *Household) Children() []ChildView {
 		v := ChildView{Child: *c, Blocked: c.BlockedDay == day, Games: map[string]int{},
 			LimitToday: c.Rules.LimitSeconds + c.Bonus[day]}
 		v.Bonus = maps.Clone(c.Bonus)
-		v.Key = nil // geheim – bleibt im Kern
+		v.Key = nil // secret – stays in the core
 		devs := h.devicesOf(c.ID)
 		for _, d := range devs {
 			v.UsedToday += d.Totals[day]
@@ -171,9 +171,9 @@ func (h *Household) Children() []ChildView {
 	return out
 }
 
-// peerWarning: Sind d und ein anderes Gerät des Kindes gerade erreichbar,
-// muss d von ihm seit ein paar Minuten Berichte bekommen – sonst ist der
-// direkte Abgleich gestört (Firewall, getrenntes WLAN, alter Agent).
+// peerWarning: if d and another device of the child are reachable right now, d must have
+// been receiving its reports for a few minutes – otherwise the direct sync is failing
+// (firewall, separate Wi-Fi, old agent).
 func (h *Household) peerWarning(d *Device, devs []*Device, now time.Time) string {
 	st := h.live[d.ID].status
 	if st == nil || h.live[d.ID].err != "" {
@@ -195,7 +195,7 @@ func (h *Household) peerWarning(d *Device, devs []*Device, now time.Time) string
 	if len(deaf) == 0 {
 		return ""
 	}
-	return "hört nichts von " + strings.Join(deaf, ", ") + " – Firewall (UDP 47474) oder Netz prüfen"
+	return "receives nothing from " + strings.Join(deaf, ", ") + " – check the firewall (UDP 47474) or network"
 }
 
 func (h *Household) child(id string) *Child {
@@ -226,36 +226,36 @@ func (h *Household) devicesOf(childID string) []*Device {
 	return out
 }
 
-var ErrNotFound = errors.New("nicht gefunden")
+var ErrNotFound = errors.New("not found")
 
-// ── Ändern ──
+// ── Changes ──
 
 func (h *Household) AddChild(name string, limitMin int) (string, error) {
 	name = cleanName(name)
 	if name == "" {
-		return "", errors.New("Name fehlt")
+		return "", errors.New("name missing")
 	}
 	c := &Child{ID: protocol.NewID(6), Name: name, Rules: protocol.ChildRules{LimitSeconds: limitMin * 60}, Bonus: map[string]int{}}
 	return c.ID, h.change(func() error { h.d.Children = append(h.d.Children, c); return nil })
 }
 
-// SetRules: Tageslimit in Minuten und Zeitfenster („HH:MM“, beide leer = ganzer Tag).
+// SetRules: daily limit in minutes and time window ("HH:MM", both empty = all day).
 func (h *Household) SetRules(ctx context.Context, childID string, limitMin int, from, until string) error {
 	if limitMin < 0 || limitMin > 24*60 {
-		return errors.New("Limit muss zwischen 0 und 1440 Minuten liegen")
+		return errors.New("limit must be between 0 and 1440 minutes")
 	}
 	_, okF := protocol.ParseHM(from)
 	_, okU := protocol.ParseHM(until)
 	if (from == "") != (until == "") || (from != "" && (!okF || !okU)) {
-		return errors.New("Zeitfenster: beide Uhrzeiten als HH:MM angeben oder beide leer lassen")
+		return errors.New("time window: give both times as HH:MM or leave both empty")
 	}
 	return h.withChild(ctx, childID, func(c *Child) {
 		c.Rules.LimitSeconds, c.Rules.From, c.Rules.Until = limitMin*60, from, until
 	})
 }
 
-// AddTime gibt (oder nimmt bei negativen Minuten) Zeit für heute. Zeit geben
-// hebt „Jetzt sperren“ auf.
+// AddTime gives (or, with negative minutes, takes) time for today. Giving time lifts
+// "Lock now".
 func (h *Household) AddTime(ctx context.Context, childID string, minutes int) error {
 	_, day := h.today()
 	return h.withChild(ctx, childID, func(c *Child) {
@@ -266,8 +266,8 @@ func (h *Household) AddTime(ctx context.Context, childID string, minutes int) er
 	})
 }
 
-// Block sperrt für den Rest des Tages (Kind wird sofort abgemeldet);
-// Unblock hebt das auf.
+// Block locks for the rest of the day (the child is logged out immediately); Unblock
+// lifts that.
 func (h *Household) Block(ctx context.Context, childID string) error {
 	_, day := h.today()
 	return h.withChild(ctx, childID, func(c *Child) { c.BlockedDay = day })
@@ -283,16 +283,16 @@ func (h *Household) RemoveChild(childID string) error {
 			return ErrNotFound
 		}
 		if len(h.devicesOf(childID)) > 0 {
-			return errors.New("zuerst die Geräte des Kindes entfernen")
+			return errors.New("remove the child's devices first")
 		}
 		h.d.Children = slices.DeleteFunc(h.d.Children, func(c *Child) bool { return c.ID == childID })
 		return nil
 	})
 }
 
-// withChild ändert ein Kind, speichert und schickt die neuen Regeln sofort an
-// seine Geräte. Ein Fehler danach heißt: gespeichert, aber (noch) nicht bei
-// allen Geräten angekommen – die nächste Runde holt das nach.
+// withChild changes a child, saves, and sends the new rules to its devices right away. An
+// error after that means: saved, but not (yet) delivered to all devices – the next
+// round catches up.
 func (h *Household) withChild(ctx context.Context, id string, fn func(*Child)) error {
 	err := h.change(func() error {
 		c := h.child(id)
@@ -308,12 +308,12 @@ func (h *Household) withChild(ctx context.Context, id string, fn func(*Child)) e
 	return h.SyncChild(ctx, id)
 }
 
-// AddDevice meldet ein eingerichtetes Gerät an: einmal per SSH fragen, wer es
-// ist (Geräte-ID), dann dem Kind zuordnen und Regeln schicken.
+// AddDevice registers a device that has been set up: ask over SSH once who it is (device
+// ID), then assign it to the child and send the rules.
 func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	host = strings.TrimSpace(host)
 	if host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, " \t\n") {
-		return errors.New("ungültige Adresse")
+		return errors.New("invalid address")
 	}
 	h.mu.Lock()
 	h.refresh()
@@ -327,7 +327,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 		return err
 	}
 	if st.DeviceID == "" {
-		return errors.New("Gerät hat keine Kennung gemeldet")
+		return errors.New("device did not report an ID")
 	}
 	oldChild := ""
 	err = h.change(func() error {
@@ -335,14 +335,15 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 			return ErrNotFound
 		}
 		if d := h.device(st.DeviceID); d != nil {
-			// neu zugeordnet oder neue Adresse
+			// newly assigned or new address
 			oldChild, d.Host, d.ChildID, d.Version = d.ChildID, host, childID, st.Version
 			if c := h.child(oldChild); c != nil && oldChild != childID {
-				c.Key = nil // neuer Schlüssel für das bisherige Kind
+				c.Key = nil // new key for the previous child
 			}
 			return nil
 		}
-		// gleiche Namen (jeder Bazzite-PC heißt „bazzite“) klärt FindDevice über die Adresse
+		// FindDevice resolves identical names (every Bazzite PC is called "bazzite") by
+		// address
 		h.d.Devices = append(h.d.Devices, &Device{ID: st.DeviceID, Name: cleanName(cmp.Or(st.Hostname, host)),
 			Host: host, ChildID: childID, Version: st.Version, Totals: map[string]int{}, Games: map[string]map[string]int{}})
 		return nil
@@ -352,7 +353,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	}
 	err = h.SyncChild(ctx, childID)
 	if oldChild != "" && oldChild != childID {
-		// die anderen Geräte des bisherigen Kindes vergessen seine Zeit
+		// the previous child's other devices forget its time
 		err = errors.Join(err, h.SyncChild(ctx, oldChild))
 	}
 	if err != nil {
@@ -361,17 +362,16 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	return nil
 }
 
-// ErrPartlySynced: Das Gerät ist zugeordnet, aber nicht alle Geräte des Kindes
-// waren erreichbar (sie bekommen den Stand beim nächsten Abgleich).
-var ErrPartlySynced = errors.New("Gerät zugeordnet, aber nicht alle Geräte erreichbar")
+// ErrPartlySynced: the device is assigned, but not all of the child's devices were
+// reachable (they get the state at the next sync).
+var ErrPartlySynced = errors.New("device assigned, but not all devices were reachable")
 
-// RemoveDevice gibt das Gerät frei (Agent vergisst die Regeln, Konto wird
-// entsperrt) und entfernt es. Ist es nicht erreichbar, bleibt es eingetragen –
-// außer mit force (dann sperrt der Agent dort ggf. weiter, bis er
-// deinstalliert wird).
+// RemoveDevice releases the device (the agent forgets the rules, the account is unlocked)
+// and removes it. If it is not reachable, it stays registered – except with force (the
+// agent there may then keep locking until it is uninstalled).
 func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) error {
-	// Im selben Schritt Befehlsnummer vergeben und austragen: ein gleichzeitiger
-	// Abgleich (z. B. der App im Hintergrund) schickt dem Gerät dann nichts mehr.
+	// Take a command number and unregister in the same step: a simultaneous sync (e.g. by
+	// the app in the background) then sends nothing more to the device.
 	var removed *Device
 	var seq int64
 	err := h.change(func() error {
@@ -381,7 +381,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 		}
 		removed, seq = h.d.Devices[i], h.nextSeq(h.Now())
 		if c := h.child(removed.ChildID); c != nil {
-			c.Key = nil // neuer Schlüssel: das entfernte Gerät kennt den alten
+			c.Key = nil // new key: the removed device knows the old one
 		}
 		h.d.Devices = slices.Delete(h.d.Devices, i, i+1)
 		return nil
@@ -390,34 +390,34 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 		return err
 	}
 	if _, err := h.call(ctx, removed.Host, protocol.Request{Seq: seq, DeviceID: id, Release: true}); err != nil && !force {
-		// wieder eintragen (eine spätere Freigabe braucht ohnehin eine neue Nummer)
+		// register it again (a later release needs a new number anyway)
 		h.change(func() error {
 			if h.device(id) == nil {
 				h.d.Devices = append(h.d.Devices, removed)
 			}
 			return nil
 		})
-		return fmt.Errorf("Gerät nicht erreichbar, nicht entfernt (mit Erzwingen trotzdem): %w", err)
+		return fmt.Errorf("device not reachable, not removed (use force to remove it anyway): %w", err)
 	}
-	return h.SyncChild(ctx, removed.ChildID) // andere Geräte vergessen seine Zeit
+	return h.SyncChild(ctx, removed.ChildID) // other devices forget its time
 }
 
-// UninstallDevice entfernt Hearthguard vollständig vom Kinder-PC. Ausgetragen
-// wird das Gerät erst nach der Bestätigung; ein Abgleich dazwischen schadet
-// nicht (der Agent nimmt ab dann keine Regeln mehr an).
+// UninstallDevice removes Hearthguard completely from the child PC. The device is
+// unregistered only after the confirmation; a sync in between does no harm (from then on
+// the agent accepts no more rules).
 func (h *Household) UninstallDevice(ctx context.Context, id string) error {
 	childID, err := h.uninstall(ctx, id)
 	if err != nil {
 		return err
 	}
-	// Die anderen Geräte vergessen seine Zeit. Ist eins nicht erreichbar, holt
-	// das der nächste Abgleich nach – deinstalliert ist trotzdem.
+	// The other devices forget its time. If one is not reachable, the next sync catches
+	// up – it is uninstalled either way.
 	h.SyncChild(ctx, childID)
 	return nil
 }
 
-// UninstallAll entfernt Hearthguard von allen Kinder-PCs. Der Fehler nennt die
-// Geräte, bei denen es nicht geklappt hat – sie bleiben eingetragen.
+// UninstallAll removes Hearthguard from all child PCs. The error names the devices where
+// it failed – they stay registered.
 func (h *Household) UninstallAll(ctx context.Context) error {
 	h.mu.Lock()
 	h.refresh()
@@ -455,18 +455,18 @@ func (h *Household) uninstall(ctx context.Context, id string) (childID string, e
 	}
 	st, err := h.call(ctx, host, protocol.Request{Seq: seq, DeviceID: id, Uninstall: true})
 	if err != nil {
-		return "", fmt.Errorf("keine Bestätigung, Gerät bleibt eingetragen (hat es sich schon entfernt, "+
-			"hier nur noch „Entfernen“ erzwingen): %w", err)
+		return "", fmt.Errorf("no confirmation, the device stays registered (if it has already uninstalled itself, "+
+			"just force \"Remove\" here): %w", err)
 	}
 	if !st.Uninstalling {
-		return "", fmt.Errorf("Agent %s kann sich noch nicht selbst entfernen – zuerst „Kinder-PC einrichten“ "+
-			"wiederholen (aktualisiert ihn)", st.Version)
+		return "", fmt.Errorf("agent %s cannot uninstall itself yet – run \"Set up child PC\" "+
+			"again (it updates the agent)", st.Version)
 	}
 	err = h.change(func() error {
 		if d := h.device(id); d != nil {
 			childID = d.ChildID
 			if c := h.child(childID); c != nil {
-				c.Key = nil // neuer Schlüssel: das entfernte Gerät kennt den alten
+				c.Key = nil // new key: the removed device knows the old one
 			}
 		}
 		h.d.Devices = slices.DeleteFunc(h.d.Devices, func(d *Device) bool { return d.ID == id })
@@ -475,8 +475,8 @@ func (h *Household) uninstall(ctx context.Context, id string) (childID string, e
 	return childID, err
 }
 
-// Shutdown plant das Ausschalten in minutes Minuten (0 = sofort);
-// CancelShutdown bricht ab. Beides wird sofort ans Gerät geschickt.
+// Shutdown schedules a shutdown in the given number of minutes (0 = now); CancelShutdown
+// cancels it. Both are sent to the device right away.
 func (h *Household) Shutdown(ctx context.Context, deviceID string, minutes int) error {
 	at := h.Now().Add(time.Duration(minutes) * time.Minute).Truncate(time.Second)
 	return h.setShutdown(ctx, deviceID, &at)
@@ -502,10 +502,10 @@ func (h *Household) setShutdown(ctx context.Context, deviceID string, at *time.T
 	return h.SyncChild(ctx, childID)
 }
 
-// ── Verteilen ──
+// ── Distribution ──
 
-// SyncAll gleicht alle Kinder gleichzeitig ab. Fehler stehen danach in
-// Device.Err; zurückgegeben werden alle nicht erreichbaren Geräte.
+// SyncAll syncs all children at the same time. Errors are then in Device.Err; all devices
+// that could not be reached are returned.
 func (h *Household) SyncAll(ctx context.Context) error {
 	h.mu.Lock()
 	h.refresh()
@@ -523,10 +523,9 @@ func (h *Household) SyncAll(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// SyncChild schickt allen Geräten eines Kindes den Soll-Zustand samt der
-// Stände der jeweils anderen Geräte und holt ihre Stände ab. Hat ein Gerät
-// dabei einen neuen Stand gemeldet, bekommen die anderen ihn in einem zweiten
-// Durchgang (sonst erst beim nächsten Abgleich).
+// SyncChild sends every device of a child the desired state including the other devices'
+// totals, and fetches their totals. If a device reports a new total, the others get it in
+// a second pass (otherwise only at the next sync).
 func (h *Household) SyncChild(ctx context.Context, childID string) error {
 	again, err := h.syncOnce(ctx, childID, nil)
 	if len(again) > 0 {
@@ -536,16 +535,16 @@ func (h *Household) SyncChild(ctx context.Context, childID string) error {
 	return err
 }
 
-// syncOnce gleicht die Geräte des Kindes ab (only != nil: nur diese). Zurück
-// kommen die Geräte, deren Peer-Stände dabei veraltet sind.
+// syncOnce syncs the child's devices (only != nil: just those). It returns the devices
+// whose peer totals became outdated in the process.
 func (h *Household) syncOnce(ctx context.Context, childID string, only []string) ([]string, error) {
 	type job struct {
 		devID, host, name string
 		req               protocol.Request
-		peers             map[string]int // mitgeschickte heutige Stände der anderen
+		peers             map[string]int // today's totals of the others that were sent along
 	}
 	var jobs []job
-	err := h.change(func() error { // Soll-Zustand festhalten, Befehlsnummer vergeben
+	err := h.change(func() error { // fix the desired state, assign a command number
 		c := h.child(childID)
 		if c == nil {
 			return ErrNotFound
@@ -563,7 +562,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 				continue
 			}
 			if d.ShutdownAt != nil && now.Sub(*d.ShutdownAt) > 10*time.Minute {
-				d.ShutdownAt = nil // verfallen, das Gerät war aus
+				d.ShutdownAt = nil // expired, the device was off
 			}
 			want := protocol.Desired{ParentTime: now, TimeZone: h.Loc.String(), Rules: c.Rules,
 				Bonus: maps.Clone(c.Bonus), BlockedDay: c.BlockedDay, ShutdownAt: d.ShutdownAt,
@@ -592,7 +591,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 		wg.Go(func() {
 			results[i], errs[i] = h.call(ctx, j.host, j.req)
 			if errs[i] != nil && strings.Contains(errs[i].Error(), "unknown field") {
-				// Agent vor Version 0.3.0 kennt den Abgleich nicht: ohne ihn schicken
+				// agents before version 0.3.0 do not know peer sync: send without it
 				d := *j.req.Desired
 				d.GroupKey, d.PeerHosts = nil, nil
 				j.req.Desired = &d
@@ -603,17 +602,17 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 	wg.Wait()
 
 	var again []string
-	err = h.change(func() error { // Ergebnisse eintragen
+	err = h.change(func() error { // record the results
 		now, day := h.today()
-		fresh := map[string]int{} // neue heutige Stände der erreichten Geräte
+		fresh := map[string]int{} // new totals for today from the devices that were reached
 		for i, j := range jobs {
 			d, st := h.device(j.devID), results[i]
 			if d == nil || d.ChildID != childID {
-				errs[i] = nil // inzwischen entfernt oder anderem Kind zugeordnet
+				errs[i] = nil // removed or assigned to another child in the meantime
 				continue
 			}
 			if errs[i] == nil && st.DeviceID != d.ID {
-				errs[i] = errors.New("anderes Gerät unter dieser Adresse – bitte neu hinzufügen")
+				errs[i] = errors.New("a different device answers at this address – please add it again")
 			}
 			if errs[i] != nil {
 				l := h.live[d.ID]
@@ -626,7 +625,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 			l.status, l.err = &st, ""
 			h.live[d.ID] = l
 			d.LastSeen, d.Version, d.Addrs = now, st.Version, st.Addrs
-			for day, sec := range st.Totals { // Stände sinken nie (Zustand verloren ≠ neue Zeit)
+			for day, sec := range st.Totals { // totals never go down (lost state ≠ new time)
 				d.Totals[day] = max(d.Totals[day], sec)
 			}
 			protocol.PruneDays(d.Totals, now)
@@ -636,7 +635,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 			}
 			protocol.PruneDays(d.Games, now)
 			if d.ShutdownAt != nil && st.ShutdownDone != nil && d.ShutdownAt.Equal(*st.ShutdownDone) {
-				d.ShutdownAt = nil // erledigt
+				d.ShutdownAt = nil // done
 			}
 		}
 		for i, j := range jobs {
@@ -661,11 +660,11 @@ func (h *Household) call(ctx context.Context, host string, req protocol.Request)
 	return h.T.Call(ctx, host, req)
 }
 
-// SSH ruft den Agenten über das normale ssh-Programm auf: Schlüssel,
-// known_hosts und ~/.ssh/config gelten wie im Terminal. Auf dem Kinder-PC
-// erzwingt authorized_keys ohnehin „hearthguard-agent ssh“.
+// SSH calls the agent through the normal ssh program: keys, known_hosts and ~/.ssh/config
+// apply as in a terminal. On the child PC, authorized_keys enforces "hearthguard-agent
+// ssh" anyway.
 type SSH struct {
-	// Extra: zusätzliche ssh-Optionen (z. B. -i Schlüsseldatei).
+	// Extra: additional ssh options (e.g. -i keyfile).
 	Extra []string
 }
 
@@ -675,12 +674,12 @@ func (s SSH) Call(ctx context.Context, host string, req protocol.Request) (proto
 		return protocol.Status{}, err
 	}
 	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-		// Beim ersten Kontakt den Schlüssel des Kinder-PCs merken (wie „yes“ beim
-		// ersten ssh von Hand); ändert er sich später, bricht ssh ab.
+		// Remember the child PC's key on first contact (like answering "yes" on the first
+		// manual ssh); if it changes later, ssh refuses to connect.
 		"-o", "StrictHostKeyChecking=accept-new", "-l", "root"}
 	if dir, err := os.UserCacheDir(); err == nil {
-		// Verbindung 2 Minuten offen halten: regelmäßige Abfragen sparen sich
-		// den Verbindungsaufbau (und dem Kinder-PC die Anmeldung).
+		// Keep the connection open for 2 minutes: regular queries then avoid setting it
+		// up again (and the child PC another login).
 		dir = filepath.Join(dir, "hearthguard")
 		if os.MkdirAll(dir, 0o700) == nil {
 			args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120",
@@ -694,17 +693,17 @@ func (s SSH) Call(ctx context.Context, host string, req protocol.Request) (proto
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(errb.String())
-		// ssh meldet selbst z. B. „ssh: connect to host … No route to host“
+		// ssh itself reports e.g. "ssh: connect to host … No route to host"
 		return protocol.Status{}, errors.New(cmp.Or(msg, "ssh "+host+": "+err.Error()))
 	}
 	return DecodeStatus(out.Bytes())
 }
 
-// DecodeStatus liest die Antwort des Agenten (auch dessen Fehlermeldung).
+// DecodeStatus reads the agent's answer (including its error message).
 func DecodeStatus(b []byte) (protocol.Status, error) {
 	var st protocol.Status
 	if err := json.Unmarshal(b, &st); err != nil {
-		return st, fmt.Errorf("Antwort des Agenten unlesbar: %w", err)
+		return st, fmt.Errorf("cannot read the agent's answer: %w", err)
 	}
 	if st.Error != "" {
 		return st, errors.New(st.Error)
@@ -712,9 +711,9 @@ func DecodeStatus(b []byte) (protocol.Status, error) {
 	return st, nil
 }
 
-// PollLoad fragt nur die Auslastung eines Geräts ab (für die aufgeklappte
-// Anzeige alle paar Sekunden). Fehler landen nicht beim Gerät – dafür ist
-// der Abgleich zuständig; die Anzeige zeigt dann einfach „nicht verfügbar“.
+// PollLoad queries only the load of a device (every few seconds for the expanded panel).
+// Errors are not recorded on the device – that is the sync's job; the panel then simply
+// shows "not available".
 func (h *Household) PollLoad(ctx context.Context, id string) {
 	h.mu.Lock()
 	h.refresh()
@@ -734,7 +733,7 @@ func (h *Household) PollLoad(ctx context.Context, id string) {
 	if err == nil && st.DeviceID == id {
 		l.load = st.Load
 	}
-	// Agent vor 0.3.0 lehnt das Feld ab: nicht alle 3 s erneut fragen
+	// agents before 0.3.0 reject the field: do not ask again every 3 s
 	l.noLoad = err != nil && strings.Contains(err.Error(), "unknown field")
 	h.live[id] = l
 }

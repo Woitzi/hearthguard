@@ -6,15 +6,15 @@ import (
 	"strings"
 )
 
-// Konsole: ein Terminal mit SSH zum Admin-Konto eines Kinder-PCs – um dort
-// zur Not selbst etwas zu installieren oder nachzusehen. Das Passwort fragt
-// ssh im Terminal ab (der Schlüssel der Eltern-App gilt nur für Hearthguard).
+// Console: a terminal with SSH to the admin account of a child PC – to install or check
+// something there yourself if needed. ssh asks for the password in the terminal (the
+// parent app's key only works for Hearthguard).
 
-// SetAdmin merkt sich das Admin-Konto eines Kinder-PCs (für die Konsole).
+// SetAdmin remembers the admin account of a child PC (for the console).
 func (h *Household) SetAdmin(id, admin string) error {
 	admin = strings.TrimSpace(admin)
 	if !userName.MatchString(admin) {
-		return errors.New("ungültiger Kontoname")
+		return errors.New("invalid account name")
 	}
 	return h.change(func() error {
 		d := h.device(id)
@@ -26,8 +26,8 @@ func (h *Household) SetAdmin(id, admin string) error {
 	})
 }
 
-// SetAdminForHost wie SetAdmin, aber über die Adresse (nach „Kinder-PC
-// einrichten“ ist nur die bekannt).
+// SetAdminForHost is like SetAdmin, but by address (after "Set up child PC" only that is
+// known).
 func (h *Household) SetAdminForHost(host, admin string) error {
 	h.mu.Lock()
 	h.refresh()
@@ -41,7 +41,7 @@ func (h *Household) SetAdminForHost(host, admin string) error {
 	return h.SetAdmin(id, admin)
 }
 
-// ConsoleCommand: ssh-Aufruf für die Konsole eines Geräts (Programm + Angaben).
+// ConsoleCommand: ssh call for a device's console (program + arguments).
 func (h *Household) ConsoleCommand(id string) ([]string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -57,24 +57,24 @@ func (h *Household) ConsoleCommand(id string) ([]string, error) {
 		"-l", d.Admin, "--", d.Host}, nil
 }
 
-// ErrNoAdmin: Für das Gerät ist noch kein Admin-Konto bekannt.
-var ErrNoAdmin = errors.New("Admin-Konto des Kinder-PCs unbekannt")
+// ErrNoAdmin: no admin account is known for the device yet.
+var ErrNoAdmin = errors.New("admin account of the child PC unknown")
 
-// terminals: bekannte Terminal-Programme und wie man ihnen einen Befehl gibt.
+// terminals: known terminal programs and how to hand them a command.
 var terminals = []struct{ name, flag string }{
 	{"konsole", "-e"}, {"ptyxis", "--"}, {"gnome-terminal", "--"}, {"kgx", "--"},
 	{"xfce4-terminal", "-x"}, {"alacritty", "-e"}, {"kitty", ""}, {"foot", ""},
 	{"wezterm", "start --"}, {"xterm", "-e"}, {"x-terminal-emulator", "-e"},
 }
 
-// TerminalCommand verpackt argv so, dass es in einem neuen Terminalfenster
-// läuft. Bei einem Fehler (z. B. falsches Passwort) bleibt das Fenster offen,
-// bis man Enter drückt – sonst wäre die Meldung sofort weg.
+// TerminalCommand wraps argv so that it runs in a new terminal window. On an error (e.g.
+// wrong password) the window stays open until Enter is pressed – otherwise the message
+// would be gone at once.
 func TerminalCommand(lookPath func(string) (string, error), argv []string) ([]string, error) {
 	if lookPath == nil {
 		lookPath = exec.LookPath
 	}
-	hold := append([]string{"sh", "-c", `"$@"; s=$?; [ $s -eq 0 ] || { printf '\nVerbindung beendet (Fehler %s) – Enter schließt das Fenster.\n' $s; read x; }`, "sh"}, argv...)
+	hold := append([]string{"sh", "-c", `"$@"; s=$?; [ $s -eq 0 ] || { printf '\nConnection ended (error %s) – press Enter to close this window.\n' $s; read x; }`, "sh"}, argv...)
 	for _, t := range terminals {
 		path, err := lookPath(t.name)
 		if err != nil {
@@ -82,5 +82,5 @@ func TerminalCommand(lookPath func(string) (string, error), argv []string) ([]st
 		}
 		return append(append([]string{path}, strings.Fields(t.flag)...), hold...), nil
 	}
-	return nil, errors.New("kein Terminal-Programm gefunden (z. B. konsole oder gnome-terminal installieren)")
+	return nil, errors.New("no terminal program found (install e.g. konsole or gnome-terminal)")
 }

@@ -1,4 +1,4 @@
-// Package fsutil: sicheres Lesen und Schreiben von Dateien.
+// Package fsutil: safe reading and writing of files.
 package fsutil
 
 import (
@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 )
 
-// WriteFile legt fehlende Ordner an (0700 bzw. 0755 bei öffentlichen Dateien)
-// und schreibt atomar und stromausfallsicher mit den Rechten mode: temporäre
-// Datei, fsync, rename, fsync des Ordners. Sonst kann nach einem Stromausfall
-// eine leere Datei übrig bleiben.
+// WriteFile creates missing folders (0700, or 0755 for public files) and writes
+// atomically and power-failure-safe with the given mode: temporary file, fsync, rename,
+// fsync of the folder. Otherwise an empty file could be left behind after a power
+// failure.
 func WriteFile(path string, b []byte, mode os.FileMode) error {
 	dirMode := os.FileMode(0o700)
 	if mode&0o044 != 0 {
@@ -20,12 +20,12 @@ func WriteFile(path string, b []byte, mode os.FileMode) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	os.Remove(tmp) // Rest eines abgebrochenen Laufs (sonst gälten dessen Rechte)
+	os.Remove(tmp) // leftover of an aborted run (its permissions would apply otherwise)
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
-	if err := f.Chmod(mode); err != nil { // umask ausgleichen
+	if err := f.Chmod(mode); err != nil { // compensate for umask
 		f.Close()
 		return err
 	}
@@ -51,7 +51,7 @@ func WriteFile(path string, b []byte, mode os.FileMode) error {
 	return d.Sync()
 }
 
-// ReadJSON liest eine JSON-Datei nach v.
+// ReadJSON reads a JSON file into v.
 func ReadJSON(path string, v any) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -60,7 +60,7 @@ func ReadJSON(path string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// WriteJSON schreibt v nur für den Besitzer lesbar (0600) mit WriteFile.
+// WriteJSON writes v readable only by the owner (0600) using WriteFile.
 func WriteJSON(path string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
