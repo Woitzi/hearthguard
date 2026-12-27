@@ -26,13 +26,13 @@
 
 ## What it does
 
-| | |
+| Feature | What you get |
 |---|---|
 | ⏱️ **Screen time** | Daily limit, allowed hours, "+30 min", "Lock now", play time per game |
 | 🏢 **Office mode** | Groups of PCs without time limits; usage times are not recorded at all |
 | 🖥️ **Overview** | Linux version, storage, uptime, restart needed, CPU, graphics card, memory |
 | 🔒 **Lockdown** | Installing software and system settings only with an admin password |
-| ⏻ **Remote control** | Shut down now or by timer, open an SSH console |
+| 🔌 **Remote control** | Shut down now or by timer, open an SSH console |
 | 🛑 **Emergency off** | Lifts all restrictions at once – in the app or at the PC itself |
 | 🌍 **English and German** | App, command line and notices |
 

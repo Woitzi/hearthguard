@@ -26,13 +26,13 @@
 
 ## Was es kann
 
-| | |
+| Funktion | Was sie bringt |
 |---|---|
 | ⏱️ **Bildschirmzeit** | Tageslimit, erlaubte Uhrzeiten, „+30 Min“, „Jetzt sperren“, Spielzeit je Spiel |
 | 🏢 **Büro-Modus** | Gruppen von PCs ohne Zeitlimits; Nutzungszeiten werden gar nicht erfasst |
 | 🖥️ **Übersicht** | Linux-Version, Speicherplatz, Laufzeit, Neustart nötig, Prozessor, Grafikkarte, Arbeitsspeicher |
 | 🔒 **Abriegeln** | Installieren und Systemeinstellungen nur mit Admin-Passwort |
-| ⏻ **Fernsteuerung** | Ausschalten sofort oder per Timer, SSH-Konsole öffnen |
+| 🔌 **Fernsteuerung** | Ausschalten sofort oder per Timer, SSH-Konsole öffnen |
 | 🛑 **Not-Aus** | Hebt alle Sperren sofort auf – in der App oder direkt am PC |
 | 🌍 **Deutsch und Englisch** | App, Kommandozeile und Hinweise |
 
