@@ -158,6 +158,11 @@ die Suche auch Pakete ohne Katalogeintrag, etwa `htop` oder `nginx` – selbst a
 Ein Paket, das andere brauchen, wird nicht entfernt, ebenso wenig, was der PC zum Starten und
 für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `sudo`).
 
+**Benutzerkonten:** auf der Seite eines PCs. Hearthguard zeigt die Konten der Personen dort, legt neue an, sperrt sie und setzt
+neue Passwörter; ein sicheres Passwort ist schon eingetragen. Sperren meldet die Person sofort ab und gilt auch für
+SSH-Schlüssel, die Dateien bleiben. Nicht sperren lassen sich das Konto, mit dem Hearthguard sich anmeldet, und der letzte
+Administrator, der sich noch anmelden kann. Zentral verwaltete Konten (LDAP, Domäne) gehören nicht dazu.
+
 **Alle PCs einer Gruppe:** Auf der Seite der Gruppe stehen „Alle aktualisieren“, „Alle neu starten“ und „Alle ausschalten“, auf der Seite eines
 Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC. Kommandozeile: `hearthguard gruppe-aktualisieren GRUPPE`,
 `gruppe-installieren GRUPPE PROGRAMM-ID`, `gruppe-neustart GRUPPE [MINUTEN]`.

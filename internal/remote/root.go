@@ -26,17 +26,15 @@ func (p PC) asRootUser() PC {
 	return p
 }
 
-// rootWorks: does the key open root's account? The answer is checked exactly, because a key
+// RootWorks: does the key open root's account? The answer is checked exactly, because a key
 // may be tied to a fixed command there (Hearthguard service).
-func (p PC) rootWorks(ctx context.Context) bool {
+func (p PC) RootWorks(ctx context.Context) bool {
+	if p.Shell != nil && p.RootShell == nil {
+		return false
+	}
 	p.Live = nil
 	out, err := p.asRootUser().run(ctx, "echo root:$(id -u)")
 	return err == nil && out == "root:0\n"
-}
-
-// RootWorks: does root there accept this PC's key already?
-func (p PC) RootWorks(ctx context.Context) bool {
-	return (p.Shell == nil || p.RootShell != nil) && p.rootWorks(ctx)
 }
 
 // AllowRoot stores the public key for root. If root cannot log in with it nevertheless, it
@@ -58,7 +56,7 @@ printf "%s\n" "$1" >> "$f" || exit 1
 		return err // nothing was changed
 	}
 	if err == nil {
-		if p.rootWorks(ctx) {
+		if p.RootWorks(ctx) {
 			return nil
 		}
 		err = ErrNoRootLogin

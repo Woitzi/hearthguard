@@ -247,6 +247,38 @@ func newSwitch(on bool) *qt.QCheckBox {
 	return sw
 }
 
+// dialogOpen: whoever clicked a row or a button may still be busy with the dialog or menu it
+// opened. Until that is closed, the row must not be deleted.
+func dialogOpen() bool {
+	return qt.QApplication_ActiveModalWidget() != nil || qt.QApplication_ActivePopupWidget() != nil
+}
+
+// whenIdle returns a function that runs something as soon as no dialog is open, the last one
+// counts. Nothing runs any more once alive says no.
+func whenIdle(owner *qt.QObject, alive func() bool) func(fn func()) {
+	var pending func()
+	var t *qt.QTimer
+	try := func() {
+		if !alive() || dialogOpen() {
+			return
+		}
+		t.Stop()
+		if fn := pending; fn != nil {
+			pending = nil
+			fn()
+		}
+	}
+	t = qt.NewQTimer2(owner)
+	t.OnTimeout(try)
+	return func(fn func()) {
+		if alive() {
+			pending = fn
+			t.Start(200)
+			try()
+		}
+	}
+}
+
 // popup shows a menu below a row.
 func (a *app) popup(r *row, fill func(menu *qt.QMenu)) {
 	menu := qt.NewQMenu(a.win.QWidget)

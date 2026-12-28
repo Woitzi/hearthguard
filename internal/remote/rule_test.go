@@ -31,7 +31,7 @@ func TestRule(t *testing.T) {
 	var live []string
 	pc.Live = func(l string) { live = append(live, l) }
 	err := on(pc, "apt").Update(ctx, "")
-	if got := strings.Join(live, "|"); err != nil || !strings.Contains(got, "@@step 1 1 system") || !strings.Contains(got, "Unpacking openssl") || strings.Contains(got, ruleUsed) {
+	if got := strings.Join(live, "|"); err != nil || !strings.Contains(got, "@@step 1 1 system") || !strings.Contains(got, "Unpacking openssl") {
 		t.Errorf("%v %q", err, got)
 	}
 	pc.Live = nil

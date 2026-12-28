@@ -157,6 +157,11 @@ Snap Store) by the main PC when you look at them. On Debian and Ubuntu the searc
 without a catalog entry, such as `htop` or `nginx` – even on a server without a software center. A package that others need is not removed, nor is anything the PC needs to
 start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`).
 
+**User accounts:** on the page of a PC. Hearthguard shows the accounts of the people there, creates new ones, locks them and sets
+new passwords; a safe password is already filled in. Locking logs the person out right away and also applies to SSH keys, the
+files stay. The account Hearthguard logs in with and the last administrator who can still log in cannot be locked. Accounts
+that are managed centrally (LDAP, domain) are not included.
+
 **All PCs of a group:** the page of a group has "Update all", "Restart all" and "Shut down all", the page of a program has "On all
 PCs". A window shows the result of each PC. Command line: `hearthguard update-group GROUP`,
 `install-group GROUP PROGRAM-ID`, `restart-group GROUP [MINUTES]`.

@@ -42,6 +42,10 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
+  hearthguard accounts DEVICE             show the user accounts
+  hearthguard account-new DEVICE ACCOUNT [FULL-NAME] [admin]  create an account, the password is shown
+  hearthguard account-lock DEVICE ACCOUNT | account-unlock DEVICE ACCOUNT  lock (logs out) or unlock
+  hearthguard account-password DEVICE ACCOUNT  set a new password and show it
   hearthguard update-group GROUP          install updates on all PCs of a group
   hearthguard install-group GROUP PROGRAM-ID  install a program where it is missing
   hearthguard restart-group GROUP [MINUTES]   restart all PCs of a group (in 5 min)
@@ -80,6 +84,7 @@ var german = map[string]string{
 	"gruppe-aktualisieren": "update-group", "gruppe-installieren": "install-group", "gruppe-neustart": "restart-group",
 	"profile": "profiles", "profil-neu": "profile-new", "profil-loeschen": "profile-delete", "profil-dazu": "profile-add", "profil-weg": "profile-remove",
 	"gruppe-profil": "group-profile", "gruppe-pruefen": "check-group", "gruppe-ergaenzen": "complete-group",
+	"konten": "accounts", "konto-neu": "account-new", "konto-sperren": "account-lock", "konto-freigeben": "account-unlock", "konto-passwort": "account-password",
 	"verbinden": "connect", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
@@ -518,6 +523,46 @@ func run(cmdline []string) error {
 			cmd := exec.Command(argv[0], argv[1:]...)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 			return cmd.Run()
+		})
+	case "accounts":
+		return withDevice(func(id string) error {
+			accounts, err := h.Accounts(ctx, id)
+			for _, acc := range accounts {
+				name, sub, state := view.Account(acc)
+				for _, text := range []string{sub, state} {
+					if text != "" {
+						name += " – " + text
+					}
+				}
+				fmt.Println(name)
+			}
+			return err
+		})
+	case "account-new", "account-lock", "account-unlock", "account-password":
+		return withDevice(func(id string) error {
+			name, err := a.at(2)
+			if err != nil {
+				return err
+			}
+			pw := parent.NewPassword()
+			switch cmd {
+			case "account-new":
+				acc := remote.Account{Name: name}
+				rest := a[3:]
+				if n := len(rest); n > 0 && rest[n-1] == "admin" {
+					acc.Admin, rest = true, rest[:n-1]
+				}
+				acc.FullName = strings.Join(rest, " ")
+				err = h.CreateAccount(ctx, id, acc, pw, false)
+			case "account-password":
+				err = h.SetAccountPassword(ctx, id, name, pw, false)
+			default:
+				return h.LockAccount(ctx, id, name, cmd == "account-lock")
+			}
+			if err == nil || errors.Is(err, remote.ErrNotRenewed) {
+				fmt.Printf(i18n.T("Account: %s\nPassword: %s\n\nPlease pass it on now, Hearthguard does not keep it.")+"\n", name, pw)
+			}
+			return err
 		})
 	case "uninstall":
 		return withDevice(func(id string) error { return h.UninstallDevice(ctx, id) })

@@ -129,7 +129,11 @@ func (h *Household) AddSSHDevice(ctx context.Context, host, admin, childID strin
 	d.ID = remote.DeviceID(machine)
 	d.Name, d.LastSeen = cleanName(cmp.Or(st.Hostname, host)), h.Now()
 	pc.ID = d.ID
-	d.Root = pc.RootWorks(ctx) // stored earlier, or by hand: then nothing will need a password
+	h.mu.Lock()
+	o := h.device(d.ID)
+	d.Root = o != nil && o.Root
+	h.mu.Unlock()
+	d.Root = d.Root || pc.RootWorks(ctx) // stored earlier, or by hand: then nothing will need a password
 	d.Totals, d.Games = map[string]int{}, map[string]map[string]int{}
 	err = h.change(func() error {
 		if h.child(childID) == nil {
@@ -141,7 +145,7 @@ func (h *Household) AddSSHDevice(ctx context.Context, host, admin, childID strin
 			}
 		}
 		if o := h.device(d.ID); o != nil { // new address, account or group
-			o.Host, o.Admin, o.ChildID, o.Root = host, admin, childID, o.Root || d.Root
+			o.Host, o.Admin, o.ChildID, o.Root = host, admin, childID, d.Root
 			return nil
 		}
 		h.d.Devices = append(h.d.Devices, &d)

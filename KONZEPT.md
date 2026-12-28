@@ -37,7 +37,7 @@ Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noc
 1. **Gruppenaktionen** ✔: Updates, Programme und Neustart für alle PCs einer Gruppe, mit einem Ergebnis je PC. Ein PC, der nicht antwortet, hält die anderen nicht auf.
 2. **Programmprofile** ✔: eine benannte Programmliste je Gruppe (z. B. „Büro-Standard“); Hearthguard zeigt je PC, was fehlt, und installiert es. Es entfernt nichts von selbst.
 3. **Warnungen** ✔: Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, PC lange nicht gesehen.
-4. **Benutzerkonten:** anlegen, sperren, Passwort zurücksetzen. Das Konto, mit dem Hearthguard sich anmeldet, und das letzte Admin-Konto lassen sich nicht sperren.
+4. **Benutzerkonten** ✔: anlegen, sperren, Passwort zurücksetzen. Das Konto, mit dem Hearthguard sich anmeldet, und das letzte Admin-Konto lassen sich nicht sperren.
 5. **Backup mit Status:** die Benutzerordner sichern, dazu letzte erfolgreiche Sicherung, Größe und Fehler je PC; Warnung, wenn sie zu alt ist. Ziel je Gruppe wählbar: eigenes NAS/Server oder Cloud, auch beides zugleich **[fest]**. **[Vorschlag]** restic (verschlüsselt, speichert nur Änderungen) über SFTP, das können NAS, Server und z. B. die Hetzner Storage Box; S3 danach. Fertig ist es erst, wenn auch das Wiederherstellen getestet ist.
 
 ## Funktionen

@@ -64,6 +64,10 @@ var de = map[string]string{
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
+  hearthguard accounts DEVICE             show the user accounts
+  hearthguard account-new DEVICE ACCOUNT [FULL-NAME] [admin]  create an account, the password is shown
+  hearthguard account-lock DEVICE ACCOUNT | account-unlock DEVICE ACCOUNT  lock (logs out) or unlock
+  hearthguard account-password DEVICE ACCOUNT  set a new password and show it
   hearthguard update-group GROUP          install updates on all PCs of a group
   hearthguard install-group GROUP PROGRAM-ID  install a program where it is missing
   hearthguard restart-group GROUP [MINUTES]   restart all PCs of a group (in 5 min)
@@ -103,6 +107,10 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard programme GERÄT [SUCHE]     Programme auflisten oder suchen (Flatpak, apt, Snap)
   hearthguard installieren GERÄT PROGRAMM-ID | programm-weg GERÄT PROGRAMM-ID
   hearthguard updates GERÄT | aktualisieren GERÄT  Updates anzeigen oder installieren
+  hearthguard konten GERÄT                Benutzerkonten anzeigen
+  hearthguard konto-neu GERÄT KONTO [VOLLER NAME] [admin]  Konto anlegen, das Passwort wird angezeigt
+  hearthguard konto-sperren GERÄT KONTO | konto-freigeben GERÄT KONTO  sperren (meldet ab) oder freigeben
+  hearthguard konto-passwort GERÄT KONTO  neues Passwort setzen und anzeigen
   hearthguard gruppe-aktualisieren GRUPPE Updates auf allen PCs einer Gruppe installieren
   hearthguard gruppe-installieren GRUPPE PROGRAMM-ID  Programm installieren, wo es fehlt
   hearthguard gruppe-neustart GRUPPE [MINUTEN]  alle PCs einer Gruppe neu starten (in 5 Min)
@@ -202,7 +210,41 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Address:":    "Adresse:",
 	"Belongs to:": "Gehört zu:",
 	"Or without ever entering the password here (Debian, Ubuntu): leave it empty, run <code>sudo visudo -f /etc/sudoers.d/hearthguard</code> there and add this line. The PC must already accept this PC's SSH key. Note: with it, every program in that account can get full root rights.": "Oder ganz ohne Passwort-Eingabe hier (Debian, Ubuntu): Feld leer lassen, dort <code>sudo visudo -f /etc/sudoers.d/hearthguard</code> ausführen und diese Zeile eintragen. Der SSH-Schlüssel dieses PCs muss dort schon hinterlegt sein. Achtung: Damit kann jedes Programm in diesem Konto volle Root-Rechte bekommen.",
-	"Your account on the managed PC (with sudo rights)": "Ihr Konto auf dem Ziel-PC (mit sudo-Rechten)",
+	"User accounts": "Benutzerkonten",
+	"locked":        "gesperrt",
+	"Administrator (may change everything on this PC)": "Administrator (darf auf diesem PC alles ändern)",
+	"New password …":                                     "Neues Passwort …",
+	"New account on %s":                                  "Neues Konto auf %s",
+	"New password for %s":                                "Neues Passwort für %s",
+	"small letters, e.g. anna":                           "Kleinbuchstaben, z. B. anna",
+	"The full name must not contain a colon or a comma.": "Der volle Name darf weder Doppelpunkt noch Komma enthalten.",
+	"Passwords saved in the keyring there (KWallet, GNOME) stay protected with the old password.":                                            "Dort in der Brieftasche (KWallet, GNOME) gespeicherte Passwörter bleiben mit dem alten Passwort geschützt.",
+	"There is still a home folder with this name, probably of an earlier account. Please rename or delete it first, or choose another name.": "Es gibt dort noch einen Benutzerordner mit diesem Namen, vermutlich von einem früheren Konto. Bitte zuerst umbenennen oder löschen, oder einen anderen Namen wählen.",
+	"The password is set. But the PC did not accept that it has to be changed at the next login.":                                            "Das Passwort ist gesetzt. Der PC hat aber nicht angenommen, dass es bei der nächsten Anmeldung geändert werden muss.",
+	"password locked, SSH keys still work": "Passwort gesperrt, SSH-Schlüssel gelten noch",
+	"Set password":                         "Passwort setzen",
+	"has no password":                      "hat kein Passwort",
+	"Not every login screen can do that. If the login fails afterwards, set a new password without this.":             "Nicht jeder Anmeldebildschirm kann das. Klappt die Anmeldung danach nicht, setzen Sie ein neues Passwort ohne diesen Haken.",
+	"The account name must start with a small letter and may only contain a-z, 0-9, - and _ (at most 31 characters).": "Der Kontoname muss mit einem Kleinbuchstaben beginnen und darf nur a-z, 0-9, - und _ enthalten (höchstens 31 Zeichen).",
+	"New account …": "Neues Konto …",
+	"Create and lock accounts, set a new password":                                 "Konten anlegen und sperren, neues Passwort setzen",
+	"there is no such account on this PC":                                          "Dieses Konto gibt es auf dem PC nicht",
+	"Which accounts are locked can only be seen with root access or the password.": "Welche Konten gesperrt sind, ist nur mit root-Zugang oder Passwort zu sehen.",
+	"Create account":                      "Konto anlegen",
+	"has to be changed at the next login": "muss bei der nächsten Anmeldung geändert werden",
+	"Lock the account \"%s\"? Whoever is logged in with it is logged out right away, unsaved work is lost. The files stay.": "Konto „%s“ sperren? Wer damit angemeldet ist, wird sofort abgemeldet, nicht Gespeichertes geht verloren. Die Dateien bleiben.",
+	"the new password is empty or contains invalid characters":                                                              "das neue Passwort ist leer oder enthält ungültige Zeichen",
+	"This is the last administrator who can still log in. Locked, nobody could manage the PC there any more.":               "Das ist der letzte Administrator, der sich noch anmelden kann. Gesperrt könnte dort niemand mehr den PC verwalten.",
+	"Administrator": "Administrator",
+	"Full name:":    "Voller Name:",
+	"Account name:": "Kontoname:",
+	"Hearthguard logs in with this account. If it were locked, the PC could no longer be managed.": "Mit diesem Konto meldet sich Hearthguard an. Gesperrt ließe sich der PC nicht mehr verwalten.",
+	"Unlock account": "Konto freigeben",
+	"Lock account":   "Konto sperren",
+	"this PC has no group for administrators":                                           "dieser PC hat keine Gruppe für Administratoren",
+	"Hearthguard logs in with it":                                                       "damit meldet sich Hearthguard an",
+	"Account: %s\nPassword: %s\n\nPlease pass it on now, Hearthguard does not keep it.": "Konto: %s\nPasswort: %s\n\nBitte jetzt weitergeben, Hearthguard speichert es nicht.",
+	"Your account on the managed PC (with sudo rights)":                                 "Ihr Konto auf dem Ziel-PC (mit sudo-Rechten)",
 	"is not stored": "wird nicht gespeichert",
 	"Block installing software and system settings (recommended)":                            "Installieren und Systemeinstellungen sperren (empfohlen)",
 	"Remove admin rights from the managed account":                                           "Admin-Rechte des Zielkontos entfernen",

@@ -171,9 +171,7 @@ func (a *app) build() {
 		a.win.Resize(1080, 860) // docs/*.png
 	}
 
-	a.scroll = qt.NewQScrollArea2()
-	a.scroll.SetWidgetResizable(true)
-	a.scroll.SetFrameShape(qt.QFrame__NoFrame)
+	a.scroll = newScroll()
 	a.pages = qt.NewQStackedWidget2()
 	a.pages.AddWidget(a.scroll.QWidget)
 	center := qt.NewQWidget2()
@@ -419,7 +417,7 @@ func (a *app) render() {
 		// Rebuilding deletes the old buttons. While a dialog or drop-down list is open,
 		// one of them may be "in use" (the dialog runs inside its click signal) – then
 		// try again shortly; until then only the texts are refreshed.
-		if qt.QApplication_ActiveModalWidget() != nil || qt.QApplication_ActivePopupWidget() != nil {
+		if dialogOpen() {
 			a.retry.Start(300)
 		} else {
 			if key != a.layout {

@@ -30,6 +30,7 @@ const (
 	secUpdates
 	secSettings
 	secInfo
+	secAccounts
 	sections
 )
 
@@ -121,6 +122,7 @@ func (a *app) openPC(id string, section int) {
 	home := a.pcHome(p, d)
 	programs, loadPrograms := a.storeTab(p, d.Name)
 	updates, checkUpdates := a.updatesTab(p, d.Name)
+	accounts, loadAccounts := a.accountsTab(p)
 	for _, w := range [sections]*qt.QWidget{
 		secHome:     home,
 		secCPU:      p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu),
@@ -130,6 +132,7 @@ func (a *app) openPC(id string, section int) {
 		secNetwork:  p.mon.resource(secNetwork, i18n.T("Network"), nil, p.mon.net),
 		secPrograms: titled(i18n.T("Programs"), programs),
 		secUpdates:  titled(i18n.T("Updates"), updates),
+		secAccounts: titled(i18n.T("User accounts"), accounts),
 		secSettings: titled(i18n.T("Settings"), a.settingsTab(d, c)),
 		secInfo: p.mon.overviewPage(func(section int) {
 			if section != secGPU || !p.usage.gpu.frame.IsHidden() { // graphics card without values
@@ -174,6 +177,8 @@ func (a *app) openPC(id string, section int) {
 			loadPrograms()
 		case secUpdates:
 			checkUpdates()
+		case secAccounts:
+			loadAccounts()
 		}
 	}
 	a.page = p
@@ -216,6 +221,7 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 	s := newSection(page, i18n.T("Manage"), "")
 	open(s, secPrograms, "system-software-install", i18n.T("Programs"), i18n.T("Search, install and remove programs on this PC"))
 	open(s, secUpdates, "system-software-update", i18n.T("Updates"), i18n.T("Check for updates and install them"))
+	open(s, secAccounts, "system-users", i18n.T("User accounts"), i18n.T("Create and lock accounts, set a new password"))
 	p.usage = a.usageTiles(page, id, func(section int) { p.open(section) })
 
 	p.power = newSection(page, i18n.T("Power"), "")
@@ -291,11 +297,16 @@ func titled(title string, content *qt.QWidget) *qt.QWidget {
 
 // scrolled puts content into a scroll area without a frame.
 func scrolled(content *qt.QWidget) *qt.QWidget {
+	s := newScroll()
+	s.SetWidget(content)
+	return s.QWidget
+}
+
+func newScroll() *qt.QScrollArea {
 	s := qt.NewQScrollArea2()
 	s.SetWidgetResizable(true)
 	s.SetFrameShape(qt.QFrame__NoFrame)
-	s.SetWidget(content)
-	return s.QWidget
+	return s
 }
 
 // ── Updates ──

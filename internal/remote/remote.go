@@ -43,7 +43,7 @@ type ConnectError string
 func (e ConnectError) Error() string { return string(e) }
 
 // exit codes of the scripts, far away from those of the usual programs
-const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates, exitNotAllowed, exitNoRule = 91, 92, 93, 94, 95, 96
+const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates, exitNotAllowed, exitNoRule, exitNotRenewed = 91, 92, 93, 94, 95, 96, 97
 
 // PC is a managed PC. Shell runs a script there (nil = ssh; tests use a local shell).
 type PC struct {
@@ -126,6 +126,8 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 			return "", errNotAllowed
 		case exitNoRule:
 			return "", errNoRule
+		case exitNotRenewed:
+			return "", ErrNotRenewed
 		}
 	}
 	return "", errors.New(text)
@@ -135,7 +137,7 @@ func (p PC) root(ctx context.Context, password, body string) (string, error) {
 	if strings.ContainsAny(password, "\n\r") {
 		return "", ErrWrongPassword
 	}
-	if p.Root && p.rootWorks(ctx) {
+	if p.Root && p.RootWorks(ctx) {
 		return p.asRootUser().run(ctx, asRoot+body)
 	}
 	if p.ID != "" { // a different PC must not even receive the password
@@ -144,6 +146,30 @@ func (p PC) root(ctx context.Context, password, body string) (string, error) {
 		}
 	}
 	return p.run(ctx, "pw="+Quote(password)+"\n"+asRoot+body)
+}
+
+// elevate does something that needs root, in the way that is open there: root's key, the
+// helper (helper = its arguments), a sudo rule somebody added by hand (rule = script for it),
+// or script with the password. helper and rule may be "" if they cannot do it.
+func (p PC) elevate(ctx context.Context, password, helper, rule, script string) error {
+	if p.Root && p.RootWorks(ctx) {
+		_, err := p.asRootUser().run(ctx, asRoot+script)
+		return err
+	}
+	p.Root = false
+	if helper != "" {
+		_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater "+helper)
+		if !errors.Is(err, errNotAllowed) {
+			return err
+		}
+	}
+	if rule != "" && password == "" {
+		if err := p.byRule(ctx, rule); !errors.Is(err, errNoRule) {
+			return err
+		}
+	}
+	_, err := p.root(ctx, password, script)
+	return err
 }
 
 func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
@@ -207,6 +233,10 @@ func (p PC) read(ctx context.Context, script string) (map[string]string, error) 
 	if err != nil {
 		return nil, err
 	}
+	return complete(out)
+}
+
+func complete(out string) (map[string]string, error) {
 	s := sections(out)
 	if _, ok := s["end"]; !ok {
 		return nil, errors.New(i18n.T("the PC answered incompletely"))
@@ -353,13 +383,13 @@ func cpuTicks(line string) (idle, total uint64) {
 // Power shuts the PC down or restarts it in the given number of minutes (0 = now). The PC
 // keeps the appointment itself, so it also works if this PC is switched off by then.
 func (p PC) Power(ctx context.Context, password string, minutes int, restart bool) error {
-	verb, text := "poweroff", i18n.T("The PC will shut down in %d minutes – please save!")
+	verb, flag, text := "poweroff", "-h", i18n.T("The PC will shut down in %d minutes – please save!")
 	if restart {
-		verb, text = "reboot", i18n.T("The PC will restart in %d minutes – please save!")
+		verb, flag, text = "reboot", "-r", i18n.T("The PC will restart in %d minutes – please save!")
 	}
 	minutes = max(minutes, 0)
 	text = Quote(fmt.Sprintf(text, minutes))
-	return p.power(ctx, password, fmt.Sprintf("%s %d %s", verb, minutes, text), powerByRule(verb, minutes, text))
+	return p.power(ctx, password, fmt.Sprintf("%s %d %s", verb, minutes, text), powerByRule(verb, flag, minutes, text))
 }
 
 // CancelPower cancels a planned shutdown or restart.
@@ -367,33 +397,23 @@ func (p PC) CancelPower(ctx context.Context, password string) error {
 	return p.power(ctx, password, "cancel", ruleRun("shutdown -c"))
 }
 
-func (p PC) power(ctx context.Context, password, args, byRule string) error {
-	if !p.Root {
-		_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater power "+args)
-		if !errors.Is(err, errNotAllowed) {
-			return err
-		}
-		if done, err := p.byRule(ctx, byRule); done {
-			return err
-		}
-	}
-	_, err := p.root(ctx, password, renewUpdater+powerFunc+"power "+args)
-	return err
+func (p PC) power(ctx context.Context, password, args, rule string) error {
+	return p.elevate(ctx, password, "power "+args, rule, renewUpdater+powerFunc+"power "+args)
 }
 
 // powerFunc defines power: reboot|poweroff MINUTES TEXT, or cancel.
 const powerFunc = `power() {
   case $1 in
   cancel) as_root shutdown -c; return ;;
-  reboot) set -- "$1" "$2" "$3" -r ;;
-  poweroff) set -- "$1" "$2" "$3" -h ;;
+  reboot) flag=-r ;;
+  poweroff) flag=-h ;;
   *) return 2 ;;
   esac
   case $2 in ''|*[!0-9]*) return 2 ;; esac
   if [ "$2" = 0 ]; then # two seconds later, so that the answer still gets out
     as_root systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms systemctl "$1"; return
   fi
-  as_root shutdown "$4" "+$2" || return 1
+  as_root shutdown $flag "+$2" || return 1
   # a notice for everybody at the screen; it does not matter if that fails
   for d in /run/user/*/; do
     u=${d%/}; u=${u##*/}; n=$(id -nu "$u" 2>/dev/null) || continue
@@ -490,16 +510,23 @@ echo @@end`)
 	return in, nil
 }
 
-const apt = "apt-get -y -o DPkg::Lock::Timeout=60 "
+const (
+	apt        = "apt-get -y -o DPkg::Lock::Timeout=60 "
+	aptUpgrade = "-o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs"
+	// logTail: the end of a log, as an error message
+	logTail = "grep -v -e ^@@ -e '^[dp][lm]status:' | tail -n 15 >&2"
+)
+
+// knownPackage: apt would take an unknown name for a pattern.
+func knownPackage(name, otherwise string) string {
+	return `apt-cache pkgnames "` + name + `" | grep -qxF -e "` + name + `" || { echo "` + name + `: unknown package" >&2; ` + otherwise + `; }`
+}
 
 func (p PC) InstallApp(ctx context.Context, password string, a App) error {
-	var args string
+	var args, rule string
 	switch {
 	case PackageName.MatchString(a.Package):
-		if done, err := p.byRule(ctx, installByRule(a.Package)); done {
-			return err
-		}
-		args = "apt " + a.Package
+		args, rule = "apt "+a.Package, installByRule(a.Package)
 	case SnapName.MatchString(a.Snap):
 		if a.Classic { // as good as root: not for the helper, which everybody in the account may call
 			_, err := p.root(ctx, password, job("snap install "+a.Snap+" --classic"))
@@ -511,11 +538,11 @@ func (p PC) InstallApp(ctx context.Context, password string, a App) error {
 	default:
 		return errors.New(i18n.T("invalid program name"))
 	}
-	return p.updater(ctx, password, " get "+args)
+	return p.updater(ctx, password, "get "+args, rule)
 }
 
 func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
-	var script string
+	var script, rule string
 	switch {
 	case neededPackages.MatchString(a.Package):
 		return fmt.Errorf(i18n.T("%s stays: without it this PC might no longer start or be reachable."), a.Package)
@@ -525,9 +552,7 @@ func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
 others=$(printf '%s\n' "$sim" | sed -n 's/^Remv \([^ ]*\).*/\1/p' | grep -vxF ` + a.Package + ` | head -n 10 | tr '\n' ' ')
 if [ -n "$others" ]; then echo ` + Quote(i18n.T("Not removed, because these packages need it and would be removed as well:")) + ` "$others" >&2; exit 1; fi
 `
-		if done, err := p.byRule(ctx, aptRule+check+detached("as_apt remove "+a.Package)); done {
-			return err
-		}
+		rule = aptRule + check + detached("as_apt remove "+a.Package)
 		script = check + job("env DEBIAN_FRONTEND=noninteractive "+apt+"remove "+a.Package)
 	case SnapName.MatchString(a.Snap):
 		script = job("snap remove " + a.Snap)
@@ -536,8 +561,7 @@ if [ -n "$others" ]; then echo ` + Quote(i18n.T("Not removed, because these pack
 	default:
 		return errors.New(i18n.T("invalid program name"))
 	}
-	_, err := p.root(ctx, password, script)
-	return err
+	return p.elevate(ctx, password, "", rule, script)
 }
 
 // ── Updates ──
@@ -686,7 +710,7 @@ run)
   dnf) dnf -y --refresh upgrade ;;
   apt)
     ` + apt + `update
-    ` + apt + `-o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs ;;
+    ` + apt + aptUpgrade + ` ;;
   esac
   if flatpaks; then step flatpak; flatpak update -y --system --noninteractive; fi
   if snaps; then step snap; snap refresh; fi
@@ -699,8 +723,7 @@ install) # KIND NAME [SOURCE], only from the sources that are set up on this PC
   case $2 in
   apt)
     ` + apt + `update
-    # apt would take an unknown name for a pattern
-    apt-cache pkgnames "$3" | grep -qxF -e "$3" || { echo "$3: unknown package" >&2; exit 1; }
+    ` + knownPackage("$3", "exit 1") + `
     exec ` + apt + `--no-remove install "$3" ;; # never in exchange for something else
   flatpak) exec flatpak install -y --system --noninteractive "$4" "$3" ;;
   snap) exec snap install "$3" ;;
@@ -715,7 +738,7 @@ systemd-run --quiet --wait --collect --unit="$unit" /bin/sh ` + Updater + ` "$@"
 [ "$1" != run ] || sleep 1 # the last lines
 kill $log 2>/dev/null
 if [ $rc != 0 ]; then
-  journalctl -u "$unit" -o cat --no-pager -n 30 | grep -v -e ^@@ -e '^[dp][lm]status:' | tail -n 15 >&2
+  journalctl -u "$unit" -o cat --no-pager -n 30 | ` + logTail + `
   exit 1
 fi
 [ "$1" != run ] || [ $pm != none ] || exit ` + strconv.Itoa(exitNoSystemUpdates) + `
@@ -744,29 +767,20 @@ if [ "$(id -u)" != 0 ]; then
 fi
 `
 
+// renewUpdater: an older helper cannot restart or switch off. As the password is there now,
+// that is caught up on.
+var renewUpdater = allowed + `if [ "$(id -u)" != 0 ] && [ -e ` + Updater + ` ] && ! current; then ( ` + allowUpdater + ` ) >/dev/null 2>&1; fi
+`
+
 // Update installs all updates. On atomic systems the new version waits for a restart. The
 // password is only needed the first time; from then on the PC allows it without one.
 // ErrSystemUpdates = only the programs were updated.
 func (p PC) Update(ctx context.Context, password string) error {
-	return p.updater(ctx, password, "")
+	return p.updater(ctx, password, "update", updateByRule)
 }
 
-func (p PC) updater(ctx context.Context, password, args string) error {
-	script := allowed + allowUpdater + "as_root " + Updater + args
-	if p.Root && p.rootWorks(ctx) {
-		_, err := p.asRootUser().run(ctx, asRoot+script)
-		return err
-	}
-	_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater"+args)
-	if errors.Is(err, errNotAllowed) && args == "" && password == "" { // with it, Flatpaks and Snaps work, too
-		if done, err := p.byRule(ctx, updateByRule); done {
-			return err
-		}
-	}
-	if errors.Is(err, errNotAllowed) {
-		_, err = p.root(ctx, password, script)
-	}
-	return err
+func (p PC) updater(ctx context.Context, password, args, rule string) error {
+	return p.elevate(ctx, password, args, rule, allowed+allowUpdater+"as_root "+Updater+" "+args)
 }
 
 // AllowUpdater makes the PC install updates and programs without a password from now on.
