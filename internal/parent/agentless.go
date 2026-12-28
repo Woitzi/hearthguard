@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -77,6 +75,9 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 	if mk != nil {
 		pc = mk(d)
 	}
+	if d.SSH { // the ID of the others belongs to the service, which checks it itself
+		pc.ID = d.ID
+	}
 	err := fn(pc, password)
 	wrong := errors.Is(err, remote.ErrWrongPassword)
 	if wrong {
@@ -116,9 +117,7 @@ func (h *Household) AddSSHDevice(ctx context.Context, host, admin, childID strin
 	if machine == "" {
 		return "", errors.New(i18n.T("device did not report an ID"))
 	}
-	// the machine ID is meant to stay on the PC: only a hash of it is kept
-	sum := sha256.Sum256([]byte("hearthguard:" + machine))
-	d.ID = "ssh-" + base64.RawURLEncoding.EncodeToString(sum[:9])
+	d.ID = remote.DeviceID(machine)
 	d.Name, d.LastSeen = cleanName(cmp.Or(st.Hostname, host)), h.Now()
 	d.Totals, d.Games = map[string]int{}, map[string]map[string]int{}
 	err = h.change(func() error {
@@ -237,12 +236,12 @@ func (h *Household) RemoveApp(ctx context.Context, id, app string) error {
 	return h.on(id, func(pc remote.PC, pw string) error { return pc.RemoveApp(ctx, pw, app) })
 }
 
-func (h *Household) Updates(ctx context.Context, id string) (system string, apps []string, err error) {
+func (h *Household) Updates(ctx context.Context, id string) (u remote.Updates, err error) {
 	err = h.on(id, func(pc remote.PC, pw string) (err error) {
-		system, apps, err = pc.Updates(ctx, pw)
+		u, err = pc.Updates(ctx, pw)
 		return err
 	})
-	return system, apps, err
+	return u, err
 }
 
 func (h *Household) Update(ctx context.Context, id string) error {

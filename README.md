@@ -160,6 +160,11 @@ firewall and admin programs only with an admin password; admin rights removed fr
 itself – untick "available to all users" in the Wi-Fi dialog. For each managed PC, "Load" shows CPU,
 graphics card, memory and storage (updated every 3 seconds while expanded).
 
+**Page of a PC:** click a PC in the overview. *Overview* shows exact values (temperature, battery, storage,
+largest programs), *Programs* is a small store with everything that PC can install, *Updates* finds and installs
+updates, *Settings* changes the name, address, admin account and group. The program catalog comes from the managed
+PC itself; only the preview picture of a program is loaded from Flathub by the main PC when you open its page.
+
 **Console:** for each managed PC, "Console" opens a terminal with SSH to that PC's admin account (e.g. to
 install something there); on the command line `hearthguard console DEVICE [ADMINACCOUNT]`.
 

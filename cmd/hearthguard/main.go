@@ -69,18 +69,34 @@ var german = map[string]string{
 }
 
 // screenTimeCommands only exist while the screen time is switched on.
-var screenTimeCommands = []string{"add-child", "rules", "time", "lock", "unlock", "add-device", "setup-command"}
+var screenTimeCommands = []string{"add-child", "rules", "time", "lock", "unlock"}
+
+// serviceCommands also exist while a PC has the service: it still needs updates and new
+// addresses.
+var serviceCommands = []string{"add-device", "setup-command"}
+
+// available: is the command switched on?
+func available(cmd string) bool {
+	switch {
+	case parent.ScreenTimeEnabled:
+		return true
+	case slices.Contains(serviceCommands, cmd):
+		h, err := parent.OpenDefault(os.Getenv("HEARTHGUARD_TZ"), parent.SSH{})
+		return err == nil && parent.HasService(h.Children())
+	}
+	return !slices.Contains(screenTimeCommands, cmd)
+}
 
 // helpText leaves out the commands that are switched off.
 func helpText() string {
 	var b strings.Builder
 	for line := range strings.Lines(usage) {
-		if f := strings.Fields(line); !parent.ScreenTimeEnabled && len(f) > 1 && f[0] == "hearthguard" {
+		if f := strings.Fields(line); len(f) > 1 && f[0] == "hearthguard" {
 			cmd := f[1]
 			if en, ok := german[cmd]; ok {
 				cmd = en
 			}
-			if slices.Contains(screenTimeCommands, cmd) {
+			if !available(cmd) {
 				continue
 			}
 		}
@@ -120,7 +136,7 @@ func run(cmdline []string) error {
 	if en, ok := german[cmd]; ok {
 		cmd = en
 	}
-	if !parent.ScreenTimeEnabled && slices.Contains(screenTimeCommands, cmd) {
+	if !available(cmd) {
 		return parent.ErrScreenTimeOff
 	}
 	if cmd == "language" {
@@ -305,15 +321,18 @@ func run(cmdline []string) error {
 		})
 	case "updates":
 		return withDevice(func(id string) error {
-			system, apps, err := h.Updates(ctx, id)
+			u, err := h.Updates(ctx, id)
 			if err != nil {
 				return err
 			}
-			if system == "" && len(apps) == 0 {
+			if u.NoSystem {
+				fmt.Println(remote.ErrSystemUpdates)
+			} else if u.System == "" && len(u.Apps) == 0 {
 				fmt.Println(i18n.T("Everything is up to date."))
-				return nil
 			}
-			fmt.Println(strings.TrimSpace(system + "\n" + strings.Join(apps, "\n")))
+			if list := strings.TrimSpace(u.System + "\n" + strings.Join(u.Apps, "\n")); list != "" {
+				fmt.Println(list)
+			}
 			return nil
 		})
 	case "update":

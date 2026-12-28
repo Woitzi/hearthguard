@@ -7,12 +7,15 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,12 +31,19 @@ var (
 	ErrWrongPassword = errors.New(i18n.T("sudo refused the password, or the account has no admin rights"))
 )
 
-// exit codes of asRoot, far away from those of the usual programs
-const exitNeedPassword, exitWrongPassword = 91, 92
+// ErrSystemUpdates: no known package manager; only programs can be updated.
+var ErrSystemUpdates = errors.New(i18n.T("The system itself cannot be updated from here (only with rpm-ostree, dnf or apt). Please update it on that PC."))
+
+// ErrOtherPC: the address belongs to a different PC now.
+var ErrOtherPC = errors.New(i18n.T("a different device answers at this address – please add it again"))
+
+// exit codes of the scripts, far away from those of the usual programs
+const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates = 91, 92, 93, 94
 
 // PC is a managed PC. Shell runs a script there (nil = ssh; tests use a local shell).
 type PC struct {
 	Host, Admin string
+	ID          string // expected DeviceID ("" = not checked)
 	Shell       func(ctx context.Context, script string) (stdout, stderr string, err error)
 }
 
@@ -54,10 +64,25 @@ fi
 // Quote puts s in single quotes for sh.
 func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+// DeviceID: the machine ID is meant to stay on the PC, so only a hash of it is kept.
+func DeviceID(machine string) string {
+	sum := sha256.Sum256([]byte("hearthguard:" + machine))
+	return "ssh-" + base64.RawURLEncoding.EncodeToString(sum[:9])
+}
+
+// guard stops a script on every PC but the expected one.
+func (p PC) guard() string {
+	sum, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(p.ID, "ssh-"))
+	if p.ID == "" || err != nil {
+		return ""
+	}
+	return fmt.Sprintf(`[ "$(printf 'hearthguard:%%s' "$(cat /etc/machine-id)" | sha256sum | cut -c1-%d)" = %x ] || exit %d`+"\n", 2*len(sum), sum, exitOtherPC)
+}
+
 func (p PC) run(ctx context.Context, body string) (string, error) {
 	// as a function with an empty input: otherwise a program that reads its input would
 	// swallow the rest of the script. An aborted transfer runs nothing at all.
-	script := "LC_ALL=C.UTF-8; export LC_ALL\nPATH=$PATH:/usr/sbin:/sbin\nmain() {\n" + body + "\n}\nmain </dev/null\n"
+	script := "LC_ALL=C.UTF-8; export LC_ALL\nPATH=$PATH:/usr/sbin:/sbin\nmain() {\n" + p.guard() + body + "\n}\nmain </dev/null\n"
 	shell := p.Shell
 	if shell == nil {
 		shell = p.ssh
@@ -66,6 +91,9 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 	if err == nil {
 		return out, nil
 	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "", errors.New(i18n.T("the PC took too long to answer"))
+	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		switch ee.ExitCode() {
@@ -73,14 +101,23 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 			return "", ErrPassword
 		case exitWrongPassword:
 			return "", ErrWrongPassword
+		case exitOtherPC:
+			return "", ErrOtherPC
+		case exitNoSystemUpdates:
+			return "", ErrSystemUpdates
 		}
 	}
-	return "", errors.New(cmp.Or(strings.TrimSpace(errOut), strings.TrimSpace(out), err.Error()))
+	return "", errors.New(cmp.Or(strings.TrimSpace(errOut), err.Error()))
 }
 
 func (p PC) root(ctx context.Context, password, body string) (string, error) {
 	if strings.ContainsAny(password, "\n\r") {
 		return "", ErrWrongPassword
+	}
+	if p.ID != "" { // a different PC must not even receive the password
+		if _, err := p.run(ctx, "true"); err != nil {
+			return "", err
+		}
 	}
 	return p.run(ctx, "pw="+Quote(password)+"\n"+asRoot+body)
 }
@@ -117,6 +154,19 @@ func sections(out string) map[string]string {
 		m[name] += line
 	}
 	return m
+}
+
+// read runs a script whose output consists of sections and ends with "@@end".
+func (p PC) read(ctx context.Context, script string) (map[string]string, error) {
+	out, err := p.run(ctx, script)
+	if err != nil {
+		return nil, err
+	}
+	s := sections(out)
+	if _, ok := s["end"]; !ok {
+		return nil, errors.New(i18n.T("the PC answered incompletely"))
+	}
+	return s, nil
 }
 
 // ── Overview ──
@@ -160,13 +210,9 @@ echo @@end`
 
 // Probe reads the overview and the load; it needs no root. MachineID identifies the PC.
 func (p PC) Probe(ctx context.Context) (st protocol.Status, machineID string, err error) {
-	out, err := p.run(ctx, probeScript)
+	s, err := p.read(ctx, probeScript)
 	if err != nil {
 		return st, "", err
-	}
-	s := sections(out)
-	if _, ok := s["end"]; !ok {
-		return st, "", errors.New(i18n.T("the PC answered incompletely"))
 	}
 	return parseProbe(s), strings.TrimSpace(s["machine"]), nil
 }
@@ -288,8 +334,8 @@ type App struct {
 	Installed                     bool
 }
 
-// App IDs and names of sources; no leading dash, that would be an option.
-var safeName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+// SafeName: app IDs and names of sources; no leading dash, that would be an option.
+var SafeName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 const installedApps = `echo @@installed; flatpak list --system --app --columns=application,name,description,origin
 `
@@ -336,7 +382,7 @@ func parseApps(s string) []App {
 	var apps []App
 	for l := range strings.Lines(s) {
 		f := strings.Split(strings.TrimRight(l, "\n"), "\t")
-		if len(f) < 4 || !safeName.MatchString(f[0]) { // e.g. "No matches found"
+		if len(f) < 4 || !SafeName.MatchString(f[0]) { // e.g. "No matches found"
 			continue
 		}
 		remote, _, _ := strings.Cut(f[3], ",") // several sources: the first one
@@ -346,7 +392,7 @@ func parseApps(s string) []App {
 }
 
 func (p PC) InstallApp(ctx context.Context, password string, a App) error {
-	if !safeName.MatchString(a.ID) || !safeName.MatchString(a.Remote) {
+	if !SafeName.MatchString(a.ID) || !SafeName.MatchString(a.Remote) {
 		return errors.New(i18n.T("invalid program name"))
 	}
 	_, err := p.root(ctx, password, job("flatpak install -y --system --noninteractive "+a.Remote+" "+a.ID))
@@ -354,7 +400,7 @@ func (p PC) InstallApp(ctx context.Context, password string, a App) error {
 }
 
 func (p PC) RemoveApp(ctx context.Context, password, id string) error {
-	if !safeName.MatchString(id) {
+	if !SafeName.MatchString(id) {
 		return errors.New(i18n.T("invalid program name"))
 	}
 	_, err := p.root(ctx, password, job("flatpak uninstall -y --system --noninteractive "+id))
@@ -363,49 +409,68 @@ func (p PC) RemoveApp(ctx context.Context, password, id string) error {
 
 // ── Updates ──
 
-// Updates lists what an update would change: the system first, then the programs. Empty =
-// everything is up to date.
-func (p PC) Updates(ctx context.Context, password string) (system string, apps []string, err error) {
-	out, err := p.root(ctx, password, `echo @@system
-if [ -e /run/ostree-booted ]; then
+// Updates: what an update would change.
+type Updates struct {
+	System   string // the system, as its package manager says it
+	Apps     []string
+	NoSystem bool // unknown package manager: the system was not checked (see ErrSystemUpdates)
+}
+
+// detect finds the package manager. It is also used inside of single quotes.
+const detect = `if [ -e /run/ostree-booted ]; then pm=ostree
+elif command -v dnf >/dev/null; then pm=dnf
+elif command -v apt-get >/dev/null; then pm=apt
+else pm=none; fi
+`
+
+func (p PC) Updates(ctx context.Context, password string) (Updates, error) {
+	out, err := p.root(ctx, password, detect+`echo @@system
+case $pm in
+ostree)
   out=$(as_root rpm-ostree upgrade --check 2>&1); rc=$?
   case $rc in
   0) printf '%s\n' "$out" ;;
   77) ;; # nothing new
   *) printf '%s\n' "$out" >&2; exit 1 ;;
-  esac
-elif command -v dnf >/dev/null; then
+  esac ;;
+dnf)
   as_root dnf -q --refresh check-upgrade; rc=$?
-  [ $rc = 0 ] || [ $rc = 100 ] || exit 1
-elif command -v apt-get >/dev/null; then
+  [ $rc = 0 ] || [ $rc = 100 ] || exit 1 ;;
+apt)
   as_root apt-get -qq -o DPkg::Lock::Timeout=60 update || exit 1
-  apt list --upgradable 2>/dev/null | grep / || true
-fi
+  apt list --upgradable 2>/dev/null | grep / || true ;;
+none) echo @@unknown; echo yes ;;
+esac
 echo @@apps
-command -v flatpak >/dev/null && timeout 90 flatpak remote-ls --updates --system --app --columns=name
-echo @@end`)
+if command -v flatpak >/dev/null; then # with the runtimes, which Update installs as well
+  timeout 90 flatpak remote-ls --updates --system --columns=name || { echo 'flatpak remote-ls: failed' >&2; exit 1; }
+fi`)
 	if err != nil {
-		return "", nil, err
+		return Updates{}, err
 	}
 	s := sections(out)
+	u := Updates{System: strings.TrimSpace(s["system"]), NoSystem: s["unknown"] != ""}
 	for l := range strings.Lines(s["apps"]) {
-		if l = strings.TrimSpace(l); l != "" {
-			apps = append(apps, l)
+		if l = strings.TrimSpace(l); l != "" && !slices.Contains(u.Apps, l) {
+			u.Apps = append(u.Apps, l)
 		}
 	}
-	return strings.TrimSpace(s["system"]), apps, nil
+	return u, nil
 }
 
 // Update installs all updates. On atomic systems the new version waits for a restart.
+// ErrSystemUpdates = only the programs were updated.
 func (p PC) Update(ctx context.Context, password string) error {
-	_, err := p.root(ctx, password, job(`sh -c 'set -e
-if [ -e /run/ostree-booted ]; then rpm-ostree upgrade
-elif command -v dnf >/dev/null; then dnf -y --refresh upgrade
-elif command -v apt-get >/dev/null; then
+	_, err := p.root(ctx, password, "( "+job(`sh -c 'set -e
+`+detect+`case $pm in
+ostree) rpm-ostree upgrade ;;
+dnf) dnf -y --refresh upgrade ;;
+apt)
   export DEBIAN_FRONTEND=noninteractive
   apt-get -o DPkg::Lock::Timeout=60 update
-  apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs
-fi
-if command -v flatpak >/dev/null; then flatpak update -y --system --noninteractive; fi'`))
+  apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs ;;
+esac
+if command -v flatpak >/dev/null; then flatpak update -y --system --noninteractive; fi'`)+` ) || exit 1
+`+detect+`[ $pm != none ] || exit `+strconv.Itoa(exitNoSystemUpdates))
 	return err
 }

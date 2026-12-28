@@ -177,9 +177,9 @@ func info(i *protocol.SysInfo) string {
 func Layout(children []parent.ChildView) string {
 	var b strings.Builder
 	for _, c := range children {
-		b.WriteString(c.ID + "(")
+		b.WriteString(c.ID + c.Name + "(")
 		for _, d := range c.Devices {
-			b.WriteString(d.ID + ",")
+			b.WriteString(d.ID + d.Name + d.Admin + ",")
 		}
 		b.WriteString(")")
 	}

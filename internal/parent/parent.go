@@ -345,6 +345,13 @@ func (h *Household) withChild(ctx context.Context, id string, fn func(*Child) er
 	return h.SyncChild(ctx, id)
 }
 
+// HasService: does any PC have the Hearthguard service?
+func HasService(children []ChildView) bool {
+	return slices.ContainsFunc(children, func(c ChildView) bool {
+		return slices.ContainsFunc(c.Devices, func(d DeviceView) bool { return !d.SSH })
+	})
+}
+
 // ErrScreenTimeOff: the screen time is switched off in this version.
 var ErrScreenTimeOff = errors.New(i18n.T("screen time is switched off in this version"))
 
@@ -802,7 +809,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 				continue
 			}
 			if errs[i] == nil && st.DeviceID != d.ID {
-				errs[i] = errors.New(i18n.T("a different device answers at this address – please add it again"))
+				errs[i] = remote.ErrOtherPC
 			}
 			if errs[i] != nil {
 				l := h.live[d.ID]

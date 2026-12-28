@@ -51,12 +51,14 @@ type app struct {
 	layout      string // view.Layout of the content currently shown
 	prev        []parent.ChildView
 	syncing     bool
-	polling     bool          // load is being queried right now
-	running     int           // parent actions in the background
-	restart     bool          // start again after quitting (new language)
-	serviceActs []*qt.QAction // toolbar entries that only concern the Hearthguard service
-	trayHint    bool          // the "keeps running in the background" hint was already shown
-	shot        string        // for tests only: picture of the window after the first sync
+	polling     bool               // load is being queried right now
+	running     int                // parent actions in the background
+	restart     bool               // start again after quitting (new language)
+	serviceActs []*qt.QAction      // toolbar entries shown only while a PC has the Hearthguard service
+	pages       *qt.QStackedWidget // overview, page of a PC
+	page        *pcPage            // nil = overview
+	trayHint    bool               // the "keeps running in the background" hint was already shown
+	shot        string             // for tests only: picture of the window after the first sync
 }
 
 type card struct {
@@ -119,7 +121,10 @@ func main() {
 	timer.OnTimeout(a.syncNow)
 	timer.Start(int(syncInterval / time.Millisecond))
 	poll := qt.NewQTimer2(a.win.QObject)
-	poll.OnTimeout(func() { a.pollLoads(nil) })
+	poll.OnTimeout(func() {
+		a.pollLoads(nil)
+		a.loadDetails(false)
+	})
 	poll.Start(int(loadPoll / time.Millisecond))
 	qt.QApplication_Exec()
 	if a.restart {
@@ -194,19 +199,18 @@ func (a *app) build() {
 	} {
 		act := tb.AddAction2(qt.QIcon_FromTheme(t.icon), t.text)
 		act.OnTriggered(t.fn)
-		switch {
-		case t.show == service: // only while a PC has the service
+		if t.show == service || t.show == screenTime && !a.h.ScreenTime {
 			act.SetVisible(false)
 			a.serviceActs = append(a.serviceActs, act)
-		case t.show == screenTime && !a.h.ScreenTime:
-			act.SetVisible(false)
 		}
 	}
 
 	a.scroll = qt.NewQScrollArea2()
 	a.scroll.SetWidgetResizable(true)
 	a.scroll.SetFrameShape(qt.QFrame__NoFrame)
-	a.win.SetCentralWidget(a.scroll.QWidget)
+	a.pages = qt.NewQStackedWidget2()
+	a.pages.AddWidget(a.scroll.QWidget)
+	a.win.SetCentralWidget(a.pages.QWidget)
 
 	a.retry = qt.NewQTimer2(a.win.QObject)
 	a.retry.SetSingleShot(true)
@@ -290,7 +294,11 @@ func (a *app) syncNow() {
 						a.win.Grab().Save(a.shot)
 						qt.QCoreApplication_Exit()
 					})
-					t.Start(1000)
+					if a.testPage() {
+						t.Start(8000)
+					} else {
+						t.Start(1000)
+					}
 				})
 			}
 		})
@@ -405,10 +413,7 @@ func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context)
 
 func (a *app) render() {
 	children := a.h.Children()
-	hasService := false
-	for _, c := range children {
-		hasService = hasService || slices.ContainsFunc(c.Devices, func(d parent.DeviceView) bool { return !d.SSH })
-	}
+	hasService := parent.HasService(children)
 	for _, act := range a.serviceActs {
 		act.SetVisible(hasService)
 	}
@@ -431,6 +436,13 @@ func (a *app) render() {
 		a.tray.ShowMessage4(n.Title, n.Text, qt.QSystemTrayIcon__Warning)
 	}
 	a.prev = children
+	if p := a.page; p != nil {
+		if d, _, ok := a.find(p.id); ok {
+			a.updateDevice(p.row, d)
+		} else { // removed
+			a.closePC()
+		}
+	}
 }
 
 // child: last displayed state of a child (without reading the file again).
@@ -548,6 +560,13 @@ func (a *app) newCard(c parent.ChildView) *qt.QWidget {
 	} else {
 		buttons.AddWidget(button("configure", i18n.T("Rules …"), i18n.T("Daily limit and allowed hours"), func() { a.rulesDialog(id) }).QWidget)
 	}
+	more.AddAction2(qt.QIcon_FromTheme("edit-rename"), i18n.T("Rename group")).OnTriggered(func() {
+		var ok bool
+		n := qt.QInputDialog_GetText4(a.win.QWidget, title, i18n.T("New name:"), qt.QLineEdit__Normal, name, &ok)
+		if ok {
+			a.doHint(i18n.T("Rename group"), "", func(context.Context) error { return a.h.RenameChild(id, n) }, nil)
+		}
+	})
 	k.remove = more.AddAction2(qt.QIcon_FromTheme("list-remove"), i18n.T("Remove group"))
 	k.remove.OnTriggered(func() {
 		if a.confirm(i18n.T("Remove \"") + name + i18n.T("\"?")) {
@@ -561,7 +580,9 @@ func (a *app) newCard(c parent.ChildView) *qt.QWidget {
 		lay.AddWidget(qt.NewQLabel3(i18n.T("<i>No PC here yet.</i>")).QWidget)
 	}
 	for _, d := range c.Devices {
-		lay.AddWidget(a.newDeviceRow(k, d).QWidget)
+		row, frame := a.deviceCard(d, false)
+		k.devices[d.ID] = row
+		lay.AddWidget(frame.QWidget)
 	}
 	return box
 }

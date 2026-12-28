@@ -161,6 +161,12 @@ Uhrzeit, Firewall und Admin-Programme nur mit Admin-Passwort; Admin-Rechte des Z
 anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Ziel-PC klappt „Auslastung“ Prozessor, Grafikkarte,
 Arbeitsspeicher und Speicherplatz auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
 
+**Seite eines PCs:** in der Übersicht auf den PC klicken. *Übersicht* zeigt genaue Werte (Temperatur, Akku,
+Speicherplatz, größte Programme), *Programme* ist ein kleiner Store mit allem, was dieser PC installieren kann,
+*Updates* sucht und installiert Updates, *Einstellungen* ändert Name, Adresse, Admin-Konto und Gruppe. Der
+Programmkatalog kommt vom verwalteten PC selbst; nur das Vorschaubild eines Programms lädt der Haupt-PC von
+Flathub, wenn man dessen Seite öffnet.
+
 **Konsole:** Je Ziel-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
 dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.
 

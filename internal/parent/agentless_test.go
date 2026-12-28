@@ -2,6 +2,8 @@ package parent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -36,6 +38,8 @@ func TestSSHDevice(t *testing.T) {
 				return "", "no route", errors.New("exit 255")
 			case strings.Contains(s, "@@machine"):
 				return "@@machine\n0123abc\n@@host\nlaptop\n@@users\nmia\n@@end\n", "", nil
+			case !strings.Contains(s, "pw="): // only asks which PC it is
+				return "", "", nil
 			case strings.Contains(s, "pw=''"):
 				return "", "", exec.Command("sh", "-c", "exit 91").Run()
 			case !strings.Contains(s, "pw='secret'"):
@@ -116,5 +120,46 @@ func TestSSHDeviceGetsService(t *testing.T) {
 	}
 	if _, err := h.AddSSHDevice(ctx, "pc", "boss", mia); err == nil {
 		t.Error("PC with the service added again over SSH")
+	}
+}
+
+func TestEditDevice(t *testing.T) {
+	ctx := context.Background()
+	h, _ := Open(filepath.Join(t.TempDir(), "h.json"), time.Local, noAgent{t})
+	machine := "0123abc"
+	h.pc = func(Device) remote.PC {
+		return remote.PC{Shell: func(_ context.Context, script string) (string, string, error) {
+			sum := sha256.Sum256([]byte("hearthguard:" + machine))
+			if strings.Contains(script, "sha256sum") && !strings.Contains(script, hex.EncodeToString(sum[:9])) {
+				return "", "", exec.Command("sh", "-c", "exit 93").Run()
+			}
+			return "@@machine\n" + machine + "\n@@host\nlaptop\n@@end\n", "", nil
+		}}
+	}
+	a, _ := h.AddOffice("A")
+	b, _ := h.AddOffice("B")
+	id, err := h.AddSSHDevice(ctx, "pc", "boss", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.SetPassword(id, "secret")
+	if err := h.EditDevice(id, " Living room ", "pc2", "chef", b); err != nil {
+		t.Fatal(err)
+	}
+	d := h.Children()[1].Devices[0]
+	if d.Name != "Living room" || d.Host != "pc2" || d.Admin != "chef" || h.passwords[id] != "" {
+		t.Errorf("%+v", d.Device)
+	}
+	for _, bad := range [][2]string{{"-oProxyCommand=x", "boss"}, {"pc", "a b"}, {"", "boss"}, {"pc", ""}} {
+		if err := h.EditDevice(id, "x", bad[0], bad[1], b); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	machine = "another" // the router gave the address to a different PC
+	if err := h.SyncAll(ctx); !errors.Is(err, remote.ErrOtherPC) {
+		t.Error("a different PC was accepted")
+	}
+	if h.RenameChild(a, " ") == nil || h.RenameChild(a, "Family") != nil || h.Children()[0].Name != "Family" {
+		t.Error("rename")
 	}
 }

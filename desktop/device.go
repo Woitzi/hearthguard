@@ -20,7 +20,8 @@ type deviceRow struct {
 	emergency             *qt.QAction
 	isOff                 bool // emergency off is active
 	power, cancel         *qt.QPushButton
-	actions               *qt.QWidget // buttons that need the PC to answer
+	actions               *qt.QWidget
+	online                []*qt.QPushButton // need the PC to answer
 	loadPanel             *qt.QWidget
 	loads                 []meter
 }
@@ -90,15 +91,26 @@ func moreButton() (*qt.QToolButton, *qt.QMenu) {
 	return b, menu
 }
 
-func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
+// deviceCard builds the card of a PC. In the overview a click opens its page; onPage = it is
+// the head of that page, where the tabs replace some of the buttons.
+func (a *app) deviceCard(d parent.DeviceView, onPage bool) (*deviceRow, *qt.QFrame) {
 	frame := qt.NewQFrame2()
 	frame.SetStyleSheet(cardStyle)
 	lay := qt.NewQVBoxLayout(frame.QWidget)
 	lay.SetContentsMargins(18, 14, 18, 14)
 	lay.SetSpacing(6)
 	r := &deviceRow{line: qt.NewQLabel3(""), warn: plainLabel(), info: plainLabel(), off: qt.NewQLabel3(""), loadPanel: qt.NewQWidget2()}
-	k.devices[d.ID] = r
 	id, name := d.ID, d.Name
+	if !onPage {
+		frame.SetToolTip(i18n.T("Click for details and settings"))
+		frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
+		frame.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
+			super(ev)
+			if ev.Button() == qt.LeftButton {
+				a.openPC(id, tabDetails)
+			}
+		})
+	}
 	r.line.SetWordWrap(true)
 	r.warn.SetStyleSheet("color: " + view.Blocked.Color() + ";")
 	r.info.SetStyleSheet("color: gray;")
@@ -113,12 +125,14 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 	}
 
 	programs := button("system-software-install", i18n.T("Programs"), i18n.T("Search, install and remove programs on this PC"),
-		func() { a.programsDialog(id, name) })
+		func() { a.openPC(id, tabPrograms) })
 	updates := button("system-software-update", i18n.T("Updates"), i18n.T("Check for updates and install them"),
-		func() { a.updatesDialog(id, name) })
-	if d.Admin == "" { // no login known
+		func() { a.openPC(id, tabUpdates) })
+	if d.Admin == "" || onPage { // no login known, or there are tabs for it
 		programs.Hide()
 		updates.Hide()
+	} else {
+		r.online = append(r.online, programs, updates)
 	}
 
 	var powerMenu *qt.QMenu
@@ -160,7 +174,7 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 	lay.AddWidget(r.warn.QWidget)
 	lay.AddWidget(r.loadPanel)
 	lay.AddWidget(r.actions)
-	return frame
+	return r, frame
 }
 
 // powerMenu adds the submenu "Shut down" or "Restart" with the times to choose from.
@@ -229,8 +243,11 @@ func (a *app) updateDevice(r *deviceRow, d parent.DeviceView) {
 	r.off.SetText("⏻ " + ds.Shutdown)
 	r.off.SetVisible(planned)
 	r.cancel.SetVisible(planned)
-	r.power.SetVisible(!planned)
-	r.actions.SetVisible(ds.Online)
+	r.power.SetVisible(!planned && ds.Online)
+	for _, b := range r.online {
+		b.SetVisible(ds.Online)
+	}
+	r.actions.SetVisible(ds.Online || planned) // a plan can be cancelled at any time
 	r.loadPanel.SetVisible(len(bars) > 0)
 	for i := range r.loads {
 		r.loads[i].box.SetVisible(i < len(bars))
