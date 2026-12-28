@@ -81,9 +81,28 @@ your main PC for `root` as well, so the rights belong to the key, not to the adm
 **This also means:** whoever has your key has full rights on all managed PCs.
 
 If the SSH server of a PC does not let `root` log in with a key, Hearthguard uses a sudo rule there instead that allows exactly
-one helper program (`/etc/hearthguard-update`), which only installs updates and programs from the sources set up there.
-Everything else keeps asking for the password on that PC. To undo both, run this on that PC:
+one helper program (`/etc/hearthguard-update`), which only installs updates and programs from the sources set up there,
+plus restarting and shutting down. Everything else keeps asking for the password on that PC. To undo both, run this on that PC:
 `sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*; sed -i /hearthguard-root/d /root/.ssh/authorized_keys'`.
+
+### With your own sudo rule, as in Kleeblatt
+
+If you would rather not enter a password in Hearthguard at all, add the rule yourself (Debian, Ubuntu). It is the same one that
+[Kleeblatt](https://github.com/mordu646/kleeblatt) uses; one line serves both. On the PC, run
+`sudo visudo -f /etc/sudoers.d/kleeblatt` and add, replacing `USER`:
+
+```
+USER ALL=(root) NOPASSWD:SETENV: /usr/bin/apt-get, /usr/bin/systemctl reboot
+```
+
+Store your SSH key there (`ssh-copy-id USER@PC`) and leave the password empty in "Connect PC (SSH)". Hearthguard notices the
+rule by itself. It covers updates, installing and removing packages, and restarting right away. For shutting down and
+for appointments ("in 15 minutes"), append `, /usr/bin/systemctl poweroff, /usr/sbin/shutdown`; if somebody else is logged in, appointments
+still ask for the password, so that person can be warned. Flatpaks and Snaps still ask for
+the password.
+
+**Good to know:** `apt-get` can run any command as `root`. Whoever gets into this account therefore has full rights on that PC.
+To undo it: `sudo rm /etc/sudoers.d/kleeblatt`.
 
 > [!WARNING]
 > **Do not use agent versions 0.5.0 and 0.6.0:** their program-start lock could freeze the managed PC

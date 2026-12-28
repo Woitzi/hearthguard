@@ -38,6 +38,10 @@ func TestSSHDevice(t *testing.T) {
 				return "", "no route", errors.New("exit 255")
 			case strings.Contains(s, "@@machine"):
 				return "@@machine\n0123abc\n@@host\nlaptop\n@@users\nmia\n@@end\n", "", nil
+			case strings.Contains(s, "updater power") && !strings.Contains(s, "pw="): // no helper there
+				return "", "", exec.Command("sh", "-c", "exit 95").Run()
+			case strings.Contains(s, "sudo -n shutdown"): // and no rule
+				return "", "", exec.Command("sh", "-c", "exit 96").Run()
 			case !strings.Contains(s, "pw="): // only asks which PC it is
 				return "", "", nil
 			case strings.Contains(s, "pw=''"):
@@ -74,10 +78,10 @@ func TestSSHDevice(t *testing.T) {
 		t.Fatalf("wrong password: %v", err)
 	}
 	h.SetPassword(id, "secret")
-	if err := h.Restart(ctx, id, 5); err != nil || !strings.Contains(ran, "shutdown -r +5") {
+	if err := h.Restart(ctx, id, 5); err != nil || !strings.Contains(ran, "power reboot 5 ") {
 		t.Errorf("%v %s", err, ran)
 	}
-	if err := h.ShutdownGroup(ctx, mia, 7); err != nil || !strings.Contains(ran, "shutdown -h +7") {
+	if err := h.ShutdownGroup(ctx, mia, 7); err != nil || !strings.Contains(ran, "power poweroff 7 ") {
 		t.Errorf("group: %v %s", err, ran)
 	}
 	if b, _ := os.ReadFile(path); strings.Contains(string(b), "secret") || strings.Contains(string(b), "0123abc") {

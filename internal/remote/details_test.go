@@ -113,7 +113,7 @@ func TestUpdateWithoutPassword(t *testing.T) {
 		t.Fatalf("%v %s", err, log())
 	}
 	if _, err := pc.run(ctx, `[ "$(stat -c %a "`+Updater+`")" = 755 ] && [ "$(stat -c %a "`+UpdaterRule+`$(id -u)")" = 440 ] &&
-[ "$(cat "`+UpdaterRule+`$(id -u)")" = "#1000 ALL=(root) NOPASSWD: `+Updater+`" ]`); err != nil {
+ [ "$(cat "`+UpdaterRule+`$(id -u)")" = "#1000 ALL=(root) NOPASSWD: `+Updater+`" ]`); err != nil {
 		t.Errorf("files: %v", err)
 	}
 	// sudo with this rule
@@ -142,8 +142,16 @@ printf '#!/bin/sh\nif [ "$1 $2" = "-n %s" ]; then shift; exec "$@"; fi\nexec "%s
 	if err := pc.RemoveApp(ctx, "", App{Package: "nano"}); !errors.Is(err, ErrPassword) {
 		t.Errorf("removing still needs it: %v", err)
 	}
-	if err := pc.CancelPower(ctx, ""); !errors.Is(err, ErrPassword) {
-		t.Errorf("everything else still needs it: %v", err)
+	if err := pc.CancelPower(ctx, ""); err != nil || !strings.HasSuffix(log(), "shutdown -c\n") {
+		t.Errorf("%v %s", err, log())
+	}
+	if err := pc.Power(ctx, "", 5, true); err != nil || !strings.Contains(log(), "shutdown -r +5\n") {
+		t.Errorf("%v %s", err, log())
+	}
+	for _, args := range []string{"halt 0 x", "reboot 5;id x", "reboot -1 x", "reboot"} {
+		if _, err := pc.run(ctx, "sudo -n "+Updater+" power '"+args+"'"); err == nil {
+			t.Errorf("accepted %s", args)
+		}
 	}
 }
 

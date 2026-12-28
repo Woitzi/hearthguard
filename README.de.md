@@ -81,9 +81,28 @@ SSH-Schlüssel Ihres Haupt-PCs auch für `root`; die Rechte hängen also am Schl
 das Passwort nie. **Das heißt auch:** Wer Ihren Schlüssel hat, hat volle Rechte auf allen verwalteten PCs.
 
 Lässt der SSH-Server eines PCs `root` nicht mit Schlüssel anmelden, erlaubt Hearthguard dort stattdessen per sudo-Regel genau
-ein Hilfsprogramm (`/etc/hearthguard-update`), das nur Updates und Programme aus den eingerichteten Quellen installiert. Alles
-andere fragt dort weiter nach dem Passwort. Beides rückgängig machen, auf jenem PC:
+ein Hilfsprogramm (`/etc/hearthguard-update`), das nur Updates und Programme aus den eingerichteten Quellen installiert,
+dazu Neustarten und Ausschalten. Alles andere fragt dort weiter nach dem Passwort. Beides rückgängig machen, auf jenem PC:
 `sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*; sed -i /hearthguard-root/d /root/.ssh/authorized_keys'`.
+
+### Mit eigener sudo-Regel wie bei Kleeblatt
+
+Wenn Sie in Hearthguard gar kein Passwort eingeben möchten, tragen Sie die Regel selbst ein (Debian, Ubuntu). Es ist dieselbe wie
+bei [Kleeblatt](https://github.com/mordu646/kleeblatt); eine Zeile reicht für beide. Auf dem PC
+`sudo visudo -f /etc/sudoers.d/kleeblatt` ausführen und eintragen, `BENUTZER` ersetzen:
+
+```
+BENUTZER ALL=(root) NOPASSWD:SETENV: /usr/bin/apt-get, /usr/bin/systemctl reboot
+```
+
+Den SSH-Schlüssel dort hinterlegen (`ssh-copy-id BENUTZER@PC`) und bei „PC verbinden (SSH)“ das Passwort leer lassen. Hearthguard
+erkennt die Regel von selbst. Sie gilt für Updates, das Installieren und Entfernen von Paketen und den sofortigen Neustart.
+Für Ausschalten und Termine („in 15 Minuten“) `, /usr/bin/systemctl poweroff, /usr/sbin/shutdown` anhängen; ist dort noch jemand
+angemeldet, fragen Termine trotzdem nach dem Passwort, damit diese Person gewarnt werden kann. Flatpaks und Snaps
+fragen weiter nach dem Passwort.
+
+**Gut zu wissen:** `apt-get` kann jeden Befehl als `root` starten. Wer in dieses Konto kommt, hat also volle Rechte auf dem PC.
+Rückgängig machen: `sudo rm /etc/sudoers.d/kleeblatt`.
 
 > [!WARNING]
 > **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Ziel-PC

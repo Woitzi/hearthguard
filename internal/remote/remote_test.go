@@ -27,7 +27,14 @@ func local(t *testing.T, password string, tools map[string]string) (PC, func() s
 	write("id", `case $1 in -u) echo 1000 ;; *) exit 1 ;; esac`)
 	os.WriteFile(filepath.Join(dir, "password"), []byte(password), 0o600)
 	write("sudo", `d=${0%/*}; want=$(cat "$d/password")
-if [ "$1" = -n ]; then shift; [ -z "$want" ] || exit 1; exec "$@"; fi
+if [ "$1" = -n ]; then shift
+  if [ -n "$want" ]; then # only what the rule allows
+    env=; while case $1 in *=*) true ;; *) false ;; esac; do env="$env $1"; shift; done
+    grep -qxF -e "$*" -e "$1 *" "$d/rule" 2>/dev/null || { echo "sudo: a password is required" >&2; exit 1; }
+    exec env $env "$@"
+  fi
+  exec "$@"
+fi
 [ "$1" = -S ] && shift; [ "$1" = -p ] && shift 2
 IFS= read -r got; [ "$got" = "$want" ] || exit 1
 exec "$@"`)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"html"
 	"os"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 // Dialogs for managing PCs over SSH only.
@@ -70,6 +72,20 @@ func (a *app) connectDialog(groupID string) {
 		f.AddRow3(i18n.T("Admin account:"), admin.QWidget)
 		f.AddRow3(i18n.T("Password:"), pass.QWidget)
 		f.AddRow3(i18n.T("Belongs to:"), combo.QWidget)
+		rule := qt.NewQLabel2()
+		rule.SetWordWrap(true)
+		rule.SetTextFormat(qt.RichText)
+		rule.SetTextInteractionFlags(qt.TextSelectableByMouse)
+		show := func(name string) {
+			if name == "" {
+				name = "USER"
+			}
+			rule.SetText(i18n.T("Or without ever entering the password here (Debian, Ubuntu): leave it empty, run <code>sudo visudo -f /etc/sudoers.d/kleeblatt</code> there and add this line. The PC must already accept this PC's SSH key. Note: with it, every program in that account can get full root rights.") +
+				"<br><code>" + html.EscapeString(remote.SudoRule(name)) + "</code>")
+		}
+		show(admin.Text())
+		admin.OnTextChanged(show)
+		f.AddRowWithWidget(rule.QWidget)
 		if a.h.ScreenTime {
 			note := qt.NewQLabel3(i18n.T("Screen time and warnings need the Hearthguard service instead: \"Set up PC\"."))
 			note.SetWordWrap(true)

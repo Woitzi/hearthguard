@@ -43,7 +43,7 @@ type ConnectError string
 func (e ConnectError) Error() string { return string(e) }
 
 // exit codes of the scripts, far away from those of the usual programs
-const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates, exitNotAllowed = 91, 92, 93, 94, 95
+const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates, exitNotAllowed, exitNoRule = 91, 92, 93, 94, 95, 96
 
 // PC is a managed PC. Shell runs a script there (nil = ssh; tests use a local shell).
 type PC struct {
@@ -124,6 +124,8 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 			return "", ErrSystemUpdates
 		case exitNotAllowed:
 			return "", errNotAllowed
+		case exitNoRule:
+			return "", errNoRule
 		}
 	}
 	return "", errors.New(text)
@@ -351,31 +353,56 @@ func cpuTicks(line string) (idle, total uint64) {
 // Power shuts the PC down or restarts it in the given number of minutes (0 = now). The PC
 // keeps the appointment itself, so it also works if this PC is switched off by then.
 func (p PC) Power(ctx context.Context, password string, minutes int, restart bool) error {
-	verb, flag, text := "poweroff", "-h", fmt.Sprintf(i18n.T("The PC will shut down in %d minutes – please save!"), minutes)
+	verb, text := "poweroff", i18n.T("The PC will shut down in %d minutes – please save!")
 	if restart {
-		verb, flag, text = "reboot", "-r", fmt.Sprintf(i18n.T("The PC will restart in %d minutes – please save!"), minutes)
+		verb, text = "reboot", i18n.T("The PC will restart in %d minutes – please save!")
 	}
-	if minutes <= 0 {
-		// two seconds later, so that the answer still gets out
-		_, err := p.root(ctx, password, "as_root systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms systemctl "+verb)
-		return err
-	}
-	_, err := p.root(ctx, password, fmt.Sprintf(`as_root shutdown %s +%d || exit 1
-# a notice for everybody at the screen; it does not matter if that fails
-for d in /run/user/*/; do
-  u=${d%%/}; u=${u##*/}; n=$(id -nu "$u" 2>/dev/null) || continue
-  as_root runuser -u "$n" -- env XDG_RUNTIME_DIR="/run/user/$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus" \
-    timeout 5 notify-send -u critical Hearthguard %s >/dev/null 2>&1
-done
-true`, flag, minutes, Quote(text)))
-	return err
+	minutes = max(minutes, 0)
+	text = Quote(fmt.Sprintf(text, minutes))
+	return p.power(ctx, password, fmt.Sprintf("%s %d %s", verb, minutes, text), powerByRule(verb, minutes, text))
 }
 
 // CancelPower cancels a planned shutdown or restart.
 func (p PC) CancelPower(ctx context.Context, password string) error {
-	_, err := p.root(ctx, password, "as_root shutdown -c")
+	return p.power(ctx, password, "cancel", ruleRun("shutdown -c"))
+}
+
+func (p PC) power(ctx context.Context, password, args, byRule string) error {
+	if !p.Root {
+		_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater power "+args)
+		if !errors.Is(err, errNotAllowed) {
+			return err
+		}
+		if done, err := p.byRule(ctx, byRule); done {
+			return err
+		}
+	}
+	_, err := p.root(ctx, password, renewUpdater+powerFunc+"power "+args)
 	return err
 }
+
+// powerFunc defines power: reboot|poweroff MINUTES TEXT, or cancel.
+const powerFunc = `power() {
+  case $1 in
+  cancel) as_root shutdown -c; return ;;
+  reboot) set -- "$1" "$2" "$3" -r ;;
+  poweroff) set -- "$1" "$2" "$3" -h ;;
+  *) return 2 ;;
+  esac
+  case $2 in ''|*[!0-9]*) return 2 ;; esac
+  if [ "$2" = 0 ]; then # two seconds later, so that the answer still gets out
+    as_root systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms systemctl "$1"; return
+  fi
+  as_root shutdown "$4" "+$2" || return 1
+  # a notice for everybody at the screen; it does not matter if that fails
+  for d in /run/user/*/; do
+    u=${d%/}; u=${u##*/}; n=$(id -nu "$u" 2>/dev/null) || continue
+    as_root runuser -u "$n" -- env XDG_RUNTIME_DIR="/run/user/$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus" \
+      timeout 5 notify-send -u critical -- Hearthguard "$3" >/dev/null 2>&1
+  done
+  true
+}
+`
 
 // job runs a long command as a unit of its own: if the connection breaks, it still
 // finishes instead of stopping halfway. If it fails, the end of its log is the error.
@@ -469,6 +496,9 @@ func (p PC) InstallApp(ctx context.Context, password string, a App) error {
 	var args string
 	switch {
 	case PackageName.MatchString(a.Package):
+		if done, err := p.byRule(ctx, installByRule(a.Package)); done {
+			return err
+		}
 		args = "apt " + a.Package
 	case SnapName.MatchString(a.Snap):
 		if a.Classic { // as good as root: not for the helper, which everybody in the account may call
@@ -491,10 +521,14 @@ func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
 		return fmt.Errorf(i18n.T("%s stays: without it this PC might no longer start or be reachable."), a.Package)
 	case PackageName.MatchString(a.Package):
 		// if other packages need it, they would vanish as well – up to the whole desktop
-		script = `sim=$(apt-get -s remove ` + a.Package + `) || exit 1
+		check := `sim=$(apt-get -s remove ` + a.Package + `) || exit 1
 others=$(printf '%s\n' "$sim" | sed -n 's/^Remv \([^ ]*\).*/\1/p' | grep -vxF ` + a.Package + ` | head -n 10 | tr '\n' ' ')
 if [ -n "$others" ]; then echo ` + Quote(i18n.T("Not removed, because these packages need it and would be removed as well:")) + ` "$others" >&2; exit 1; fi
-` + job("env DEBIAN_FRONTEND=noninteractive "+apt+"remove "+a.Package)
+`
+		if done, err := p.byRule(ctx, aptRule+check+detached("as_apt remove "+a.Package)); done {
+			return err
+		}
+		script = check + job("env DEBIAN_FRONTEND=noninteractive "+apt+"remove "+a.Package)
 	case SnapName.MatchString(a.Snap):
 		script = job("snap remove " + a.Snap)
 	case a.Package+a.Snap == "" && SafeName.MatchString(a.ID):
@@ -605,7 +639,7 @@ echo @@failed; echo "$failed"
 
 // Updates looks for updates.
 func (p PC) Updates(ctx context.Context) (Updates, error) {
-	s, err := p.read(ctx, updatesScript+allowed+"echo @@allowed; if allowed; then echo yes; fi\necho @@end")
+	s, err := p.read(ctx, updatesScript+allowed+aptRuleCheck+"echo @@allowed; if allowed || { [ $pm = apt ] && apt_rule; }; then echo yes; fi\necho @@end")
 	if err != nil {
 		return Updates{}, err
 	}
@@ -627,16 +661,19 @@ const (
 // The updater starts itself as a unit of its own, so that it finishes even if the
 // connection breaks, and passes on the log of that unit.
 var updaterScript = `#!/bin/sh
-# Hearthguard: installs updates and programs. Administrators may run it without a password, see
+# Hearthguard: installs updates and programs, restarts and switches off. Administrators may run it without a password, see
 # ` + UpdaterRule + `*; delete those files to end that.
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 ` + detect + `
 flatpaks() { command -v flatpak >/dev/null; }
 snaps() { ` + snapReady + `; }
+as_root() { "$@"; }
+` + powerFunc + `
 n=0 steps=0
 step() { n=$((n+1)); echo "@@step $n $steps $1"; }
 case $1 in
 check) exit 0 ;;
+power) shift; power "$@"; exit ;;
 run)
   set -e
   LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive; export LC_ALL DEBIAN_FRONTEND
@@ -721,6 +758,11 @@ func (p PC) updater(ctx context.Context, password, args string) error {
 		return err
 	}
 	_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater"+args)
+	if errors.Is(err, errNotAllowed) && args == "" && password == "" { // with it, Flatpaks and Snaps work, too
+		if done, err := p.byRule(ctx, updateByRule); done {
+			return err
+		}
+	}
 	if errors.Is(err, errNotAllowed) {
 		_, err = p.root(ctx, password, script)
 	}
