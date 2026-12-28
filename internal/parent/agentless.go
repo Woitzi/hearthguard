@@ -1,0 +1,339 @@
+package parent
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Woitzi/hearthguard/internal/i18n"
+	"github.com/Woitzi/hearthguard/internal/protocol"
+	"github.com/Woitzi/hearthguard/internal/remote"
+)
+
+// PCs without the agent: everything runs over SSH with the admin account (package remote).
+// What needs root asks for that account's password once; it stays in memory until the
+// program ends.
+
+// ErrAgentless: the action only exists on PCs with the Hearthguard service.
+var ErrAgentless = errors.New(i18n.T("this PC is managed over SSH only – the Hearthguard service is not installed there"))
+
+// PasswordError: the action needs the password of the admin account on a device. Ask for
+// it, call SetPassword and try again.
+type PasswordError struct {
+	DeviceID, Device, Admin string
+	Wrong                   bool // the one given before was refused
+}
+
+func (e *PasswordError) Error() string {
+	if e.Wrong {
+		return e.Device + ": " + remote.ErrWrongPassword.Error()
+	}
+	return e.Device + ": " + remote.ErrPassword.Error()
+}
+
+// SetPassword remembers the password until the program ends. It is never saved.
+func (h *Household) SetPassword(deviceID, password string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.passwords == nil {
+		h.passwords = map[string]string{}
+	}
+	h.passwords[deviceID] = password
+}
+
+func (h *Household) isSSH(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.refresh()
+	d := h.device(id)
+	return d != nil && d.SSH
+}
+
+// on runs fn for a device with the remembered password.
+func (h *Household) on(id string, fn func(pc remote.PC, password string) error) error {
+	h.mu.Lock()
+	h.refresh()
+	p := h.device(id)
+	if p == nil {
+		h.mu.Unlock()
+		return ErrNotFound
+	}
+	d, password, mk := *p, h.passwords[id], h.pc
+	h.mu.Unlock()
+	if d.Admin == "" {
+		return ErrNoAdmin
+	}
+	pc := remote.PC{Host: d.Host, Admin: d.Admin}
+	if mk != nil {
+		pc = mk(d)
+	}
+	err := fn(pc, password)
+	wrong := errors.Is(err, remote.ErrWrongPassword)
+	if wrong {
+		h.mu.Lock()
+		if h.passwords[id] == password {
+			delete(h.passwords, id)
+		}
+		h.mu.Unlock()
+	}
+	if wrong || errors.Is(err, remote.ErrPassword) {
+		return &PasswordError{DeviceID: id, Device: d.Name, Admin: d.Admin, Wrong: wrong}
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", d.Name, err)
+	}
+	return nil
+}
+
+// AddSSHDevice adds a PC that is managed over SSH only. The key must already be accepted
+// there (see EnsureAccess).
+func (h *Household) AddSSHDevice(ctx context.Context, host, admin, childID string) (string, error) {
+	host, admin = strings.TrimSpace(host), strings.TrimSpace(admin)
+	if err := checkTarget(host, admin); err != nil {
+		return "", err
+	}
+	d := Device{Host: host, Admin: admin, ChildID: childID, SSH: true}
+	pc := remote.PC{Host: host, Admin: admin}
+	if h.pc != nil {
+		pc = h.pc(d)
+	}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	st, machine, err := pc.Probe(ctx)
+	if err != nil {
+		return "", err
+	}
+	if machine == "" {
+		return "", errors.New(i18n.T("device did not report an ID"))
+	}
+	// the machine ID is meant to stay on the PC: only a hash of it is kept
+	sum := sha256.Sum256([]byte("hearthguard:" + machine))
+	d.ID = "ssh-" + base64.RawURLEncoding.EncodeToString(sum[:9])
+	d.Name, d.LastSeen = cleanName(cmp.Or(st.Hostname, host)), h.Now()
+	d.Totals, d.Games = map[string]int{}, map[string]map[string]int{}
+	err = h.change(func() error {
+		if h.child(childID) == nil {
+			return ErrNotFound
+		}
+		for _, o := range h.d.Devices {
+			if o.Host == host && !o.SSH {
+				return fmt.Errorf(i18n.T("%s is already registered with the Hearthguard service"), o.Name)
+			}
+		}
+		if o := h.device(d.ID); o != nil { // new address, account or group
+			o.Host, o.Admin, o.ChildID = host, admin, childID
+			return nil
+		}
+		h.d.Devices = append(h.d.Devices, &d)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	h.mu.Lock()
+	h.live[d.ID] = live{status: &st, load: st.Load}
+	h.mu.Unlock()
+	return d.ID, nil
+}
+
+// probeChild queries the child's PCs without the agent.
+func (h *Household) probeChild(ctx context.Context, childID string) error {
+	h.mu.Lock()
+	var ids []string
+	for _, d := range h.devicesOf(childID) {
+		if d.SSH {
+			ids = append(ids, d.ID)
+		}
+	}
+	h.mu.Unlock()
+	errs := make([]error, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Go(func() { errs[i] = h.probe(ctx, id, true) })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// probe queries a PC; save = also record the contact in the file (not for the load, which
+// is queried every few seconds).
+func (h *Household) probe(ctx context.Context, id string, save bool) error {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	var st protocol.Status
+	err := h.on(id, func(pc remote.PC, _ string) (err error) {
+		st, _, err = pc.Probe(ctx)
+		return err
+	})
+	if err != nil {
+		h.mu.Lock()
+		l := h.live[id]
+		l.err, l.load = err.Error(), nil
+		h.live[id] = l
+		h.mu.Unlock()
+		return err
+	}
+	if !save {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.device(id) != nil {
+			h.live[id] = live{status: &st, load: st.Load}
+		}
+		return nil
+	}
+	return h.change(func() error {
+		d := h.device(id)
+		if d == nil {
+			return nil // removed in the meantime
+		}
+		d.LastSeen, d.ShutdownAt, d.Restart = h.Now(), st.ShutdownAt, st.Restart
+		h.live[id] = live{status: &st, load: st.Load}
+		return nil
+	})
+}
+
+func (h *Household) power(ctx context.Context, id string, minutes int, restart bool) error {
+	err := h.on(id, func(pc remote.PC, pw string) error { return pc.Power(ctx, pw, minutes, restart) })
+	if err == nil && minutes > 0 {
+		h.probe(ctx, id, true) // shows the appointment
+	}
+	return err
+}
+
+func (h *Household) cancelPower(ctx context.Context, id string) error {
+	err := h.on(id, func(pc remote.PC, pw string) error { return pc.CancelPower(ctx, pw) })
+	if err == nil {
+		h.probe(ctx, id, true)
+	}
+	return err
+}
+
+// ── Programs and updates (every PC whose admin account accepts this PC's key) ──
+
+// SearchApps: an empty term lists the installed programs.
+func (h *Household) SearchApps(ctx context.Context, id, term string) (apps []remote.App, err error) {
+	err = h.on(id, func(pc remote.PC, _ string) (err error) {
+		apps, err = pc.SearchApps(ctx, term)
+		return err
+	})
+	return apps, err
+}
+
+func (h *Household) InstallApp(ctx context.Context, id string, a remote.App) error {
+	return h.on(id, func(pc remote.PC, pw string) error { return pc.InstallApp(ctx, pw, a) })
+}
+
+func (h *Household) RemoveApp(ctx context.Context, id, app string) error {
+	return h.on(id, func(pc remote.PC, pw string) error { return pc.RemoveApp(ctx, pw, app) })
+}
+
+func (h *Household) Updates(ctx context.Context, id string) (system string, apps []string, err error) {
+	err = h.on(id, func(pc remote.PC, pw string) (err error) {
+		system, apps, err = pc.Updates(ctx, pw)
+		return err
+	})
+	return system, apps, err
+}
+
+func (h *Household) Update(ctx context.Context, id string) error {
+	return h.on(id, func(pc remote.PC, pw string) error { return pc.Update(ctx, pw) })
+}
+
+// ── Access ──
+
+func checkTarget(host, admin string) error {
+	switch {
+	case host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, " @\t\n"):
+		return errors.New(i18n.T("address missing or invalid (host name or IP only)"))
+	case !userName.MatchString(admin):
+		return errors.New(i18n.T("admin account missing or invalid"))
+	}
+	return nil
+}
+
+// EnsureAccess makes sure that the admin account accepts this PC's key, like ssh-copy-id:
+// if there is no key yet, one is created; if it is not accepted yet, it is stored there
+// using the password (askPass: see AskPassMain).
+func EnsureAccess(ctx context.Context, host, admin, password, askPass string) error {
+	host, admin = strings.TrimSpace(host), strings.TrimSpace(admin)
+	if err := checkTarget(host, admin); err != nil {
+		return err
+	}
+	key, err := PublicKey()
+	if err != nil {
+		if key, err = createKey(ctx); err != nil {
+			return err
+		}
+	}
+	base := []string{"-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", "-o", "ControlPath=none", "-l", admin}
+	try := func() ([]byte, error) {
+		args := append(append([]string{}, base...), "-o", "BatchMode=yes", "--", host, "true")
+		return exec.CommandContext(ctx, "ssh", args...).CombinedOutput()
+	}
+	out, err := try()
+	if err == nil {
+		return nil
+	}
+	if !strings.Contains(strings.ToLower(string(out)), "permission denied") {
+		return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+	}
+	if password == "" {
+		return errors.New(i18n.T("this PC's key is not accepted there yet – please enter the password once"))
+	}
+	env, cleanup, err := askPassEnviron(password, askPass)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	const store = `umask 077; mkdir -p ~/.ssh && cd ~/.ssh && touch authorized_keys && IFS= read -r k || exit 1
+grep -qxF "$k" authorized_keys && exit 0
+[ -z "$(tail -c1 authorized_keys)" ] || echo >> authorized_keys
+printf "%s\n" "$k" >> authorized_keys
+command -v restorecon >/dev/null && restorecon -R ~/.ssh; true`
+	args := append(append([]string{}, base...), "-o", "NumberOfPasswordPrompts=1", "-o", "PubkeyAuthentication=no", "--", host, remoteCommand(store))
+	cmd := exec.CommandContext(ctx, "ssh", args...)
+	cmd.Env, cmd.Stdin = env, strings.NewReader(key+"\n")
+	var buf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &buf, &buf
+	if err := cmd.Run(); err != nil {
+		text := strings.TrimSpace(buf.String())
+		if strings.Contains(strings.ToLower(text), "permission denied") {
+			text += i18n.T("\n\nWrong admin account or password.")
+		}
+		return errors.New(cmp.Or(text, err.Error()))
+	}
+	if out, err := try(); err != nil {
+		return fmt.Errorf(i18n.T("the key was stored, but the login still fails: %s"), strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func createKey(ctx context.Context) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	// never overwrites: ssh-keygen would ask, and the input is empty
+	out, err := exec.CommandContext(ctx, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "hearthguard", "-f", filepath.Join(dir, "id_ed25519")).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("ssh-keygen: %s", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+	}
+	return PublicKey()
+}
+
+// LongAction: time limit for installing programs and updates.
+const LongAction = 45 * time.Minute

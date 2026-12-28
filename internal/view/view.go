@@ -118,6 +118,9 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	if d.Status != nil {
 		s.Info = info(d.Status.Info)
 	}
+	if d.SSH && d.Status != nil && len(d.Status.Users) > 0 && d.Err == "" {
+		s.Line = strings.Join(d.Status.Users, ", ") + i18n.T(" is logged in")
+	}
 	if d.Status != nil && d.Status.EmergencyOff {
 		s.Warning = i18n.T("EMERGENCY OFF is active – no rules apply on this PC.")
 	} else if strings.HasPrefix(d.Version, "0.5.") || strings.HasPrefix(d.Version, "0.6.") {
@@ -127,6 +130,8 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 		s.Warning = i18n.T("The account is an administrator. Admins are never locked, so no rules apply here.")
 	} else if d.Status != nil && d.Status.PeerError != "" {
 		s.Warning = i18n.T("Sync with the child's other PCs is failing: ") + d.Status.PeerError
+	} else if d.NoTimeRules {
+		s.Warning = i18n.T("Screen time does not apply on this PC. That needs the Hearthguard service: \"Set up PC\".")
 	} else if d.PeerWarning != "" {
 		s.Warning = i18n.T("Sync problem: ") + d.PeerWarning
 	}

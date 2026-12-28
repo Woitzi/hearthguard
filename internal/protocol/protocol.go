@@ -111,6 +111,10 @@ type Status struct {
 	GamesToday   map[string]int `json:"games_today,omitempty"`
 	ShutdownAt   *time.Time     `json:"shutdown_at,omitempty"`
 	ShutdownDone *time.Time     `json:"shutdown_done,omitempty"`
+	// Only for PCs managed without the agent: Restart = ShutdownAt is a restart; Users =
+	// who is logged in at the screen.
+	Restart bool     `json:"restart,omitempty"`
+	Users   []string `json:"users,omitempty"`
 }
 
 // SysInfo: overview of the PC.

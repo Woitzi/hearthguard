@@ -22,6 +22,7 @@ import (
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 const callTimeout = 15 * time.Second
@@ -55,6 +56,9 @@ type Device struct {
 	ShutdownAt *time.Time `json:"shutdown_at,omitempty"`
 	Restart    bool       `json:"restart,omitempty"` // ShutdownAt is a restart
 	LastSeen   time.Time  `json:"last_seen"`         // last successful contact
+	// SSH: managed over plain SSH with the admin account, nothing is installed there (see
+	// agentless.go). Time rules need the agent and do not apply.
+	SSH bool `json:"ssh,omitempty"`
 }
 
 // live: last state and last error of a device (in memory only). The load comes separately
@@ -94,6 +98,10 @@ type Household struct {
 	loadedMod time.Time // modification time of the file as last read
 	live      map[string]live
 	lookedUp  map[string]time.Time // AppID → last attempt
+
+	// passwords of the admin accounts (device ID → password): in memory only
+	passwords map[string]string
+	pc        func(d Device) remote.PC // nil = real ssh; replaced in tests
 }
 
 func Open(path string, loc *time.Location, t Transport) (*Household, error) {
@@ -130,6 +138,7 @@ type DeviceView struct {
 	// PeerWarning: both devices are reachable, but this one does not hear the other
 	PeerWarning string
 	Game        string // name of the game running right now ("" = none)
+	NoTimeRules bool   // the child has time rules, but this PC lacks the service for them
 }
 
 func (h *Household) Children() []ChildView {
@@ -149,7 +158,7 @@ func (h *Household) Children() []ChildView {
 			for app, sec := range d.Games[day] {
 				v.Games[h.gameName(app)] += sec
 			}
-			dv := DeviceView{Device: *d, Err: h.live[d.ID].err}
+			dv := DeviceView{Device: *d, Err: h.live[d.ID].err, NoTimeRules: d.SSH && !c.Rules.Office}
 			dv.Totals = maps.Clone(d.Totals)
 			dv.Games = map[string]map[string]int{}
 			for day, g := range d.Games {
@@ -361,9 +370,19 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 		if h.child(childID) == nil {
 			return ErrNotFound
 		}
+		// the service replaces an entry of the same PC that was managed over SSH only
+		admin := ""
+		h.d.Devices = slices.DeleteFunc(h.d.Devices, func(d *Device) bool {
+			if !d.SSH || d.Host != host {
+				return false
+			}
+			admin = d.Admin
+			return true
+		})
 		if d := h.device(st.DeviceID); d != nil {
 			// newly assigned or new address
 			oldChild, d.Host, d.ChildID, d.Version = d.ChildID, host, childID, st.Version
+			d.Admin = cmp.Or(d.Admin, admin)
 			if c := h.child(oldChild); c != nil && oldChild != childID {
 				c.Key = nil // new key for the previous child
 			}
@@ -375,7 +394,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 		// FindDevice resolves identical names (every Bazzite PC is called "bazzite") by
 		// address
 		h.d.Devices = append(h.d.Devices, &Device{ID: st.DeviceID, Name: cleanName(cmp.Or(st.Hostname, host)),
-			Host: host, ChildID: childID, Version: st.Version, Totals: map[string]int{}, Games: map[string]map[string]int{}})
+			Host: host, Admin: admin, ChildID: childID, Version: st.Version, Totals: map[string]int{}, Games: map[string]map[string]int{}})
 		return nil
 	})
 	if err != nil {
@@ -410,6 +429,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 			return ErrNotFound
 		}
 		removed, seq = h.d.Devices[i], h.nextSeq(h.Now())
+		delete(h.passwords, id)
 		if c := h.child(removed.ChildID); c != nil {
 			c.Key = nil // new key: the removed device knows the old one
 		}
@@ -418,6 +438,9 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 	})
 	if err != nil {
 		return err
+	}
+	if removed.SSH { // nothing of Hearthguard is there
+		return nil
 	}
 	if _, err := h.call(ctx, removed.Host, protocol.Request{Seq: seq, DeviceID: id, Release: true}); err != nil && !force {
 		// register it again (a later release needs a new number anyway)
@@ -453,7 +476,9 @@ func (h *Household) UninstallAll(ctx context.Context) error {
 	h.refresh()
 	var ids, names []string
 	for _, d := range h.d.Devices {
-		ids, names = append(ids, d.ID), append(names, d.Name)
+		if !d.SSH {
+			ids, names = append(ids, d.ID), append(names, d.Name)
+		}
 	}
 	h.mu.Unlock()
 	errs := make([]error, len(ids))
@@ -476,6 +501,9 @@ func (h *Household) uninstall(ctx context.Context, id string) (childID string, e
 		d := h.device(id)
 		if d == nil {
 			return ErrNotFound
+		}
+		if d.SSH {
+			return ErrAgentless
 		}
 		host, seq = d.Host, h.nextSeq(h.Now())
 		return nil
@@ -521,6 +549,9 @@ func (h *Household) EmergencyOff(ctx context.Context, deviceID string, on bool) 
 		if d == nil {
 			return ErrNotFound
 		}
+		if d.SSH {
+			return ErrAgentless
+		}
 		if on {
 			d.ShutdownAt = nil
 		}
@@ -554,7 +585,9 @@ func (h *Household) EmergencyOffAll(ctx context.Context, on bool) error {
 	h.refresh()
 	var ids []string
 	for _, d := range h.d.Devices {
-		ids = append(ids, d.ID)
+		if !d.SSH { // nothing is restricted there
+			ids = append(ids, d.ID)
+		}
 	}
 	h.mu.Unlock()
 	if len(ids) == 0 {
@@ -572,28 +605,46 @@ func (h *Household) EmergencyOffAll(ctx context.Context, on bool) error {
 // ShutdownGroup schedules a shutdown for all PCs of a group.
 func (h *Household) ShutdownGroup(ctx context.Context, childID string, minutes int) error {
 	at := h.Now().Add(time.Duration(minutes) * time.Minute).Truncate(time.Second)
-	return h.withChild(ctx, childID, func(*Child) error {
+	var direct []string
+	err := h.withChild(ctx, childID, func(*Child) error {
 		for _, d := range h.devicesOf(childID) {
+			if d.SSH {
+				direct = append(direct, d.ID)
+				continue
+			}
 			d.ShutdownAt, d.Restart = &at, false
 		}
 		return nil
 	})
+	for _, id := range direct {
+		err = errors.Join(err, h.power(ctx, id, minutes, false))
+	}
+	return err
 }
 
 // Shutdown schedules a shutdown in the given number of minutes (0 = now); CancelShutdown
 // cancels it. Both are sent to the device right away.
 func (h *Household) Shutdown(ctx context.Context, deviceID string, minutes int) error {
 	at := h.Now().Add(time.Duration(minutes) * time.Minute).Truncate(time.Second)
+	if h.isSSH(deviceID) {
+		return h.power(ctx, deviceID, minutes, false)
+	}
 	return h.setShutdown(ctx, deviceID, &at, false)
 }
 
 // Restart is like Shutdown, but the PC starts again. CancelShutdown cancels it, too.
 func (h *Household) Restart(ctx context.Context, deviceID string, minutes int) error {
 	at := h.Now().Add(time.Duration(minutes) * time.Minute).Truncate(time.Second)
+	if h.isSSH(deviceID) {
+		return h.power(ctx, deviceID, minutes, true)
+	}
 	return h.setShutdown(ctx, deviceID, &at, true)
 }
 
 func (h *Household) CancelShutdown(ctx context.Context, deviceID string) error {
+	if h.isSSH(deviceID) {
+		return h.cancelPower(ctx, deviceID)
+	}
 	return h.setShutdown(ctx, deviceID, nil, false)
 }
 
@@ -646,7 +697,7 @@ func (h *Household) SyncChild(ctx context.Context, childID string) error {
 		_, err2 := h.syncOnce(ctx, childID, again)
 		err = errors.Join(err, err2)
 	}
-	return err
+	return errors.Join(err, h.probeChild(ctx, childID))
 }
 
 // syncOnce syncs the child's devices (only != nil: just those). It returns the devices
@@ -666,7 +717,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 		now, day := h.today()
 		protocol.PruneDays(c.Bonus, now)
 		seq := h.nextSeq(now)
-		devs := h.devicesOf(childID)
+		devs := slices.DeleteFunc(h.devicesOf(childID), func(d *Device) bool { return d.SSH })
 		if len(c.Key) == 0 {
 			c.Key = make([]byte, 32)
 			rand.Read(c.Key)
@@ -826,7 +877,11 @@ func (h *Household) PollLoad(ctx context.Context, id string) {
 	h.mu.Lock()
 	h.refresh()
 	var host string
-	if d := h.device(id); d != nil && !h.live[id].noLoad {
+	if d := h.device(id); d != nil && d.SSH {
+		h.mu.Unlock()
+		h.probe(ctx, id, false)
+		return
+	} else if d != nil && !h.live[id].noLoad {
 		host = d.Host
 	}
 	h.mu.Unlock()

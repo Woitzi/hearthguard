@@ -1,0 +1,411 @@
+// Package remote manages a PC over plain SSH with an admin account. Nothing is installed
+// there: every action is a small shell script that ssh hands to "sh -s" on its standard
+// input. The ideas for updates and programs come from FamilyTux by mordu646 (GPL-3.0).
+package remote
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Woitzi/hearthguard/internal/i18n"
+	"github.com/Woitzi/hearthguard/internal/protocol"
+)
+
+var (
+	// ErrPassword: the action needs root, and sudo there wants a password.
+	ErrPassword = errors.New(i18n.T("the password of the admin account is needed"))
+	// ErrWrongPassword: sudo refused the password.
+	ErrWrongPassword = errors.New(i18n.T("sudo refused the password, or the account has no admin rights"))
+)
+
+// exit codes of asRoot, far away from those of the usual programs
+const exitNeedPassword, exitWrongPassword = 91, 92
+
+// PC is a managed PC. Shell runs a script there (nil = ssh; tests use a local shell).
+type PC struct {
+	Host, Admin string
+	Shell       func(ctx context.Context, script string) (stdout, stderr string, err error)
+}
+
+// asRoot defines as_root for the scripts. The password is a shell variable that is not
+// exported: it appears neither in the process list nor in the environment of a program.
+// The command itself gets an empty input, so it cannot read the password by accident.
+const asRoot = `as_root() {
+  if [ "$(id -u)" = 0 ]; then "$@"
+  elif [ -n "$pw" ]; then printf '%s\n' "$pw" | sudo -S -p '' sh -c 'exec "$@" </dev/null' sh "$@"
+  else sudo -n "$@"; fi
+}
+if [ "$(id -u)" != 0 ] && ! sudo -n true 2>/dev/null; then
+  [ -n "$pw" ] || exit 91
+  printf '%s\n' "$pw" | sudo -S -p '' true 2>/dev/null || exit 92
+fi
+`
+
+// Quote puts s in single quotes for sh.
+func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func (p PC) run(ctx context.Context, body string) (string, error) {
+	// as a function with an empty input: otherwise a program that reads its input would
+	// swallow the rest of the script. An aborted transfer runs nothing at all.
+	script := "LC_ALL=C.UTF-8; export LC_ALL\nPATH=$PATH:/usr/sbin:/sbin\nmain() {\n" + body + "\n}\nmain </dev/null\n"
+	shell := p.Shell
+	if shell == nil {
+		shell = p.ssh
+	}
+	out, errOut, err := shell(ctx, script)
+	if err == nil {
+		return out, nil
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		switch ee.ExitCode() {
+		case exitNeedPassword:
+			return "", ErrPassword
+		case exitWrongPassword:
+			return "", ErrWrongPassword
+		}
+	}
+	return "", errors.New(cmp.Or(strings.TrimSpace(errOut), strings.TrimSpace(out), err.Error()))
+}
+
+func (p PC) root(ctx context.Context, password, body string) (string, error) {
+	if strings.ContainsAny(password, "\n\r") {
+		return "", ErrWrongPassword
+	}
+	return p.run(ctx, "pw="+Quote(password)+"\n"+asRoot+body)
+}
+
+func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
+	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15",
+		"-o", "StrictHostKeyChecking=accept-new", "-l", p.Admin}
+	if dir, err := os.UserCacheDir(); err == nil { // reuse the connection for 2 minutes
+		if dir = filepath.Join(dir, "hearthguard"); os.MkdirAll(dir, 0o700) == nil {
+			args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120", "-o", "ControlPath="+filepath.Join(dir, "ssh-%C"))
+		}
+	}
+	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", p.Host, "sh -s")...)
+	cmd.Stdin = strings.NewReader(script)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	// the shared connection in the background keeps stderr open
+	cmd.WaitDelay = 2 * time.Second
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
+	return out.String(), errb.String(), err
+}
+
+// sections splits the output at lines "@@name".
+func sections(out string) map[string]string {
+	m, name := map[string]string{}, ""
+	for line := range strings.Lines(out) {
+		if n, ok := strings.CutPrefix(strings.TrimRight(line, "\n"), "@@"); ok {
+			name, m[n] = n, m[n] // an empty section exists, too
+			continue
+		}
+		m[name] += line
+	}
+	return m
+}
+
+// ── Overview ──
+
+const probeScript = `echo @@machine; cat /etc/machine-id
+echo @@host; cat /proc/sys/kernel/hostname
+echo @@os; . /etc/os-release; echo "$PRETTY_NAME"
+echo @@uptime; cat /proc/uptime
+echo @@disk; df -PB1 /var | tail -n 1
+echo @@reboot
+[ -e /run/ostree/staged-deployment ] || [ -e /run/reboot-required ] && echo yes
+if [ ! -e /run/ostree-booted ]; then
+  for k in /usr/lib/modules/*/vmlinuz; do
+    [ -e "$k" ] || continue
+    v=${k%/vmlinuz}; v=${v##*/}
+    up=$(cut -d. -f1 /proc/uptime)
+    [ "$v" != "$(uname -r)" ] && [ "$(stat -c %Z "$k")" -gt $(( $(date +%s) - up )) ] && echo yes
+  done
+fi
+echo @@users
+for i in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{ print $1 }'); do
+  s=$(loginctl show-session "$i" -p Name -p Class -p Type -p State 2>/dev/null)
+  case $s in *Class=user*) ;; *) continue ;; esac
+  case $s in *Type=wayland*|*Type=x11*) ;; *) continue ;; esac
+  case $s in *State=closing*) continue ;; esac
+  printf '%s\n' "$s" | sed -n 's/^Name=//p'
+done | sort -u
+echo @@shutdown; cat /run/systemd/shutdown/scheduled 2>/dev/null
+echo @@cpu1; head -n 1 /proc/stat
+echo @@mem; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
+echo @@amd
+for f in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do
+  [ -r "$f" ] && echo "$(cat "$f") $(cat "${f%/*}/mem_info_vram_used") $(cat "${f%/*}/mem_info_vram_total")"
+done
+echo @@nvidia
+[ -e /proc/driver/nvidia ] && command -v nvidia-smi >/dev/null &&
+  timeout 2 nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits
+sleep 0.3
+echo @@cpu2; head -n 1 /proc/stat
+echo @@end`
+
+// Probe reads the overview and the load; it needs no root. MachineID identifies the PC.
+func (p PC) Probe(ctx context.Context) (st protocol.Status, machineID string, err error) {
+	out, err := p.run(ctx, probeScript)
+	if err != nil {
+		return st, "", err
+	}
+	s := sections(out)
+	if _, ok := s["end"]; !ok {
+		return st, "", errors.New(i18n.T("the PC answered incompletely"))
+	}
+	return parseProbe(s), strings.TrimSpace(s["machine"]), nil
+}
+
+func parseProbe(s map[string]string) protocol.Status {
+	line := func(k string) string { l, _, _ := strings.Cut(s[k], "\n"); return strings.TrimSpace(l) }
+	num := func(v string) uint64 { n, _ := strconv.ParseUint(strings.TrimSpace(v), 10, 64); return n }
+	info := &protocol.SysInfo{OS: line("os"), RebootNeeded: strings.Contains(s["reboot"], "yes")}
+	up, _, _ := strings.Cut(line("uptime"), ".")
+	info.UptimeSeconds = int64(num(up))
+	if f := strings.Fields(line("disk")); len(f) >= 4 {
+		info.DiskTotal, info.DiskFree = num(f[1]), num(f[3])
+	}
+	load := &protocol.Load{CPU: -1, GPU: -1}
+	idle1, total1 := cpuTicks(line("cpu1"))
+	idle2, total2 := cpuTicks(line("cpu2"))
+	if total2 > total1 && idle2 >= idle1 {
+		load.CPU = min(max(100*(1-float64(idle2-idle1)/float64(total2-total1)), 0), 100)
+	}
+	for l := range strings.Lines(s["mem"]) {
+		if f := strings.Fields(l); len(f) >= 2 {
+			if f[0] == "MemTotal:" {
+				load.MemTotal = num(f[1]) * 1024
+			} else if v := num(f[1]) * 1024; v <= load.MemTotal { // MemAvailable comes second
+				load.MemUsed = load.MemTotal - v
+			}
+		}
+	}
+	// the card with the most video memory counts, not the integrated one
+	gpu := func(busy, used, total uint64) {
+		if total > load.VRAMTotal || load.GPU < 0 {
+			load.GPU, load.VRAMUsed, load.VRAMTotal = float64(min(busy, 100)), used, total
+		}
+	}
+	for l := range strings.Lines(s["amd"]) {
+		if f := strings.Fields(l); len(f) == 3 {
+			gpu(num(f[0]), num(f[1]), num(f[2]))
+		}
+	}
+	if f := strings.Split(line("nvidia"), ","); len(f) == 3 {
+		gpu(num(f[0]), num(f[1])<<20, num(f[2])<<20)
+	}
+	st := protocol.Status{Hostname: line("host"), Info: info, Load: load, Users: strings.Fields(s["users"])}
+	st.Active = len(st.Users) > 0
+	for l := range strings.Lines(s["shutdown"]) {
+		k, v, _ := strings.Cut(strings.TrimSpace(l), "=")
+		switch k {
+		case "USEC":
+			if us := num(v); us > 0 {
+				at := time.UnixMicro(int64(us))
+				st.ShutdownAt = &at
+			}
+		case "MODE":
+			st.Restart = v == "reboot"
+		}
+	}
+	return st
+}
+
+func cpuTicks(line string) (idle, total uint64) {
+	f := strings.Fields(line)
+	if len(f) < 5 || f[0] != "cpu" {
+		return 0, 0
+	}
+	for i, v := range f[1:min(len(f), 9)] {
+		n, _ := strconv.ParseUint(v, 10, 64)
+		total += n
+		if i == 3 || i == 4 {
+			idle += n
+		}
+	}
+	return idle, total
+}
+
+// ── Shutting down ──
+
+// Power shuts the PC down or restarts it in the given number of minutes (0 = now). The PC
+// keeps the appointment itself, so it also works if this PC is switched off by then.
+func (p PC) Power(ctx context.Context, password string, minutes int, restart bool) error {
+	verb, flag, text := "poweroff", "-h", fmt.Sprintf(i18n.T("The PC will shut down in %d minutes – please save!"), minutes)
+	if restart {
+		verb, flag, text = "reboot", "-r", fmt.Sprintf(i18n.T("The PC will restart in %d minutes – please save!"), minutes)
+	}
+	if minutes <= 0 {
+		// two seconds later, so that the answer still gets out
+		_, err := p.root(ctx, password, "as_root systemd-run --quiet --collect --on-active=2 systemctl "+verb)
+		return err
+	}
+	_, err := p.root(ctx, password, fmt.Sprintf(`as_root shutdown %s +%d || exit 1
+# a notice for everybody at the screen; it does not matter if that fails
+for d in /run/user/*/; do
+  u=${d%%/}; u=${u##*/}; n=$(id -nu "$u" 2>/dev/null) || continue
+  as_root runuser -u "$n" -- env XDG_RUNTIME_DIR="/run/user/$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus" \
+    timeout 5 notify-send -u critical Hearthguard %s >/dev/null 2>&1
+done
+true`, flag, minutes, Quote(text)))
+	return err
+}
+
+// CancelPower cancels a planned shutdown or restart.
+func (p PC) CancelPower(ctx context.Context, password string) error {
+	_, err := p.root(ctx, password, "as_root shutdown -c")
+	return err
+}
+
+// job runs a long command as a unit of its own: if the connection breaks, it still
+// finishes instead of stopping halfway. If it fails, the end of its log is the error.
+func job(cmd string) string {
+	return `unit=hearthguard-job-$$
+if as_root systemd-run --quiet --wait --collect --unit="$unit" ` + cmd + ` >/dev/null 2>&1; then exit 0; fi
+as_root journalctl -u "$unit" -o cat --no-pager -n 15 >&2
+exit 1`
+}
+
+// ── Programs (Flatpak, for all accounts of the PC) ──
+
+type App struct {
+	ID, Name, Description, Remote string
+	Installed                     bool
+}
+
+// App IDs and names of sources; no leading dash, that would be an option.
+var safeName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+
+const installedApps = `echo @@installed; flatpak list --system --app --columns=application,name,description,origin
+`
+const needFlatpak = `command -v flatpak >/dev/null || { echo ` + "'Flatpak: command not found'" + ` >&2; exit 1; }
+`
+
+// Apps lists the installed programs.
+func (p PC) Apps(ctx context.Context) ([]App, error) {
+	out, err := p.run(ctx, needFlatpak+installedApps)
+	if err != nil {
+		return nil, err
+	}
+	apps := parseApps(sections(out)["installed"])
+	for i := range apps {
+		apps[i].Installed = true
+	}
+	return apps, nil
+}
+
+// SearchApps searches the sources of the PC (usually Flathub).
+func (p PC) SearchApps(ctx context.Context, term string) ([]App, error) {
+	term = strings.TrimLeft(strings.Join(strings.Fields(term), " "), "- ")
+	if term == "" {
+		return p.Apps(ctx)
+	}
+	out, err := p.run(ctx, needFlatpak+installedApps+
+		"echo @@found; timeout 60 flatpak search --system --columns=application,name,description,remotes "+Quote(term)+" | head -n 100")
+	if err != nil {
+		return nil, err
+	}
+	s := sections(out)
+	have := map[string]bool{}
+	for _, a := range parseApps(s["installed"]) {
+		have[a.ID] = true
+	}
+	apps := parseApps(s["found"])
+	for i := range apps {
+		apps[i].Installed = have[apps[i].ID]
+	}
+	return apps, nil
+}
+
+func parseApps(s string) []App {
+	var apps []App
+	for l := range strings.Lines(s) {
+		f := strings.Split(strings.TrimRight(l, "\n"), "\t")
+		if len(f) < 4 || !safeName.MatchString(f[0]) { // e.g. "No matches found"
+			continue
+		}
+		remote, _, _ := strings.Cut(f[3], ",") // several sources: the first one
+		apps = append(apps, App{ID: f[0], Name: f[1], Description: f[2], Remote: remote})
+	}
+	return apps
+}
+
+func (p PC) InstallApp(ctx context.Context, password string, a App) error {
+	if !safeName.MatchString(a.ID) || !safeName.MatchString(a.Remote) {
+		return errors.New(i18n.T("invalid program name"))
+	}
+	_, err := p.root(ctx, password, job("flatpak install -y --system --noninteractive "+a.Remote+" "+a.ID))
+	return err
+}
+
+func (p PC) RemoveApp(ctx context.Context, password, id string) error {
+	if !safeName.MatchString(id) {
+		return errors.New(i18n.T("invalid program name"))
+	}
+	_, err := p.root(ctx, password, job("flatpak uninstall -y --system --noninteractive "+id))
+	return err
+}
+
+// ── Updates ──
+
+// Updates lists what an update would change: the system first, then the programs. Empty =
+// everything is up to date.
+func (p PC) Updates(ctx context.Context, password string) (system string, apps []string, err error) {
+	out, err := p.root(ctx, password, `echo @@system
+if [ -e /run/ostree-booted ]; then
+  out=$(as_root rpm-ostree upgrade --check 2>&1); rc=$?
+  case $rc in
+  0) printf '%s\n' "$out" ;;
+  77) ;; # nothing new
+  *) printf '%s\n' "$out" >&2; exit 1 ;;
+  esac
+elif command -v dnf >/dev/null; then
+  as_root dnf -q --refresh check-upgrade; rc=$?
+  [ $rc = 0 ] || [ $rc = 100 ] || exit 1
+elif command -v apt-get >/dev/null; then
+  as_root apt-get -qq -o DPkg::Lock::Timeout=60 update || exit 1
+  apt list --upgradable 2>/dev/null | grep / || true
+fi
+echo @@apps
+command -v flatpak >/dev/null && timeout 90 flatpak remote-ls --updates --system --app --columns=name
+echo @@end`)
+	if err != nil {
+		return "", nil, err
+	}
+	s := sections(out)
+	for l := range strings.Lines(s["apps"]) {
+		if l = strings.TrimSpace(l); l != "" {
+			apps = append(apps, l)
+		}
+	}
+	return strings.TrimSpace(s["system"]), apps, nil
+}
+
+// Update installs all updates. On atomic systems the new version waits for a restart.
+func (p PC) Update(ctx context.Context, password string) error {
+	_, err := p.root(ctx, password, job(`sh -c 'set -e
+if [ -e /run/ostree-booted ]; then rpm-ostree upgrade
+elif command -v dnf >/dev/null; then dnf -y --refresh upgrade
+elif command -v apt-get >/dev/null; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get -o DPkg::Lock::Timeout=60 update
+  apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs
+fi
+if command -v flatpak >/dev/null; then flatpak update -y --system --noninteractive; fi'`))
+	return err
+}

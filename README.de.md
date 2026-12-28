@@ -62,6 +62,19 @@ hostname -I
 **3. In der App:** „Kind / Büro hinzufügen“, dann „PC einrichten“ – Adresse, Ihr Admin-Konto dort und das
 Zielkonto eintragen. Den Rest installiert Hearthguard selbst.
 
+## Mit oder ohne Dienst
+
+| | **PC verbinden (SSH)** | **PC einrichten** |
+|---|---|---|
+| Auf dem Ziel-PC | nichts installiert, nur der Schlüssel dieses PCs beim Admin-Konto | der Hearthguard-Dienst |
+| Übersicht, Auslastung, Konsole | ✔ | ✔ |
+| Ausschalten und Neustart, auch mit Timer | ✔ | ✔ |
+| Programme suchen, installieren, entfernen (Flatpak), Updates | ✔ | ✔, wenn das Admin-Konto den Schlüssel dieses PCs kennt |
+| Bildschirmzeit, Sperrzeiten, Vorwarnungen, Abriegeln | – | ✔, auch bei ausgeschaltetem Haupt-PC |
+
+Ohne den Dienst brauchen Änderungen das Passwort des Admin-Kontos. Hearthguard fragt einmal danach,
+behält es bis zum Beenden im Arbeitsspeicher und speichert es nie.
+
 ## Zuhause oder Büro
 
 Beim Anlegen fragt Hearthguard, wo die PCs stehen:
@@ -251,6 +264,8 @@ physischem Zugriff.
 Gefällt dir Hearthguard? Über einen Kaffee freue ich mich: ☕ https://buymeacoffee.com/woitzi
 
 ## Danke
+
+Danke an [FamilyTux](https://github.com/mordu646/familytux) von mordu646 (GPL-3.0) für die Ideen zu Updates und Programmen über SSH.
 
 Danke an [Kleeblatt](https://github.com/mordu646/kleeblatt) – ein kleiner Server-Manager für Debian
 über SSH – für die Inspiration.

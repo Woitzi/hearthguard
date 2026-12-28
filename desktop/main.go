@@ -205,8 +205,9 @@ func (a *app) build() {
 		{i18n.T("EMERGENCY OFF (all)"), "process-stop", a.emergencyOffAll},
 		{i18n.T("Refresh"), "view-refresh", a.syncNow},
 		{i18n.T("Add child / office"), "list-add-user", func() { a.addGroupDialog(false) }},
+		{i18n.T("Connect PC (SSH)"), "network-connect", a.connectDialog},
 		{i18n.T("Add device"), "list-add", a.addDeviceDialog},
-		{i18n.T("Set up PC"), "network-connect", a.installDialog},
+		{i18n.T("Set up PC"), "preferences-system-time", a.installDialog},
 		{i18n.T("Uninstall all"), "edit-delete", a.uninstallAll},
 	} {
 		tb.AddAction2(qt.QIcon_FromTheme(t.icon), t.text).OnTriggered(t.fn)
@@ -351,30 +352,58 @@ func (a *app) do(what string, fn func(ctx context.Context) error, onErr func(err
 
 // doHint is like do, with its own hint below an error message ("" = none).
 func (a *app) doHint(what, hint string, fn func(ctx context.Context) error, onErr func(error)) {
+	if onErr == nil {
+		a.start(what, hint, actionTime, fn, nil)
+		return
+	}
+	a.run(what, actionTime, fn, func(err error) {
+		if err == nil {
+			a.status(what+i18n.T(" – done"), 5000)
+		} else {
+			onErr(err)
+		}
+	})
+}
+
+// start runs an action, shows its result or error and then calls done (may be nil).
+func (a *app) start(what, hint string, limit time.Duration, fn func(ctx context.Context) error, done func(error)) {
+	a.run(what, limit, fn, func(err error) {
+		if err == nil {
+			a.status(what+i18n.T(" – done"), 5000)
+		} else {
+			a.status(what+i18n.T(" – not everything worked"), 5000)
+			msg := what + ":\n\n" + err.Error()
+			if hint != "" {
+				msg += "\n\n" + hint
+			}
+			qt.QMessageBox_Warning(a.win.QWidget, title, plain(msg))
+		}
+		if done != nil {
+			done(err)
+		}
+	})
+}
+
+// run runs an action in the background and then calls done on the main thread. If it needs
+// the password of an admin account, that is asked for and the action starts again.
+func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context) error, done func(error)) {
 	a.status(what+" …", 0)
 	qt.QGuiApplication_SetOverrideCursor(qt.NewQCursor2(qt.BusyCursor))
 	a.running++
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), actionTime)
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		err := fn(ctx)
 		cancel()
 		mainthread.Start(func() {
 			a.running--
 			qt.QGuiApplication_RestoreOverrideCursor()
 			a.render()
-			switch {
-			case err == nil:
-				a.status(what+i18n.T(" – done"), 5000)
-			case onErr != nil:
-				onErr(err)
-			default:
-				a.status(what+i18n.T(" – not everything worked"), 5000)
-				msg := what + ":\n\n" + err.Error()
-				if hint != "" {
-					msg += "\n\n" + hint
-				}
-				qt.QMessageBox_Warning(a.win.QWidget, title, plain(msg))
+			var need *parent.PasswordError
+			if errors.As(err, &need) && a.askPassword(need) {
+				a.run(what, limit, fn, done)
+				return
 			}
+			done(err)
 		})
 	}()
 }
@@ -420,7 +449,8 @@ func (a *app) rebuild(children []parent.ChildView) {
 	if len(children) == 0 {
 		hint := qt.NewQLabel3(i18n.T("<h3>Welcome to Hearthguard</h3>") +
 			i18n.T("<p>1. Where are the PCs you want to manage? (You can add both.)</p>") +
-			i18n.T("<p>2. Then <b>Set up PC</b> – installs Hearthguard on the managed PC over SSH.</p>") +
+			i18n.T("<p>2. Then <b>Connect PC (SSH)</b> – overview, updates, programs and shutting down, without installing anything there.</p>") +
+			i18n.T("<p>For screen time: <b>Set up PC</b> – installs the Hearthguard service on the managed PC over SSH.</p>") +
 			i18n.T("<p>(<b>Add device</b> is only for PCs that are already set up.)</p>"))
 		hint.SetWordWrap(true)
 		list.AddWidget(hint.QWidget)
@@ -521,13 +551,14 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 	frame := qt.NewQFrame2()
 	frame.SetFrameShape(qt.QFrame__StyledPanel)
 	lay := qt.NewQVBoxLayout(frame.QWidget)
-	top := qt.NewQHBoxLayout2()
+	top, tools := qt.NewQHBoxLayout2(), qt.NewQHBoxLayout2()
 	r := &deviceRow{line: qt.NewQLabel3(""), warn: plainLabel(), info: plainLabel(), off: qt.NewQLabel3(""), combo: qt.NewQComboBox2()}
 	k.devices[d.ID] = r
 	id, name := d.ID, d.Name
 	r.line.SetWordWrap(true)
 	r.warn.SetStyleSheet("color: #c62828;")
 	top.AddStretch()
+	tools.AddStretch()
 
 	r.combo.AddItems([]string{i18n.T("now"), i18n.T("in 5 min"), i18n.T("in 15 min"), i18n.T("in 30 min"), i18n.T("in 60 min")})
 	minutes := []int{0, 5, 15, 30, 60}
@@ -537,7 +568,7 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 		if m == 0 {
 			q = name + i18n.T(": shut down now? Unsaved game progress will be lost.")
 		}
-		if a.confirm(q) {
+		if a.confirm(q + a.loggedIn(id)) {
 			a.do(i18n.T("Schedule shutdown"), func(ctx context.Context) error { return a.h.Shutdown(ctx, id, m) }, nil)
 		}
 	})
@@ -547,7 +578,7 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 		if m == 0 {
 			q = name + i18n.T(": restart now? Unsaved game progress will be lost.")
 		}
-		if a.confirm(q) {
+		if a.confirm(q + a.loggedIn(id)) {
 			a.do(i18n.T("Schedule restart"), func(ctx context.Context) error { return a.h.Restart(ctx, id, m) }, nil)
 		}
 	})
@@ -572,12 +603,28 @@ func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
 			a.doHint(what, "", func(ctx context.Context) error { return a.h.EmergencyOff(ctx, id, on) }, nil)
 		}
 	})
+	programs := button("system-software-install", i18n.T("Programs …"), i18n.T("Search, install and remove programs on this PC"),
+		func() { a.programsDialog(id, name) })
+	updates := button("system-software-update", i18n.T("Updates …"), i18n.T("Check for updates and install them"),
+		func() { a.updatesDialog(id, name) })
+	if d.Admin == "" { // no login known
+		programs.Hide()
+		updates.Hide()
+	}
+	if d.SSH { // these belong to the service
+		r.emergency.Hide()
+		uninstall.Hide()
+	}
+	for _, w := range []*qt.QWidget{programs.QWidget, updates.QWidget} {
+		tools.AddWidget(w)
+	}
 	for _, w := range []*qt.QWidget{r.emergency.QWidget, r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.restartBtn.QWidget, r.cancelBtn.QWidget, console.QWidget, rm.QWidget, uninstall.QWidget} {
 		top.AddWidget(w)
 	}
 	lay.AddWidget(r.line.QWidget)
 	lay.AddWidget(r.info.QWidget)
 	lay.AddWidget(r.warn.QWidget)
+	lay.AddLayout(tools.QLayout)
 	lay.AddLayout(top.QLayout)
 
 	// expandable load panel

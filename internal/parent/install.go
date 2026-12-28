@@ -178,19 +178,12 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	cmd.Stdin = io.MultiReader(strings.NewReader(o.Password+"\n"+grubHash+"\n"), bytes.NewReader(bin))
 	cmd.Env = os.Environ()
 	if o.AskPass != "" {
-		// do not put the password in the environment (all child processes of ssh inherit
-		// it) but in a file only we can read, which disappears again right away
-		dir, err := os.MkdirTemp(cmp.Or(os.Getenv("XDG_RUNTIME_DIR"), os.TempDir()), "hearthguard-")
+		env, cleanup, err := askPassEnviron(o.Password, o.AskPass)
 		if err != nil {
 			return "", err
 		}
-		defer os.RemoveAll(dir)
-		pwFile := filepath.Join(dir, "pw")
-		if err := os.WriteFile(pwFile, []byte(o.Password), 0o600); err != nil {
-			return "", err
-		}
-		cmd.Env = append(cmd.Env, "SSH_ASKPASS="+o.AskPass, "SSH_ASKPASS_REQUIRE=force",
-			askPassEnv+"=1", passwordEnv+"="+pwFile)
+		defer cleanup()
+		cmd.Env = env
 	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -210,4 +203,22 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 		text += i18n.T("\n\nWrong admin account or password.")
 	}
 	return "", fmt.Errorf(i18n.T("setup failed: %s"), cmp.Or(text, err.Error()))
+}
+
+// askPassEnviron: environment in which ssh gets the password from the program askPass. The
+// password is not in the environment itself (all child processes of ssh inherit it) but in
+// a file only we can read; cleanup deletes it.
+func askPassEnviron(password, askPass string) (env []string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp(cmp.Or(os.Getenv("XDG_RUNTIME_DIR"), os.TempDir()), "hearthguard-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup = func() { os.RemoveAll(dir) }
+	pwFile := filepath.Join(dir, "pw")
+	if err := os.WriteFile(pwFile, []byte(password), 0o600); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return append(os.Environ(), "SSH_ASKPASS="+askPass, "SSH_ASKPASS_REQUIRE=force",
+		askPassEnv+"=1", passwordEnv+"="+pwFile), cleanup, nil
 }

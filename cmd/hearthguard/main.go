@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/remote"
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
@@ -32,6 +34,10 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard shutdown DEVICE [MINUTES]   shut down (now or in X min)
   hearthguard restart DEVICE [MINUTES]    restart (now or in X min), e.g. for an installed update
   hearthguard cancel-shutdown DEVICE      cancel a planned shutdown or restart
+  hearthguard connect ADDRESS CHILD [ADMINACCOUNT]  manage a PC over SSH only, nothing is installed there
+  hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak)
+  hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
+  hearthguard updates DEVICE | update DEVICE  show or install updates
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
@@ -58,6 +64,7 @@ var german = map[string]string{
 	"kind-neu": "add-child", "kind-weg": "remove-child", "regeln": "rules", "zeit": "time",
 	"geraet-neu": "add-device", "geraet-weg": "remove-device", "sperren": "lock", "freigeben": "unlock",
 	"aus": "shutdown", "neustart": "restart", "aus-abbrechen": "cancel-shutdown", "konsole": "console", "einrichten": "setup-command",
+	"verbinden": "connect", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
 
@@ -117,7 +124,11 @@ func run(cmdline []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	limit := time.Minute
+	if slices.Contains([]string{"install", "remove-program", "updates", "update"}, cmd) {
+		limit = parent.LongAction
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	child := func(i int) (string, error) {
 		s, err := a.at(i)
@@ -146,7 +157,19 @@ func run(cmdline []string) error {
 		if err != nil {
 			return err
 		}
-		return fn(id)
+		// ask for the password of the admin account if the action needs it
+		for {
+			err := fn(id)
+			var need *parent.PasswordError
+			if !errors.As(err, &need) {
+				return err
+			}
+			pw, readErr := readPassword(need)
+			if readErr != nil || pw == "" {
+				return err
+			}
+			h.SetPassword(need.DeviceID, pw)
+		}
 	}
 
 	switch cmd {
@@ -202,6 +225,75 @@ func run(cmdline []string) error {
 			return err
 		}
 		return h.AddDevice(ctx, host, id)
+	case "connect":
+		host, err := a.at(1)
+		if err != nil {
+			return err
+		}
+		id, err := child(2)
+		if err != nil {
+			return err
+		}
+		admin := os.Getenv("USER")
+		if s, err := a.at(3); err == nil {
+			admin = s
+		}
+		if err := parent.EnsureAccess(ctx, host, admin, "", ""); err != nil {
+			return fmt.Errorf(i18n.T("%w\nStore the key there once: ssh-copy-id %s@%s"), err, admin, host)
+		}
+		_, err = h.AddSSHDevice(ctx, host, admin, id)
+		return err
+	case "programs":
+		return withDevice(func(id string) error {
+			apps, err := h.SearchApps(ctx, id, strings.Join(a[2:], " "))
+			for _, p := range apps {
+				mark := " "
+				if p.Installed {
+					mark = "✓"
+				}
+				fmt.Printf("%s %s  %s – %s\n", mark, p.ID, p.Name, p.Description)
+			}
+			return err
+		})
+	case "install":
+		return withDevice(func(id string) error {
+			want, err := a.at(2)
+			if err != nil {
+				return err
+			}
+			apps, err := h.SearchApps(ctx, id, want)
+			if err != nil {
+				return err
+			}
+			i := slices.IndexFunc(apps, func(p remote.App) bool { return p.ID == want })
+			if i < 0 {
+				return fmt.Errorf(i18n.T("%q not found"), want)
+			}
+			return h.InstallApp(ctx, id, apps[i])
+		})
+	case "remove-program":
+		return withDevice(func(id string) error {
+			app, err := a.at(2)
+			if err != nil {
+				return err
+			}
+			return h.RemoveApp(ctx, id, app)
+		})
+	case "updates":
+		return withDevice(func(id string) error {
+			system, apps, err := h.Updates(ctx, id)
+			if err != nil {
+				return err
+			}
+			if system == "" && len(apps) == 0 {
+				fmt.Println(i18n.T("Everything is up to date."))
+				return nil
+			}
+			fmt.Println(strings.TrimSpace(system + "\n" + strings.Join(apps, "\n")))
+			return nil
+		})
+	case "update":
+		return withDevice(func(id string) error { return h.Update(ctx, id) })
 	case "time":
 		return withChild(func(id string) error {
 			m, err := a.minutes(2)
@@ -263,6 +355,26 @@ func run(cmdline []string) error {
 		})
 	}
 	return fmt.Errorf(i18n.T("unknown command %q – run \"hearthguard\" for a list"), cmd)
+}
+
+// readPassword reads a password from the terminal without showing it.
+func readPassword(e *parent.PasswordError) (string, error) {
+	stty := func(arg string) error {
+		c := exec.Command("stty", arg)
+		c.Stdin = os.Stdin
+		return c.Run()
+	}
+	if err := stty("-echo"); err != nil {
+		return "", err // not a terminal
+	}
+	defer stty("echo")
+	if e.Wrong {
+		fmt.Fprintln(os.Stderr, i18n.T("That password was refused."))
+	}
+	fmt.Fprintf(os.Stderr, i18n.T("Password of %s on %s: "), e.Admin, e.Device)
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	fmt.Fprintln(os.Stderr)
+	return strings.TrimRight(line, "\r\n"), err
 }
 
 func cmpErr(err error, msg string) error {

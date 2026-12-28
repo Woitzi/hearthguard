@@ -62,6 +62,19 @@ hostname -I
 **3. In the app:** "Add child / office", then "Set up PC" – enter the address, your admin account there and the
 account to manage. Hearthguard installs everything else itself.
 
+## With or without the service
+
+| | **Connect PC (SSH)** | **Set up PC** |
+|---|---|---|
+| On the managed PC | nothing is installed, only this PC's key in the admin account | the Hearthguard service |
+| Overview, load, console | ✔ | ✔ |
+| Shut down and restart, also by timer | ✔ | ✔ |
+| Search, install and remove programs (Flatpak), updates | ✔ | ✔ if the admin account accepts this PC's key |
+| Screen time, bedtime, warnings, lockdown | – | ✔, also while the main PC is off |
+
+Without the service, changes need the password of the admin account. Hearthguard asks for it once,
+keeps it in memory until it is closed and never saves it.
+
 ## Home or office
 
 When you add an entry, Hearthguard asks where the PCs are:
@@ -249,6 +262,8 @@ and physical access.
 Do you like Hearthguard? I am happy about a coffee: ☕ https://buymeacoffee.com/woitzi
 
 ## Thanks
+
+Thanks to [FamilyTux](https://github.com/mordu646/familytux) by mordu646 (GPL-3.0) for the ideas behind updates and programs over SSH.
 
 Thanks to [Kleeblatt](https://github.com/mordu646/kleeblatt) – a small server manager for Debian
 over SSH – for the inspiration.

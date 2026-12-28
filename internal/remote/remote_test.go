@@ -1,0 +1,164 @@
+package remote
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// local: a "managed PC" that is a local shell with fake system programs. Every call of
+// those is recorded in the returned file. sudo accepts only the given password ("" = none
+// needed).
+func local(t *testing.T, password string, tools map[string]string) (PC, func() string) {
+	t.Helper()
+	dir := t.TempDir()
+	logFile := filepath.Join(dir, "log")
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("id", `case $1 in -u) echo 1000 ;; *) exit 1 ;; esac`)
+	os.WriteFile(filepath.Join(dir, "password"), []byte(password), 0o600)
+	write("sudo", `d=${0%/*}; want=$(cat "$d/password")
+if [ "$1" = -n ]; then shift; [ -z "$want" ] || exit 1; exec "$@"; fi
+[ "$1" = -S ] && shift; [ "$1" = -p ] && shift 2
+IFS= read -r got; [ "$got" = "$want" ] || exit 1
+exec "$@"`)
+	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf"} {
+		write(n, `printf '%s\n' "${0##*/} $*" >> "${0%/*}/log"`+"\n"+tools[n])
+	}
+	write("systemd-run", `printf '%s\n' "systemd-run $*" >> "${0%/*}/log"
+while [ $# -gt 0 ]; do case $1 in -*) shift ;; *) break ;; esac; done
+exec "$@"`)
+	pc := PC{Host: "pc", Admin: "boss", Shell: func(ctx context.Context, script string) (string, string, error) {
+		cmd := exec.CommandContext(ctx, "sh", "-s")
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		cmd.Stdin = strings.NewReader(script)
+		var out, errb bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err := cmd.Run()
+		return out.String(), errb.String(), err
+	}}
+	return pc, func() string { b, _ := os.ReadFile(logFile); return string(b) }
+}
+
+func TestPassword(t *testing.T) {
+	ctx := context.Background()
+	const pw = `a'b"$(touch x) \ ü`
+	pc, log := local(t, pw, nil)
+	if err := pc.CancelPower(ctx, ""); !errors.Is(err, ErrPassword) {
+		t.Errorf("without password: %v", err)
+	}
+	for _, bad := range []string{"wrong", pw + "\n"} {
+		if err := pc.CancelPower(ctx, bad); !errors.Is(err, ErrWrongPassword) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if log() != "" {
+		t.Fatalf("ran without permission: %s", log())
+	}
+	if err := pc.CancelPower(ctx, pw); err != nil || log() != "shutdown -c\n" {
+		t.Errorf("%v %q", err, log())
+	}
+}
+
+func TestPower(t *testing.T) {
+	ctx := context.Background()
+	pc, log := local(t, "", nil)
+	for _, c := range []struct {
+		min     int
+		restart bool
+		want    string
+	}{
+		{15, true, "shutdown -r +15\n"},
+		{5, false, "shutdown -h +5\n"},
+		{0, true, "systemd-run --quiet --collect --on-active=2 systemctl reboot\nsystemctl reboot\n"},
+		{0, false, "systemd-run --quiet --collect --on-active=2 systemctl poweroff\nsystemctl poweroff\n"},
+	} {
+		before := log()
+		if err := pc.Power(ctx, "", c.min, c.restart); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimPrefix(log(), before); got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+	pc, _ = local(t, "", map[string]string{"shutdown": "echo refused >&2; exit 1"})
+	if err := pc.Power(ctx, "", 5, true); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Errorf("failed shutdown not reported: %v", err)
+	}
+}
+
+func TestApps(t *testing.T) {
+	ctx := context.Background()
+	pc, log := local(t, "geheim", map[string]string{"flatpak": `case $1 in
+list) printf 'org.kde.gcompris\tGCompris\tLearning\tflathub\n' ;;
+search) printf 'org.kde.gcompris\tGCompris\tLearning\tflathub,fedora\norg.x.Y\tY\t\tflathub\n' ;;
+install) echo "no space left"; exit 1 ;;
+esac`, "journalctl": "echo no space left"})
+	apps, err := pc.SearchApps(ctx, " --user x'; touch y ")
+	if err != nil || len(apps) != 2 || !apps[0].Installed || apps[1].Installed || apps[0].Remote != "flathub" {
+		t.Errorf("%+v %v", apps, err)
+	}
+	if !strings.Contains(log(), "remotes user x'; touch y\n") {
+		t.Errorf("search term not passed on literally: %s", log())
+	}
+	if apps, err = pc.SearchApps(ctx, " "); err != nil || len(apps) != 1 || !apps[0].Installed {
+		t.Errorf("installed: %+v %v", apps, err)
+	}
+	if err := pc.RemoveApp(ctx, "geheim", "org.x.Y"); err != nil || !strings.Contains(log(), "flatpak uninstall -y --system --noninteractive org.x.Y\n") {
+		t.Errorf("%v %s", err, log())
+	}
+	if err := pc.InstallApp(ctx, "geheim", App{ID: "org.x.Y", Remote: "flathub"}); err == nil || !strings.Contains(err.Error(), "no space left") {
+		t.Errorf("failure not reported: %v", err)
+	}
+	for _, a := range []App{{ID: "--all", Remote: "flathub"}, {ID: "a;b", Remote: "flathub"}, {ID: "a", Remote: "-x"}, {ID: "a"}} {
+		if err := pc.InstallApp(ctx, "geheim", a); err == nil {
+			t.Errorf("accepted %+v", a)
+		}
+	}
+	if strings.Contains(log(), "geheim") {
+		t.Error("password on a command line")
+	}
+}
+
+func TestParseProbe(t *testing.T) {
+	s := sections("@@host\nlaptop\n@@os\nBazzite\n@@uptime\n3586.50 1.0\n@@disk\n/dev/x 1000 600 400 60% /var\n" +
+		"@@reboot\nyes\n@@users\nmia\nboss\n@@shutdown\nUSEC=1798416000000000\nWARN_WALL=1\nMODE=reboot\n" +
+		"@@cpu1\ncpu 100 0 0 900 0 0 0 0\n@@mem\nMemTotal: 1000 kB\nMemAvailable: 400 kB\n@@amd\n10 1 2\n@@nvidia\n50, 36, 4096\n" +
+		"@@cpu2\ncpu 150 0 0 950 0 0 0 0\n@@end\n")
+	if _, ok := s["end"]; !ok {
+		t.Fatal("empty section lost")
+	}
+	st := parseProbe(s)
+	if st.Hostname != "laptop" || !st.Active || len(st.Users) != 2 || !st.Restart || !st.ShutdownAt.Equal(time.Unix(1798416000, 0)) {
+		t.Errorf("%+v", st)
+	}
+	if i := st.Info; !i.RebootNeeded || i.UptimeSeconds != 3586 || i.DiskFree != 400 || i.DiskTotal != 1000 {
+		t.Errorf("%+v", i)
+	}
+	if l := st.Load; l.CPU != 50 || l.GPU != 50 || l.MemUsed != 600*1024 || l.VRAMTotal != 4096<<20 {
+		t.Errorf("%+v", l)
+	}
+}
+
+// The real script must run in a plain sh and end completely on this PC, too.
+func TestProbeHere(t *testing.T) {
+	pc := PC{Shell: func(ctx context.Context, script string) (string, string, error) {
+		cmd := exec.CommandContext(ctx, "sh", "-s")
+		cmd.Stdin = strings.NewReader(script)
+		out, err := cmd.Output()
+		return string(out), "", err
+	}}
+	st, _, err := pc.Probe(context.Background())
+	if err != nil || st.Hostname == "" || st.Load.MemTotal == 0 {
+		t.Errorf("%+v %v", st, err)
+	}
+}

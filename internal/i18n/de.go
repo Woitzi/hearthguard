@@ -59,6 +59,10 @@ var de = map[string]string{
   hearthguard shutdown DEVICE [MINUTES]   shut down (now or in X min)
   hearthguard restart DEVICE [MINUTES]    restart (now or in X min), e.g. for an installed update
   hearthguard cancel-shutdown DEVICE      cancel a planned shutdown or restart
+  hearthguard connect ADDRESS CHILD [ADMINACCOUNT]  manage a PC over SSH only, nothing is installed there
+  hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak)
+  hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
+  hearthguard updates DEVICE | update DEVICE  show or install updates
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
@@ -84,6 +88,10 @@ CHILD/DEVICE: name, ID or (for devices) address.
   hearthguard aus GERÄT [MINUTEN]         ausschalten (sofort oder in X Min)
   hearthguard neustart GERÄT [MINUTEN]    neu starten (sofort oder in X Min), z. B. für ein Update
   hearthguard aus-abbrechen GERÄT         geplantes Ausschalten oder Neustarten abbrechen
+  hearthguard verbinden ADRESSE KIND [ADMINKONTO]  PC nur über SSH verwalten, dort wird nichts installiert
+  hearthguard programme GERÄT [SUCHE]     Programme auflisten oder suchen (Flatpak)
+  hearthguard installieren GERÄT PROGRAMM-ID | programm-weg GERÄT PROGRAMM-ID
+  hearthguard updates GERÄT | aktualisieren GERÄT  Updates anzeigen oder installieren
   hearthguard not-aus GERÄT|alle          alle Sperren bis auf Weiteres aufheben
   hearthguard not-aus-ende GERÄT|alle     Regeln wieder einschalten
   hearthguard geraet-weg GERÄT [erzwingen]  Gerät freigeben und entfernen
@@ -375,14 +383,13 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"⟳ restart needed (update installed)": "⟳ Neustart nötig (Update installiert)",
 	"Add child / office":                  "Kind / Büro hinzufügen",
 	"EMERGENCY OFF (all)":                 "NOT-AUS (alle)",
-	"<p>1. Where are the PCs you want to manage? (You can add both.)</p>":                "<p>1. Wo stehen die PCs, die Sie verwalten möchten? (Beides geht auch zusammen.)</p>",
-	"<p>2. Then <b>Set up PC</b> – installs Hearthguard on the managed PC over SSH.</p>": "<p>2. Danach <b>PC einrichten</b> – installiert Hearthguard per SSH auf dem Ziel-PC.</p>",
-	"At home – screen time for children":                                                 "Zuhause – Bildschirmzeit für Kinder",
-	"In the office – no time limits":                                                     "Im Büro – ohne Zeitlimits",
-	"Shut down all":                                                                      "Alle ausschalten",
-	"Shut down all PCs of this group in 5 minutes":                                       "Alle PCs dieser Gruppe in 5 Minuten ausschalten",
-	"Shut down all PCs of \"%s\" in 5 minutes? The users are warned.":                    "Alle PCs von „%s“ in 5 Minuten ausschalten? Die Benutzer werden vorgewarnt.",
-	"Remove entry (remove all of its devices first)":                                     "Eintrag entfernen (erst alle Geräte entfernen)",
+	"<p>1. Where are the PCs you want to manage? (You can add both.)</p>": "<p>1. Wo stehen die PCs, die Sie verwalten möchten? (Beides geht auch zusammen.)</p>",
+	"At home – screen time for children":                                  "Zuhause – Bildschirmzeit für Kinder",
+	"In the office – no time limits":                                      "Im Büro – ohne Zeitlimits",
+	"Shut down all":                                                       "Alle ausschalten",
+	"Shut down all PCs of this group in 5 minutes":                        "Alle PCs dieser Gruppe in 5 Minuten ausschalten",
+	"Shut down all PCs of \"%s\" in 5 minutes? The users are warned.":     "Alle PCs von „%s“ in 5 Minuten ausschalten? Die Benutzer werden vorgewarnt.",
+	"Remove entry (remove all of its devices first)":                      "Eintrag entfernen (erst alle Geräte entfernen)",
 	"Remove \"":    "„",
 	"Remove entry": "Eintrag entfernen",
 	"Lift all restrictions on this PC until you switch it on again":                         "Alle Sperren auf diesem PC aufheben, bis Sie wieder einschalten",
@@ -418,4 +425,50 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"The PC will restart in 5 minutes.":                  "In 5 Minuten startet der PC neu.",
 	"Restarts at ":                                       "Startet neu um ",
 	"agent %s cannot restart the PC yet – run \"Set up PC\" again (it updates the agent)": "Agent %s kann den PC noch nicht neu starten – bitte „PC einrichten“ erneut ausführen (aktualisiert den Agenten)",
+
+	// Managing PCs over SSH only
+	"invalid program name": "ungültiger Programmname",
+	"%s is already registered with the Hearthguard service":                                     "%s ist schon mit dem Hearthguard-Dienst eingetragen",
+	"this PC's key is not accepted there yet – please enter the password once":                  "der Schlüssel dieses PCs ist dort noch nicht hinterlegt – bitte einmal das Passwort eingeben",
+	"The PC will restart in %d minutes – please save!":                                          "Der PC startet in %d Minuten neu – bitte speichern!",
+	"The PC will shut down in %d minutes – please save!":                                        "Der PC wird in %d Minuten ausgeschaltet – bitte speichern!",
+	"the PC answered incompletely":                                                              "der PC hat unvollständig geantwortet",
+	" is logged in":                                                                             " ist angemeldet",
+	" is logged in there right now.":                                                            " ist dort gerade angemeldet.",
+	"this PC is managed over SSH only – the Hearthguard service is not installed there":         "dieser PC wird nur über SSH verwaltet – der Hearthguard-Dienst ist dort nicht installiert",
+	"the key was stored, but the login still fails: %s":                                         "der Schlüssel ist hinterlegt, die Anmeldung klappt aber noch nicht: %s",
+	"the password of the admin account is needed":                                               "das Passwort des Admin-Kontos wird gebraucht",
+	"sudo refused the password, or the account has no admin rights":                             "sudo hat das Passwort abgelehnt, oder das Konto hat keine Admin-Rechte",
+	"Screen time does not apply on this PC. That needs the Hearthguard service: \"Set up PC\".": "Die Bildschirmzeit gilt auf diesem PC nicht. Dafür braucht er den Hearthguard-Dienst: „PC einrichten“.",
+	"Password of %s on %s (kept until Hearthguard is closed, never saved):":                     "Passwort von %s auf %s (gilt, bis Hearthguard beendet wird, und wird nie gespeichert):",
+	"Password of %s on %s: ":                                                                    "Passwort von %s auf %s: ",
+	"That password was refused.":                                                                "Dieses Passwort wurde abgelehnt.",
+	"Connect PC (SSH)":                                                                          "PC verbinden (SSH)",
+	"Nothing is installed on that PC. Hearthguard only stores this PC's key in the admin account there. SSH must be enabled – run this once in a terminal there:<br>": "Auf dem PC wird nichts installiert. Hearthguard hinterlegt dort nur den Schlüssel dieses PCs beim Admin-Konto. SSH muss eingeschaltet sein – dort einmal im Terminal ausführen:<br>",
+	"Screen time and warnings need the Hearthguard service instead: \"Set up PC\".":                                                                                   "Für Bildschirmzeit und Vorwarnungen braucht es stattdessen den Hearthguard-Dienst: „PC einrichten“.",
+	"Search programs, e.g. gcompris (empty = installed ones)":                                                                                                         "Programme suchen, z. B. gcompris (leer = installierte)",
+	"Install":                               "Installieren",
+	"Searching …":                           "Suche …",
+	"Search":                                "Suchen",
+	"%d programs installed":                 "%d Programme installiert",
+	"%d programs found":                     "%d Programme gefunden",
+	"Programs on ":                          "Programme auf ",
+	"For all accounts of that PC (Flatpak)": "Für alle Konten des PCs (Flatpak)",
+	"Install %s on %s?":                     "%s auf %s installieren?",
+	"Remove %s from %s? It is closed there without saving if it is running.": "%s von %s entfernen? Läuft es dort gerade, wird es ohne Speichern beendet.",
+	"Check for updates":           "Nach Updates suchen",
+	": everything is up to date.": ": Alles ist aktuell.",
+	"Everything is up to date.":   "Alles ist aktuell.",
+	"System:":                     "System:",
+	"Programs:":                   "Programme:",
+	"Updates for ":                "Updates für ",
+	"OK installs these updates. The PC is not restarted; if that is needed, the overview says so.": "OK installiert diese Updates. Der PC wird nicht neu gestartet; ist das nötig, steht es in der Übersicht.",
+	"Install updates": "Updates installieren",
+	"Programs …":      "Programme …",
+	"Updates …":       "Updates …",
+	"Search, install and remove programs on this PC": "Programme auf diesem PC suchen, installieren und entfernen",
+	"Check for updates and install them":             "Nach Updates suchen und sie installieren",
+	"<p>2. Then <b>Connect PC (SSH)</b> – overview, updates, programs and shutting down, without installing anything there.</p>": "<p>2. Dann <b>PC verbinden (SSH)</b> – Übersicht, Updates, Programme und Ausschalten, ohne dort etwas zu installieren.</p>",
+	"<p>For screen time: <b>Set up PC</b> – installs the Hearthguard service on the managed PC over SSH.</p>":                    "<p>Für Bildschirmzeit: <b>PC einrichten</b> – installiert den Hearthguard-Dienst über SSH auf dem Ziel-PC.</p>",
+	"%w\nStore the key there once: ssh-copy-id %s@%s":                                                                            "%w\nDen Schlüssel dort einmal hinterlegen: ssh-copy-id %s@%s",
 }
