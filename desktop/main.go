@@ -56,7 +56,9 @@ type app struct {
 	restart     bool               // start again after quitting (new language)
 	serviceActs []*qt.QAction      // toolbar entries shown only while a PC has the Hearthguard service
 	pages       *qt.QStackedWidget // overview, page of a PC
+	toolbar     *qt.QToolBar       // hidden on the page of a PC
 	page        *pcPage            // nil = overview
+	jobs        map[string]bool    // programs and updates being installed, by jobKey
 	trayHint    bool               // the "keeps running in the background" hint was already shown
 	shot        string             // for tests only: picture of the window after the first sync
 }
@@ -110,7 +112,7 @@ func main() {
 		qt.QMessageBox_Critical(nil, title, i18n.T("Cannot open the household:\n")+err.Error())
 		os.Exit(1)
 	}
-	a := &app{h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
+	a := &app{jobs: map[string]bool{}, h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
 	a.build()
 	if !*hidden || !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 		a.win.Show()
@@ -121,10 +123,7 @@ func main() {
 	timer.OnTimeout(a.syncNow)
 	timer.Start(int(syncInterval / time.Millisecond))
 	poll := qt.NewQTimer2(a.win.QObject)
-	poll.OnTimeout(func() {
-		a.pollLoads(nil)
-		a.loadDetails(false)
-	})
+	poll.OnTimeout(func() { a.pollLoads(nil) })
 	poll.Start(int(loadPoll / time.Millisecond))
 	qt.QApplication_Exec()
 	if a.restart {
@@ -181,6 +180,7 @@ func (a *app) build() {
 	}
 
 	tb := a.win.AddToolBarWithTitle(i18n.T("Actions"))
+	a.toolbar = tb
 	tb.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
 	tb.SetMovable(false)
 	const always, screenTime, service = 0, 1, 2 // when an entry is shown
@@ -295,7 +295,7 @@ func (a *app) syncNow() {
 						qt.QCoreApplication_Exit()
 					})
 					if a.testPage() {
-						t.Start(8000)
+						t.Start(20000)
 					} else {
 						t.Start(1000)
 					}
@@ -320,7 +320,7 @@ func (a *app) pollLoads(done func()) {
 			}
 		}
 	}
-	if a.polling || !a.win.IsVisible() || len(ids) == 0 {
+	if a.polling || !a.win.IsVisible() || a.page != nil || len(ids) == 0 { // a page has its own values
 		if done != nil {
 			done()
 		}
@@ -389,7 +389,10 @@ func (a *app) start(what, hint string, limit time.Duration, fn func(ctx context.
 // the password of an admin account, that is asked for and the action starts again.
 func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context) error, done func(error)) {
 	a.status(what+" …", 0)
-	qt.QGuiApplication_SetOverrideCursor(qt.NewQCursor2(qt.BusyCursor))
+	short := limit <= actionTime // longer ones say so themselves, the program stays usable
+	if short {
+		qt.QGuiApplication_SetOverrideCursor(qt.NewQCursor2(qt.BusyCursor))
+	}
 	a.running++
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -397,7 +400,9 @@ func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context)
 		cancel()
 		mainthread.Start(func() {
 			a.running--
-			qt.QGuiApplication_RestoreOverrideCursor()
+			if short {
+				qt.QGuiApplication_RestoreOverrideCursor()
+			}
 			a.render()
 			var need *parent.PasswordError
 			if errors.As(err, &need) && a.askPassword(need) {
@@ -438,7 +443,7 @@ func (a *app) render() {
 	a.prev = children
 	if p := a.page; p != nil {
 		if d, _, ok := a.find(p.id); ok {
-			a.updateDevice(p.row, d)
+			a.updatePage(p, d)
 		} else { // removed
 			a.closePC()
 		}
@@ -540,7 +545,12 @@ func (a *app) newCard(c parent.ChildView) *qt.QWidget {
 		k.bar.Hide()
 		more.AddAction2(qt.QIcon_FromTheme("system-shutdown"), i18n.T("Shut down all")).OnTriggered(func() {
 			if a.confirm(fmt.Sprintf(i18n.T("Shut down all PCs of \"%s\" in 5 minutes? The users are warned."), name)) {
-				a.do(i18n.T("Shut down all"), func(ctx context.Context) error { return a.h.ShutdownGroup(ctx, id, 5) }, nil)
+				do := func(ctx context.Context) error { return a.h.ShutdownGroup(ctx, id, 5) }
+				if parent.HasService([]parent.ChildView{c}) {
+					a.do(i18n.T("Shut down all"), do, nil)
+				} else { // nothing is delivered later
+					a.doHint(i18n.T("Shut down all"), "", do, nil)
+				}
 			}
 		})
 	}
@@ -580,7 +590,7 @@ func (a *app) newCard(c parent.ChildView) *qt.QWidget {
 		lay.AddWidget(qt.NewQLabel3(i18n.T("<i>No PC here yet.</i>")).QWidget)
 	}
 	for _, d := range c.Devices {
-		row, frame := a.deviceCard(d, false)
+		row, frame := a.deviceCard(d)
 		k.devices[d.ID] = row
 		lay.AddWidget(frame.QWidget)
 	}
@@ -696,7 +706,9 @@ func (a *app) uninstallAll() {
 	var names []string
 	for _, c := range a.prev {
 		for _, d := range c.Devices {
-			names = append(names, d.Name+" ("+c.Name+")")
+			if !d.SSH { // nothing is installed on the others
+				names = append(names, d.Name+" ("+c.Name+")")
+			}
 		}
 	}
 	if len(names) == 0 {
@@ -709,7 +721,11 @@ func (a *app) uninstallAll() {
 }
 
 func (a *app) removeDevice(id, name string) {
-	if !a.confirm(name + i18n.T(": remove this device? The managed PC is released (no more rules).")) {
+	q := name + i18n.T(": remove this device? The managed PC is released (no more rules).")
+	if d, _, ok := a.find(id); ok && d.SSH {
+		q = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys."), name, d.Admin)
+	}
+	if !a.confirm(q) {
 		return
 	}
 	a.do(i18n.T("Remove device"), func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, false) }, func(err error) {

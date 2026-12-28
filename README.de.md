@@ -72,7 +72,7 @@ Zielkonto eintragen. Den Rest installiert Hearthguard selbst.
 | Auf dem Ziel-PC | nichts installiert, nur der Schlüssel dieses PCs beim Admin-Konto | der Hearthguard-Dienst |
 | Übersicht, Auslastung, Konsole | ✔ | ✔ |
 | Ausschalten und Neustart, auch mit Timer | ✔ | ✔ |
-| Programme suchen, installieren, entfernen (Flatpak), Updates | ✔ | ✔, wenn das Admin-Konto den Schlüssel dieses PCs kennt |
+| Programme suchen, installieren, entfernen (Flatpak, apt, Snap), Updates | ✔ | ✔, wenn das Admin-Konto den Schlüssel dieses PCs kennt |
 | Bildschirmzeit, Sperrzeiten, Vorwarnungen, Abriegeln | – | ✔, auch bei ausgeschaltetem Haupt-PC |
 
 Ohne den Dienst brauchen Änderungen das Passwort des Admin-Kontos. Hearthguard fragt einmal danach,
@@ -161,11 +161,12 @@ Uhrzeit, Firewall und Admin-Programme nur mit Admin-Passwort; Admin-Rechte des Z
 anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Ziel-PC klappt „Auslastung“ Prozessor, Grafikkarte,
 Arbeitsspeicher und Speicherplatz auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
 
-**Seite eines PCs:** in der Übersicht auf den PC klicken. *Übersicht* zeigt genaue Werte (Temperatur, Akku,
-Speicherplatz, größte Programme), *Programme* ist ein kleiner Store mit allem, was dieser PC installieren kann,
-*Updates* sucht und installiert Updates, *Einstellungen* ändert Name, Adresse, Admin-Konto und Gruppe. Der
-Programmkatalog kommt vom verwalteten PC selbst; nur das Vorschaubild eines Programms lädt der Haupt-PC von
-Flathub, wenn man dessen Seite öffnet.
+**Seite eines PCs:** in der Übersicht auf den PC klicken, sie füllt dann das Fenster: *Prozessor*, *Arbeitsspeicher*,
+*Grafikkarte*, *Speicherplatz* und *Netzwerk* zeigen den Verlauf der letzten Minute und genaue Werte. *Programme* ist
+ein kleiner Store mit allem, was dieser PC installieren kann: Flatpaks, unter Debian und Ubuntu auch die Pakete der
+Distribution und Snaps. *Updates* sucht und installiert Updates, *Einstellungen* ändert Name, Adresse, Admin-Konto und Gruppe.
+Der Programmkatalog kommt vom verwalteten PC selbst; nur Vorschaubilder und die Symbole der Snaps lädt der
+Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie ansieht. Ein Paket, das andere brauchen, wird nicht entfernt.
 
 **Konsole:** Je Ziel-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
 dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.

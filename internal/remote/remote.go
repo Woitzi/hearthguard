@@ -171,6 +171,15 @@ func (p PC) read(ctx context.Context, script string) (map[string]string, error) 
 
 // ── Overview ──
 
+const gpuScript = `echo @@amd
+for f in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do
+  [ -r "$f" ] && echo "$(cat "$f") $(cat "${f%/*}/mem_info_vram_used") $(cat "${f%/*}/mem_info_vram_total")"
+done
+echo @@nvidia
+[ -e /proc/driver/nvidia ] && command -v nvidia-smi >/dev/null &&
+  timeout 2 nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits
+`
+
 const probeScript = `echo @@machine; cat /etc/machine-id
 echo @@host; cat /proc/sys/kernel/hostname
 echo @@os; . /etc/os-release; echo "$PRETTY_NAME"
@@ -197,14 +206,7 @@ done | sort -u
 echo @@shutdown; cat /run/systemd/shutdown/scheduled 2>/dev/null
 echo @@cpu1; head -n 1 /proc/stat
 echo @@mem; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
-echo @@amd
-for f in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do
-  [ -r "$f" ] && echo "$(cat "$f") $(cat "${f%/*}/mem_info_vram_used") $(cat "${f%/*}/mem_info_vram_total")"
-done
-echo @@nvidia
-[ -e /proc/driver/nvidia ] && command -v nvidia-smi >/dev/null &&
-  timeout 2 nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits
-sleep 0.3
+` + gpuScript + `sleep 0.3
 echo @@cpu2; head -n 1 /proc/stat
 echo @@end`
 
@@ -218,8 +220,7 @@ func (p PC) Probe(ctx context.Context) (st protocol.Status, machineID string, er
 }
 
 func parseProbe(s map[string]string) protocol.Status {
-	line := func(k string) string { l, _, _ := strings.Cut(s[k], "\n"); return strings.TrimSpace(l) }
-	num := func(v string) uint64 { n, _ := strconv.ParseUint(strings.TrimSpace(v), 10, 64); return n }
+	line, num := func(k string) string { return firstLine(s[k]) }, number
 	info := &protocol.SysInfo{OS: line("os"), RebootNeeded: strings.Contains(s["reboot"], "yes")}
 	up, _, _ := strings.Cut(line("uptime"), ".")
 	info.UptimeSeconds = int64(num(up))
@@ -241,20 +242,7 @@ func parseProbe(s map[string]string) protocol.Status {
 			}
 		}
 	}
-	// the card with the most video memory counts, not the integrated one
-	gpu := func(busy, used, total uint64) {
-		if total > load.VRAMTotal || load.GPU < 0 {
-			load.GPU, load.VRAMUsed, load.VRAMTotal = float64(min(busy, 100)), used, total
-		}
-	}
-	for l := range strings.Lines(s["amd"]) {
-		if f := strings.Fields(l); len(f) == 3 {
-			gpu(num(f[0]), num(f[1]), num(f[2]))
-		}
-	}
-	if f := strings.Split(line("nvidia"), ","); len(f) == 3 {
-		gpu(num(f[0]), num(f[1])<<20, num(f[2])<<20)
-	}
+	parseGPU(s, load)
 	st := protocol.Status{Hostname: line("host"), Info: info, Load: load, Users: strings.Fields(s["users"])}
 	st.Active = len(st.Users) > 0
 	for l := range strings.Lines(s["shutdown"]) {
@@ -271,6 +259,27 @@ func parseProbe(s map[string]string) protocol.Status {
 	}
 	return st
 }
+
+func number(v string) uint64 { n, _ := strconv.ParseUint(strings.TrimSpace(v), 10, 64); return n }
+
+func parseGPU(s map[string]string, load *protocol.Load) {
+	// the card with the most video memory counts, not the integrated one
+	gpu := func(busy, used, total uint64) {
+		if total > load.VRAMTotal || load.GPU < 0 {
+			load.GPU, load.VRAMUsed, load.VRAMTotal = float64(min(busy, 100)), used, total
+		}
+	}
+	for l := range strings.Lines(s["amd"]) {
+		if f := strings.Fields(l); len(f) == 3 {
+			gpu(number(f[0]), number(f[1]), number(f[2]))
+		}
+	}
+	if f := strings.Split(firstLine(s["nvidia"]), ","); len(f) == 3 {
+		gpu(number(f[0]), number(f[1])<<20, number(f[2])<<20)
+	}
+}
+
+func firstLine(s string) string { l, _, _ := strings.Cut(s, "\n"); return strings.TrimSpace(l) }
 
 func cpuTicks(line string) (idle, total uint64) {
 	f := strings.Fields(line)
@@ -298,7 +307,7 @@ func (p PC) Power(ctx context.Context, password string, minutes int, restart boo
 	}
 	if minutes <= 0 {
 		// two seconds later, so that the answer still gets out
-		_, err := p.root(ctx, password, "as_root systemd-run --quiet --collect --on-active=2 systemctl "+verb)
+		_, err := p.root(ctx, password, "as_root systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms systemctl "+verb)
 		return err
 	}
 	_, err := p.root(ctx, password, fmt.Sprintf(`as_root shutdown %s +%d || exit 1
@@ -327,84 +336,103 @@ as_root journalctl -u "$unit" -o cat --no-pager -n 15 >&2
 exit 1`
 }
 
-// ── Programs (Flatpak, for all accounts of the PC) ──
+// ── Programs (for all accounts of the PC) ──
 
+// App is a program: a Flatpak (ID and Remote), a package of Debian or Ubuntu (Package) or
+// a snap (Snap).
 type App struct {
-	ID, Name, Description, Remote string
-	Installed                     bool
+	ID, Name, Description, Remote, Package, Snap string
+	Classic                                      bool // snap without confinement; has to be confirmed
 }
 
-// SafeName: app IDs and names of sources; no leading dash, that would be an option.
-var SafeName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+// Installed programs of a PC.
+type Installed struct {
+	Flatpaks []App
+	Packages map[string]bool // all packages, not only programs
+	Snaps    []Snap
+	NoSnaps  bool // snapd did not answer
+}
 
-const installedApps = `echo @@installed; flatpak list --system --app --columns=application,name,description,origin
-`
-const needFlatpak = `command -v flatpak >/dev/null || { echo ` + "'Flatpak: command not found'" + ` >&2; exit 1; }
-`
+var (
+	// SafeName: app IDs and names of sources; no leading dash, that would be an option.
+	SafeName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+	// PackageName as Debian allows it
+	PackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
+)
 
-// Apps lists the installed programs.
-func (p PC) Apps(ctx context.Context) ([]App, error) {
-	out, err := p.run(ctx, needFlatpak+installedApps)
+func (p PC) Installed(ctx context.Context) (in Installed, err error) {
+	s, err := p.read(ctx, `echo @@flatpak
+if command -v flatpak >/dev/null; then flatpak list --system --app --columns=application,name,description,origin || exit 1; fi
+echo @@packages
+if command -v dpkg-query >/dev/null; then dpkg-query -W -f '${db:Status-Status} ${Package}\n' || exit 1; fi
+echo @@snaps
+if `+hasSnap+`; then `+snapCommand("/v2/snaps")+` || echo @@snapsfailed; fi
+echo @@end`)
 	if err != nil {
-		return nil, err
+		return in, err
 	}
-	apps := parseApps(sections(out)["installed"])
-	for i := range apps {
-		apps[i].Installed = true
-	}
-	return apps, nil
-}
-
-// SearchApps searches the sources of the PC (usually Flathub).
-func (p PC) SearchApps(ctx context.Context, term string) ([]App, error) {
-	term = strings.TrimLeft(strings.Join(strings.Fields(term), " "), "- ")
-	if term == "" {
-		return p.Apps(ctx)
-	}
-	out, err := p.run(ctx, needFlatpak+installedApps+
-		"echo @@found; timeout 60 flatpak search --system --columns=application,name,description,remotes "+Quote(term)+" | head -n 100")
-	if err != nil {
-		return nil, err
-	}
-	s := sections(out)
-	have := map[string]bool{}
-	for _, a := range parseApps(s["installed"]) {
-		have[a.ID] = true
-	}
-	apps := parseApps(s["found"])
-	for i := range apps {
-		apps[i].Installed = have[apps[i].ID]
-	}
-	return apps, nil
-}
-
-func parseApps(s string) []App {
-	var apps []App
-	for l := range strings.Lines(s) {
+	for l := range strings.Lines(s["flatpak"]) {
 		f := strings.Split(strings.TrimRight(l, "\n"), "\t")
-		if len(f) < 4 || !SafeName.MatchString(f[0]) { // e.g. "No matches found"
-			continue
+		if len(f) >= 4 && SafeName.MatchString(f[0]) {
+			in.Flatpaks = append(in.Flatpaks, App{ID: f[0], Name: f[1], Description: f[2], Remote: f[3]})
 		}
-		remote, _, _ := strings.Cut(f[3], ",") // several sources: the first one
-		apps = append(apps, App{ID: f[0], Name: f[1], Description: f[2], Remote: remote})
 	}
-	return apps
+	in.Packages = map[string]bool{}
+	for l := range strings.Lines(s["packages"]) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(l), "installed "); ok {
+			in.Packages[name] = true
+		}
+	}
+	_, in.NoSnaps = s["snapsfailed"]
+	snaps, err := parseSnaps(s["snaps"])
+	in.NoSnaps = in.NoSnaps || err != nil
+	for _, a := range snaps {
+		if len(a.Apps) > 0 { // the others only serve them
+			in.Snaps = append(in.Snaps, a)
+		}
+	}
+	return in, nil
 }
+
+const apt = "apt-get -y -o DPkg::Lock::Timeout=60 "
 
 func (p PC) InstallApp(ctx context.Context, password string, a App) error {
-	if !SafeName.MatchString(a.ID) || !SafeName.MatchString(a.Remote) {
+	var cmd string
+	switch {
+	case a.Package != "" && PackageName.MatchString(a.Package):
+		// --no-remove: never in exchange for something else
+		cmd = "sh -c 'export DEBIAN_FRONTEND=noninteractive; " + apt + "update; exec " + apt + "--no-remove install " + a.Package + "'"
+	case a.Snap != "" && SnapName.MatchString(a.Snap):
+		cmd = "snap install " + a.Snap
+		if a.Classic {
+			cmd += " --classic"
+		}
+	case a.Package+a.Snap == "" && SafeName.MatchString(a.ID) && SafeName.MatchString(a.Remote):
+		cmd = "flatpak install -y --system --noninteractive " + a.Remote + " " + a.ID
+	default:
 		return errors.New(i18n.T("invalid program name"))
 	}
-	_, err := p.root(ctx, password, job("flatpak install -y --system --noninteractive "+a.Remote+" "+a.ID))
+	_, err := p.root(ctx, password, job(cmd))
 	return err
 }
 
-func (p PC) RemoveApp(ctx context.Context, password, id string) error {
-	if !SafeName.MatchString(id) {
-		return errors.New(i18n.T("invalid program name"))
+func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
+	switch {
+	case a.Package != "" && PackageName.MatchString(a.Package):
+		// if other packages need it, they would vanish as well – up to the whole desktop
+		_, err := p.root(ctx, password, `sim=$(apt-get -s remove `+a.Package+`) || exit 1
+others=$(printf '%s\n' "$sim" | sed -n 's/^Remv \([^ ]*\).*/\1/p' | grep -vxF `+a.Package+` | head -n 10 | tr '\n' ' ')
+if [ -n "$others" ]; then echo `+Quote(i18n.T("Not removed, because these packages need it and would be removed as well:"))+` "$others" >&2; exit 1; fi
+`+job("env DEBIAN_FRONTEND=noninteractive "+apt+"remove "+a.Package))
+		return err
+	case a.Snap != "" && SnapName.MatchString(a.Snap):
+		_, err := p.root(ctx, password, job("snap remove "+a.Snap))
+		return err
+	case a.Package+a.Snap == "" && SafeName.MatchString(a.ID):
+		_, err := p.root(ctx, password, job("flatpak uninstall -y --system --noninteractive "+a.ID))
+		return err
 	}
-	_, err := p.root(ctx, password, job("flatpak uninstall -y --system --noninteractive "+id))
-	return err
+	return errors.New(i18n.T("invalid program name"))
 }
 
 // ── Updates ──
@@ -413,8 +441,24 @@ func (p PC) RemoveApp(ctx context.Context, password, id string) error {
 type Updates struct {
 	System   string // the system, as its package manager says it
 	Apps     []string
-	NoSystem bool // unknown package manager: the system was not checked (see ErrSystemUpdates)
+	NoSystem bool   // unknown package manager: the system was not checked (see ErrSystemUpdates)
+	Failed   string // sources that did not answer
 }
+
+// Note says what could not be checked ("" = everything was).
+func (u Updates) Note() string {
+	var notes []string
+	if u.NoSystem {
+		notes = append(notes, ErrSystemUpdates.Error())
+	}
+	if u.Failed != "" {
+		notes = append(notes, fmt.Sprintf(i18n.T("Could not be checked, please try again later: %s"), u.Failed))
+	}
+	return strings.Join(notes, "\n")
+}
+
+// snapReady: the command alone is not enough, snapd may be switched off.
+const snapReady = `[ -S /run/snapd.socket ] && command -v snap >/dev/null`
 
 // detect finds the package manager. It is also used inside of single quotes.
 const detect = `if [ -e /run/ostree-booted ]; then pm=ostree
@@ -424,7 +468,8 @@ else pm=none; fi
 `
 
 func (p PC) Updates(ctx context.Context, password string) (Updates, error) {
-	out, err := p.root(ctx, password, detect+`echo @@system
+	out, err := p.root(ctx, password, detect+`failed=
+echo @@system
 case $pm in
 ostree)
   out=$(as_root rpm-ostree upgrade --check 2>&1); rc=$?
@@ -438,18 +483,25 @@ dnf)
   [ $rc = 0 ] || [ $rc = 100 ] || exit 1 ;;
 apt)
   as_root apt-get -qq -o DPkg::Lock::Timeout=60 update || exit 1
-  apt list --upgradable 2>/dev/null | grep / || true ;;
+  # what Update would really install, without held back and phased packages
+  sim=$(apt-get -s upgrade --with-new-pkgs) || exit 1
+  printf '%s\n' "$sim" | sed -n 's/^Inst \([^ ]*\) \(\[[^]]*\] \)\{0,1\}(\([^ ]*\).*/\1 \3/p' ;;
 none) echo @@unknown; echo yes ;;
 esac
 echo @@apps
 if command -v flatpak >/dev/null; then # with the runtimes, which Update installs as well
-  timeout 90 flatpak remote-ls --updates --system --columns=name || { echo 'flatpak remote-ls: failed' >&2; exit 1; }
-fi`)
+  if out=$(timeout 90 flatpak remote-ls --updates --system --columns=name); then printf '%s\n' "$out"; else failed=Flatpak; fi
+fi
+if `+snapReady+`; then # the first line is a heading or "up to date"
+  if out=$(timeout 90 snap refresh --list 2>&1); then printf '%s\n' "$out" | awk 'NR > 1 { print $1 " (Snap)" }'
+  else failed="${failed:+$failed, }Snap"; fi
+fi
+echo @@failed; echo "$failed"`)
 	if err != nil {
 		return Updates{}, err
 	}
 	s := sections(out)
-	u := Updates{System: strings.TrimSpace(s["system"]), NoSystem: s["unknown"] != ""}
+	u := Updates{System: strings.TrimSpace(s["system"]), NoSystem: s["unknown"] != "", Failed: firstLine(s["failed"])}
 	for l := range strings.Lines(s["apps"]) {
 		if l = strings.TrimSpace(l); l != "" && !slices.Contains(u.Apps, l) {
 			u.Apps = append(u.Apps, l)
@@ -470,7 +522,8 @@ apt)
   apt-get -o DPkg::Lock::Timeout=60 update
   apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs ;;
 esac
-if command -v flatpak >/dev/null; then flatpak update -y --system --noninteractive; fi'`)+` ) || exit 1
+if command -v flatpak >/dev/null; then flatpak update -y --system --noninteractive; fi
+if `+snapReady+`; then snap refresh; fi'`)+` ) || exit 1
 `+detect+`[ $pm != none ] || exit `+strconv.Itoa(exitNoSystemUpdates))
 	return err
 }

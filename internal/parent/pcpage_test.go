@@ -34,7 +34,11 @@ func TestCatalogChecksum(t *testing.T) {
 		return remote.PC{Shell: func(_ context.Context, script string) (string, string, error) {
 			switch {
 			case strings.Contains(script, "sha256sum <"):
-				return source + " " + sum + "\n", "", nil
+				return "flatpak " + source + " " + sum + "\n", "", nil
+			case strings.Contains(script, "flatpak list"):
+				return "@@flatpak\norg.x.A\tGood\t\tflathub\norg.x.Other\tOther\t\tprivate\n@@packages\n@@end\n", "", nil
+			case strings.Contains(script, "snapd.socket"): // no snapd
+				return "", "", nil
 			case strings.Contains(script, "appstream.xml.gz"):
 				return served, "", nil
 			case strings.Contains(script, "icons"):
@@ -48,15 +52,15 @@ func TestCatalogChecksum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if apps, err := h.Catalog(ctx, id, func() {}); err == nil {
-		t.Fatalf("a catalog with a wrong checksum was accepted: %+v", apps)
+	if apps, err := h.Programs(ctx, id, nil); err == nil || len(apps) != 2 || !apps[0].Installed {
+		t.Fatalf("a catalog with a wrong checksum was accepted, or the installed ones are missing: %+v", apps)
 	}
 	served = good
-	if apps, err := h.Catalog(ctx, id, func() {}); err != nil || len(apps) != 1 || apps[0].Name != "Good" {
+	if apps, err := h.Programs(ctx, id, nil); err != nil || len(apps) != 2 || apps[0].Name != "Good" || !apps[0].Installed || apps[1].Name != "Other" {
 		t.Fatalf("%+v %v", apps, err)
 	}
 	source = "other" // from the cache, but with this PC's name for the source
-	if apps, err := h.Catalog(ctx, id, func() {}); err != nil || apps[0].Remote != "other" {
+	if apps, err := h.Programs(ctx, id, nil); err != nil || apps[0].Remote != "other" {
 		t.Errorf("%+v %v", apps, err)
 	}
 	a := catalog.App{Remote: "flathub", Icon: "a.png"}

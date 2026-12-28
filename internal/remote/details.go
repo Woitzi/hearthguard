@@ -37,14 +37,16 @@ type Process struct {
 	Memory uint64
 }
 
+const tempScript = `for h in /sys/class/hwmon/hwmon*; do
+  case $(cat "$h/name" 2>/dev/null) in coretemp|k10temp|zenpower|cpu_thermal) cat "$h/temp1_input"; break ;; esac
+done
+`
+
 const detailsScript = `echo @@cpu; sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -n 1
 echo @@cores; nproc
 echo @@kernel; uname -r
 echo @@temp
-for h in /sys/class/hwmon/hwmon*; do
-  case $(cat "$h/name" 2>/dev/null) in coretemp|k10temp|zenpower|cpu_thermal) cat "$h/temp1_input"; break ;; esac
-done
-echo @@gpu; command -v lspci >/dev/null && lspci 2>/dev/null | grep -E 'VGA|3D|Display' | sed 's/^[^ ]* [^:]*: //; s/ (rev .*)$//'
+` + tempScript + `echo @@gpu; command -v lspci >/dev/null && lspci 2>/dev/null | grep -E 'VGA|3D|Display' | sed 's/^[^ ]* [^:]*: //; s/ (rev .*)$//'
 echo @@addr; ip -o -4 addr show scope global 2>/dev/null | awk '{ sub("/.*", "", $4); print $4 " (" $2 ")" }'
 echo @@battery
 for b in /sys/class/power_supply/*; do
@@ -121,12 +123,20 @@ func parseDetails(s map[string]string) Details {
 
 // ── Program catalog ──
 
-// CatalogFile: catalog of a source on the PC.
-type CatalogFile struct{ Remote, Sum string }
+// CatalogFile: a catalog on the PC. Remote is the source of a Flatpak catalog or the file
+// name of one of Debian or Ubuntu.
+type CatalogFile struct {
+	Remote, Sum string
+	Apt         bool
+}
 
 var sumRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-const catalogDir = `/var/lib/flatpak/appstream/%/"$(uname -m)"/active`
+const (
+	catalogDir = `/var/lib/flatpak/appstream/%/"$(uname -m)"/active`
+	aptLists   = "/var/lib/apt/lists/"
+	aptCatalog = "_dep11_Components-"
+)
 
 func inCatalog(remote string) string { return strings.Replace(catalogDir, "%", remote, 1) }
 
@@ -135,32 +145,43 @@ func (p PC) Catalogs(ctx context.Context) ([]CatalogFile, error) {
 	out, err := p.run(ctx, `for f in `+inCatalog("*")+`/appstream.xml.gz; do
   [ -r "$f" ] || continue
   r=${f#/var/lib/flatpak/appstream/}
-  echo "${r%%/*} $(sha256sum < "$f" | cut -d' ' -f1)"
+  echo "flatpak ${r%%/*} $(sha256sum < "$f" | cut -d' ' -f1)"
+done
+for f in `+aptLists+`*`+aptCatalog+`*.yml.gz; do
+  [ -r "$f" ] && [ "$(stat -c %s "$f")" -gt 600 ] || continue # smaller ones are empty
+  echo "apt ${f##*/} $(sha256sum < "$f" | cut -d' ' -f1)"
 done`)
 	if err != nil {
 		return nil, err
 	}
 	var files []CatalogFile
 	for l := range strings.Lines(out) {
-		if f := strings.Fields(l); len(f) == 2 && SafeName.MatchString(f[0]) && sumRe.MatchString(f[1]) {
-			files = append(files, CatalogFile{f[0], f[1]})
+		if f := strings.Fields(l); len(f) == 3 && SafeName.MatchString(f[1]) && sumRe.MatchString(f[2]) {
+			files = append(files, CatalogFile{f[1], f[2], f[0] == "apt"})
 		}
 	}
 	return files, nil
 }
 
-// Catalog returns the compressed catalog of a source.
-func (p PC) Catalog(ctx context.Context, remote string) (string, error) {
-	if !SafeName.MatchString(remote) {
+// Catalog returns the compressed catalog.
+func (p PC) Catalog(ctx context.Context, f CatalogFile) (string, error) {
+	if !SafeName.MatchString(f.Remote) {
 		return "", errors.New(i18n.T("invalid program name"))
 	}
-	return p.run(ctx, "cat "+inCatalog(remote)+"/appstream.xml.gz")
+	if f.Apt {
+		return p.run(ctx, "cat "+aptLists+f.Remote)
+	}
+	return p.run(ctx, "cat "+inCatalog(f.Remote)+"/appstream.xml.gz")
 }
 
-// Icons returns all small icons of a source as a tar archive.
-func (p PC) Icons(ctx context.Context, remote string) (string, error) {
-	if !SafeName.MatchString(remote) {
+// Icons returns all small icons of a catalog as a tar archive ("" = there are none).
+func (p PC) Icons(ctx context.Context, f CatalogFile) (string, error) {
+	if !SafeName.MatchString(f.Remote) {
 		return "", errors.New(i18n.T("invalid program name"))
 	}
-	return p.run(ctx, "cd "+inCatalog(remote)+"/icons/64x64 && tar -chf - .")
+	if f.Apt {
+		list, _, _ := strings.Cut(f.Remote, aptCatalog)
+		return p.run(ctx, "f="+aptLists+list+"_dep11_icons-64x64.tar.gz; [ ! -r $f ] || cat $f")
+	}
+	return p.run(ctx, "cd "+inCatalog(f.Remote)+"/icons/64x64 && tar -chf - .")
 }

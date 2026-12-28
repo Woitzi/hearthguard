@@ -133,3 +133,11 @@ func TestNoScreenTime(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestSize(t *testing.T) {
+	for b, want := range map[float64]string{0: "0 B", 999: "999 B", 1000: "1.0 KB", 1536: "1.5 KB", 200 << 20: "200 MB", 15.3 * (1 << 30): "15.3 GB"} {
+		if got := strings.Replace(Size(b), ",", ".", 1); got != want {
+			t.Errorf("%v: %q, want %q", b, got, want)
+		}
+	}
+}

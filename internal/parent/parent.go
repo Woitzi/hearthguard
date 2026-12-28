@@ -645,10 +645,17 @@ func (h *Household) ShutdownGroup(ctx context.Context, childID string, minutes i
 		}
 		return nil
 	})
-	for _, id := range direct {
-		err = errors.Join(err, h.power(ctx, id, minutes, false))
+	errs := make([]error, len(direct))
+	var wg sync.WaitGroup
+	for i, id := range direct { // at the same time: one that hangs must not hold up the others
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+			defer cancel()
+			errs[i] = h.power(ctx, id, minutes, false)
+		})
 	}
-	return err
+	wg.Wait()
+	return errors.Join(append(errs, err)...)
 }
 
 // Shutdown schedules a shutdown in the given number of minutes (0 = now); CancelShutdown

@@ -72,7 +72,7 @@ account to manage. Hearthguard installs everything else itself.
 | On the managed PC | nothing is installed, only this PC's key in the admin account | the Hearthguard service |
 | Overview, load, console | ✔ | ✔ |
 | Shut down and restart, also by timer | ✔ | ✔ |
-| Search, install and remove programs (Flatpak), updates | ✔ | ✔ if the admin account accepts this PC's key |
+| Search, install and remove programs (Flatpak, apt, Snap), updates | ✔ | ✔ if the admin account accepts this PC's key |
 | Screen time, bedtime, warnings, lockdown | – | ✔, also while the main PC is off |
 
 Without the service, changes need the password of the admin account. Hearthguard asks for it once,
@@ -160,10 +160,12 @@ firewall and admin programs only with an admin password; admin rights removed fr
 itself – untick "available to all users" in the Wi-Fi dialog. For each managed PC, "Load" shows CPU,
 graphics card, memory and storage (updated every 3 seconds while expanded).
 
-**Page of a PC:** click a PC in the overview. *Overview* shows exact values (temperature, battery, storage,
-largest programs), *Programs* is a small store with everything that PC can install, *Updates* finds and installs
+**Page of a PC:** click a PC in the overview. It fills the window: *CPU*, *Memory*, *Graphics card*, *Storage* and
+*Network* show the course over the last minute and exact values. *Programs* is a small store with everything that PC
+can install: Flatpaks, and on Debian and Ubuntu the packages of the distribution and snaps. *Updates* finds and installs
 updates, *Settings* changes the name, address, admin account and group. The program catalog comes from the managed
-PC itself; only the preview picture of a program is loaded from Flathub by the main PC when you open its page.
+PC itself; only preview pictures and the icons of snaps are loaded from the internet (Flathub, Ubuntu, Debian,
+Snap Store) by the main PC when you look at them. A package that others need is not removed.
 
 **Console:** for each managed PC, "Console" opens a terminal with SSH to that PC's admin account (e.g. to
 install something there); on the command line `hearthguard console DEVICE [ADMINACCOUNT]`.

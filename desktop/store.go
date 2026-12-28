@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,7 +17,6 @@ import (
 	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
-	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 // The store of a PC: areas on the left, programs as tiles, a page for each program.
@@ -49,6 +50,8 @@ func (c *appIcons) get(p catalog.App) *qt.QIcon {
 	return ic
 }
 
+func (c *appIcons) forget(p catalog.App) { delete(c.known, p.Remote+"/"+p.Icon) }
+
 func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	pages := qt.NewQStackedWidget2()
 	browse := qt.NewQWidget2()
@@ -74,14 +77,16 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	tiles.SetGridSize(qt.NewQSize2(330, 72))
 
 	var all, shown []catalog.App
-	installed := map[string]string{} // ID → name
 	icons := &appIcons{p.id, map[string]*qt.QIcon{}}
 	loaded, note := false, "" // note: why there is no catalog
 	p.release = func() {
 		all, shown, loaded = nil, nil, false
-		clear(installed)
 		clear(icons.known)
 	}
+	scrolled := qt.NewQTimer2(browse.QObject)
+	scrolled.SetSingleShot(true)
+	asked := map[string]bool{}      // addresses of icons
+	slots := make(chan struct{}, 6) // downloads at the same time
 	show := func() {
 		var heading string
 		switch i := areas.CurrentRow(); {
@@ -89,15 +94,9 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 			shown, heading = catalog.Search(all, search.Text()), i18n.T("Search results")
 		case i == 1:
 			shown, heading = nil, i18n.T("Installed")
-			known := map[string]bool{}
 			for _, x := range all {
-				if installed[x.ID] != "" && !known[x.ID] {
-					shown, known[x.ID] = append(shown, x), true
-				}
-			}
-			for id, name := range installed { // from a source without a catalog
-				if !known[id] {
-					shown = append(shown, catalog.App{ID: id, Name: name, Age: -1})
+				if x.Installed {
+					shown = append(shown, x)
 				}
 			}
 		case i > 1 && i-2 < len(catalog.Sections):
@@ -111,7 +110,10 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 		tiles.Clear()
 		for _, x := range shown {
 			name := x.Name
-			if installed[x.ID] != "" {
+			if x.Snap != "" { // often there is a package of the same name
+				name += " · Snap"
+			}
+			if x.Installed {
 				name = "✓ " + name
 			}
 			item := qt.NewQListWidgetItem3(icons.get(x), name+"\n"+x.Summary)
@@ -119,7 +121,41 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 			item.SetSizeHint(qt.NewQSize2(324, 68)) // longer texts end in "…"
 			tiles.AddItemWithItem(item)
 		}
+		scrolled.Start(50)
 	}
+	// icons of snaps are on the internet: only those in view are loaded
+	scrolled.OnTimeout(func() {
+		view := tiles.Viewport().Rect()
+		for i, x := range shown {
+			if x.IconURL == "" || asked[x.IconURL] || !view.Intersects(tiles.VisualItemRect(tiles.Item(i))) {
+				continue
+			}
+			asked[x.IconURL] = true
+			if _, err := os.Stat(parent.IconFile(p.id, x)); err == nil {
+				continue
+			}
+			go func() {
+				slots <- struct{}{}
+				b := loadPicture(x.IconURL)
+				<-slots
+				if b == nil || parent.StoreIcon(p.id, x, b) != nil {
+					return
+				}
+				mainthread.Start(func() {
+					if p.closed {
+						return
+					}
+					icons.forget(x)
+					for n, y := range shown {
+						if y.IconURL == x.IconURL {
+							tiles.Item(n).SetIcon(icons.get(x))
+						}
+					}
+				})
+			}()
+		}
+	})
+	tiles.VerticalScrollBar().OnValueChanged(func(int) { scrolled.Start(150) })
 
 	areas.AddItemWithItem(qt.NewQListWidgetItem3(qt.QIcon_FromTheme("view-calendar-upcoming"), i18n.T("New versions")))
 	areas.AddItemWithItem(qt.NewQListWidgetItem3(qt.QIcon_FromTheme("checkmark"), i18n.T("Installed")))
@@ -128,45 +164,36 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	}
 	areas.SetCurrentRow(0)
 
-	// load asks which programs are installed and, the first time, for the catalog
+	loading := false
 	load := func() {
+		loading = true
 		state.SetText(i18n.T("Loading the program catalog of this PC … (longer the first time)"))
-		apps := all // still on the main thread
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
-			have, err := a.h.SearchApps(ctx, p.id, "") // the installed ones
-			var noCatalog error
-			if err == nil && len(apps) == 0 {
-				apps, noCatalog = a.h.Catalog(ctx, p.id, func() {
-					mainthread.Start(func() {
-						if !p.closed && loaded {
-							clear(icons.known)
-							show() // now with icons
-						}
-					})
+			apps, err := a.h.Programs(ctx, p.id, func() {
+				mainthread.Start(func() {
+					if !p.closed && loaded {
+						clear(icons.known)
+						show() // now with icons
+					}
 				})
-			}
+			})
 			mainthread.Start(func() {
 				if p.closed {
 					return
 				}
-				if err != nil {
+				loading = false
+				if err != nil && len(apps) == 0 {
 					state.SetText(err.Error())
 					return
 				}
-				all = apps
-				clear(installed)
-				for _, x := range have {
-					installed[x.ID] = x.Name
-				}
 				first := !loaded
-				loaded, note = true, ""
-				if noCatalog != nil { // the installed ones can still be removed
-					note = "\n" + noCatalog.Error()
+				all, loaded, note = apps, true, ""
+				if err != nil { // the installed ones can still be removed
+					note = "\n" + err.Error()
 					if first {
 						areas.SetCurrentRow(1) // shows them
-						return
 					}
 				}
 				show()
@@ -175,17 +202,27 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	}
 
 	var program *qt.QWidget
+	programKey := "" // of the program page that is open
 	back := func() {
 		if program != nil {
 			pages.SetCurrentIndex(0)
 			pages.RemoveWidget(program)
 			program.DeleteLater()
-			program = nil
+			program, programKey = nil, ""
+		}
+	}
+	p.programDone = func(key string) {
+		if programKey == key { // not if another one is being read by now
+			back()
+		}
+		if loaded {
+			load()
 		}
 	}
 	open := func(x catalog.App) {
 		back()
-		program = a.programPage(p, pcName, x, icons.get(x), installed[x.ID] != "", back, func() { back(); load() })
+		program = a.programPage(p, pcName, x, icons.get(x), back)
+		programKey = x.Key()
 		pages.AddWidget(program)
 		pages.SetCurrentWidget(program)
 	}
@@ -207,11 +244,33 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	wait := qt.NewQTimer2(browse.QObject)
 	wait.SetSingleShot(true)
 	wait.OnTimeout(func() {
-		if loaded {
-			show()
+		if !loaded {
+			return
 		}
+		show()
+		term := strings.TrimSpace(search.Text())
+		if len(term) < 3 || !slices.ContainsFunc(all, func(x catalog.App) bool { return x.Snap != "" }) {
+			return
+		}
+		go func() { // the whole Snap Store; the catalog only has a part of it
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			more, err := a.h.SearchSnaps(ctx, p.id, term)
+			if err != nil {
+				return // the results from the catalog are there
+			}
+			mainthread.Start(func() {
+				if p.closed || !loaded {
+					return
+				}
+				n := len(all)
+				if all = catalog.Add(all, more); len(all) > n && strings.TrimSpace(search.Text()) == term {
+					show()
+				}
+			})
+		}()
 	})
-	search.OnTextChanged(func(string) { wait.Start(250) })
+	search.OnTextChanged(func(string) { wait.Start(350) })
 
 	right := qt.NewQVBoxLayout2()
 	right.AddWidget(search.QWidget)
@@ -222,11 +281,18 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	lay.SetSpacing(14)
 	lay.AddWidget(areas.QWidget)
 	lay.AddLayout2(right.QLayout, 1)
-	return pages.QWidget, load
+	return pages.QWidget, func() { // on every visit, but only as long as something is missing
+		if !loading && (!loaded || note != "") {
+			load()
+		}
+	}
 }
 
+// jobKey names something that is being installed on a PC. It outlives the page of the PC.
+func jobKey(device, what string) string { return device + "/" + what }
+
 // programPage: everything about one program, with the button to install or remove it.
-func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIcon, installed bool, back, changed func()) *qt.QWidget {
+func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIcon, back func()) *qt.QWidget {
 	w := qt.NewQWidget2()
 	lay := qt.NewQVBoxLayout(w)
 	lay.SetContentsMargins(6, 12, 6, 6)
@@ -253,14 +319,18 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	titles.SetSpacing(2)
 	titles.AddWidget(name.QWidget)
 	titles.AddWidget(by.QWidget)
+	job := jobKey(p.id, x.Key())
 	var act *qt.QPushButton
 	label, symbol := i18n.T("Install"), "download"
-	if installed {
+	if x.Installed {
 		label, symbol = i18n.T("Remove"), "edit-delete"
 	}
-	act = button(symbol, label, i18n.T("For all accounts of that PC (Flatpak)"), func() {
+	act = button(symbol, label, i18n.T("For all accounts of that PC"), func() {
 		q := fmt.Sprintf(i18n.T("Install %s on %s?"), x.Name, pcName)
-		if installed {
+		if x.Classic {
+			q += "\n\n" + i18n.T("This snap runs without confinement: it may access everything the account may.")
+		}
+		if x.Installed {
 			q = fmt.Sprintf(i18n.T("Remove %s from %s? It is closed there without saving if it is running."), x.Name, pcName)
 		}
 		if !a.confirm(q) {
@@ -268,18 +338,23 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 		}
 		act.SetEnabled(false)
 		act.SetText(i18n.T("Working …"))
+		a.jobs[job] = true
 		a.start(label+": "+x.Name, "", parent.LongAction, func(ctx context.Context) error {
-			if installed {
-				return a.h.RemoveApp(ctx, p.id, x.ID)
+			if x.Installed {
+				return a.h.RemoveApp(ctx, p.id, x)
 			}
-			return a.h.InstallApp(ctx, p.id, remote.App{ID: x.ID, Name: x.Name, Remote: x.Remote})
+			return a.h.InstallApp(ctx, p.id, x)
 		}, func(err error) {
-			if p.closed {
-				return
+			delete(a.jobs, job)
+			if a.page != nil && a.page.id == p.id { // maybe opened anew in the meantime
+				a.page.programDone(x.Key())
 			}
-			changed()
 		})
 	})
+	if a.jobs[job] {
+		act.SetEnabled(false)
+		act.SetText(i18n.T("Working …"))
+	}
 	head := qt.NewQHBoxLayout2()
 	head.SetSpacing(14)
 	head.AddWidget(logo.QWidget)
@@ -287,7 +362,12 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	head.AddWidget(act.QWidget)
 	lay.AddLayout(head.QLayout)
 
-	var facts []string
+	facts := []string{"Flatpak"}
+	if x.Package != "" {
+		facts[0] = fmt.Sprintf(i18n.T("package %s"), x.Package)
+	} else if x.Snap != "" {
+		facts[0] = "Snap"
+	}
 	if x.Age >= 0 {
 		age := i18n.T("for every age")
 		if x.Age > 0 {
@@ -295,8 +375,12 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 		}
 		facts = append(facts, age)
 	}
+	released := ""
+	if x.Released > 0 {
+		released = time.Unix(x.Released, 0).Format(i18n.T(" (Jan 2, 2006)"))
+	}
 	if x.Version != "" {
-		facts = append(facts, i18n.T("version ")+x.Version+time.Unix(x.Released, 0).Format(i18n.T(" (Jan 2, 2006)")))
+		facts = append(facts, i18n.T("version ")+x.Version+released)
 	}
 	if x.License != "" && len(x.License) < 60 {
 		facts = append(facts, x.License)
@@ -317,7 +401,7 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	gone := false
 	area.OnDestroyed(func() { gone = true })
 	go func() {
-		b := screenshot(x.Screenshot)
+		b := loadPicture(x.Screenshot)
 		if b == nil {
 			return
 		}
@@ -333,14 +417,25 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	return area
 }
 
-// screenshot loads the picture of a program from Flathub (nil = none). Addresses from
-// other sources are not opened.
-func screenshot(address string) []byte {
+// pictureHosts: only from here are pictures loaded.
+var pictureHosts = []string{".flathub.org", ".ubuntu.com", ".debian.org", ".snapcraft.io"}
+
+func allowed(u *url.URL) bool {
+	return u.Scheme == "https" && slices.ContainsFunc(pictureHosts, func(h string) bool { return strings.HasSuffix(u.Hostname(), h) })
+}
+
+// loadPicture loads a screenshot or icon (nil = none).
+func loadPicture(address string) []byte {
 	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" || !strings.HasSuffix(u.Hostname(), ".flathub.org") {
+	if err != nil || !allowed(u) {
 		return nil
 	}
-	c := http.Client{Timeout: 15 * time.Second}
+	c := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) > 5 || !allowed(r.URL) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
 	r, err := c.Get(address)
 	if err != nil {
 		return nil

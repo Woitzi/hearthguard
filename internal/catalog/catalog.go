@@ -1,10 +1,11 @@
-// Package catalog reads the program catalog (AppStream) that every PC with Flatpak already
-// has on its drive – the same one its software center shows. The main app copies it once
+// Package catalog reads the program catalogs (AppStream) that a PC with Flatpak, Debian or
+// Ubuntu already has on its drive – the same one its software center shows. The main app copies it once
 // over SSH. The age table comes from libappstream by way of FamilyTux (GPL-3.0).
 package catalog
 
 import (
 	"archive/tar"
+	"bufio"
 	"cmp"
 	"compress/gzip"
 	"encoding/xml"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -21,8 +23,13 @@ import (
 )
 
 type App struct {
-	ID          string   `json:"id"` // Flatpak ID, e.g. org.kde.gcompris
-	Remote      string   `json:"-"`  // set by whoever knows the PC
+	ID          string   `json:"id"`                // Flatpak ID, e.g. org.kde.gcompris
+	Package     string   `json:"package,omitempty"` // Debian package; neither this nor Snap = Flatpak
+	Snap        string   `json:"snap,omitempty"`    // name of a snap
+	Classic     bool     `json:"classic,omitempty"` // snap with full access to the PC
+	IconURL     string   `json:"icon_url,omitempty"`
+	Installed   bool     `json:"-"`
+	Remote      string   `json:"-"` // set by whoever knows the PC
 	Name        string   `json:"name"`
 	Summary     string   `json:"summary,omitempty"`
 	Description string   `json:"description,omitempty"` // plain text
@@ -36,6 +43,17 @@ type App struct {
 	Screenshot  string   `json:"screenshot,omitempty"` // https address
 	Age         int      `json:"age"`                  // suitable from this age, -1 = not stated
 	Verified    bool     `json:"verified,omitempty"`   // published by the developers themselves
+}
+
+// Key names a program uniquely on a PC, also for the command line.
+func (a App) Key() string {
+	switch {
+	case a.Package != "":
+		return a.Package
+	case a.Snap != "":
+		return "snap:" + a.Snap
+	}
+	return a.ID
 }
 
 // Section: one area of the store.
@@ -65,9 +83,10 @@ func In(apps []App, section string) []App {
 	})
 }
 
-// New lists the programs with the latest versions, only verified ones.
+// New lists the programs with the latest versions: verified ones and those that the
+// distribution itself packages.
 func New(apps []App, now time.Time, n int) []App {
-	out := filter(apps, func(a App) bool { return a.Verified && a.Released > 0 && a.Released <= now.Unix() })
+	out := filter(apps, func(a App) bool { return (a.Verified || a.Package != "") && a.Released > 0 && a.Released <= now.Unix() })
 	slices.SortStableFunc(out, func(a, b App) int { return cmp.Compare(b.Released, a.Released) })
 	return out[:min(n, len(out))]
 }
@@ -186,7 +205,14 @@ func pick(t []text, lang string) string {
 	return out
 }
 
-// Parse reads a catalog. Only programs are kept, no runtimes or extensions.
+var iconName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+@-]*$`)
+
+// better: is a picture of this width a better choice? The smallest one from 600 on wins.
+func better(best, width int) bool {
+	return best == 0 || width >= 600 && (width < best || best < 600)
+}
+
+// Parse reads a catalog of Flatpak. Only programs are kept, no runtimes or extensions.
 func Parse(r io.Reader, lang string) ([]App, error) {
 	d := xml.NewDecoder(r)
 	var apps []App
@@ -210,7 +236,6 @@ func Parse(r io.Reader, lang string) ([]App, error) {
 			apps = append(apps, a)
 		}
 	}
-	slices.SortStableFunc(apps, func(a, b App) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return apps, nil
 }
 
@@ -243,7 +268,7 @@ func (c component) app(lang string) (App, bool) {
 	}
 	a.Keywords = strings.Join(words, " ")
 	for _, i := range c.Icons {
-		if f := strings.TrimSpace(i.File); i.Type == "cached" && i.Width <= 64 && remote.SafeName.MatchString(f) {
+		if f := strings.TrimSpace(i.File); i.Type == "cached" && i.Width <= 64 && iconName.MatchString(f) {
 			a.Icon = f
 		}
 	}
@@ -253,10 +278,10 @@ func (c component) app(lang string) (App, bool) {
 		}
 	}
 	if len(c.Screenshots) > 0 {
-		best := 0 // the smallest one that still looks good
+		best := 0
 		for _, i := range c.Screenshots[0].Images {
 			u := strings.TrimSpace(i.URL)
-			if strings.HasPrefix(u, "https://") && (a.Screenshot == "" || i.Width >= 600 && (i.Width < best || best < 600)) {
+			if strings.HasPrefix(u, "https://") && better(best, i.Width) {
 				a.Screenshot, best = u, i.Width
 			}
 		}
@@ -323,13 +348,49 @@ func (c component) age() int {
 	}
 	age := 0
 	for _, v := range c.Rating.Values {
-		if i := slices.Index([]string{"mild", "moderate", "intense"}, strings.TrimSpace(v.Value)); i >= 0 {
-			if a, ok := ages[v.ID]; ok {
-				age = max(age, a[i])
+		age = max(age, ageFor(v.ID, strings.TrimSpace(v.Value)))
+	}
+	return age
+}
+
+func ageFor(id, value string) int {
+	i := slices.Index([]string{"mild", "moderate", "intense"}, value)
+	if i < 0 {
+		return 0
+	}
+	return ages[id][i]
+}
+
+// Merge puts catalogs together, sorted by name. If several contain the same program, the
+// one with the latest version stays (Ubuntu lists updates separately).
+func Merge(parts ...[]App) []App {
+	var out []App
+	at := map[[2]string]int{}
+	for _, part := range parts {
+		for _, a := range part {
+			key := [2]string{a.ID, a.Key()}
+			if a.Package == "" && a.Snap == "" {
+				key[1] = "flatpak:" + a.Remote
+			}
+			if i, ok := at[key]; !ok {
+				at[key] = len(out)
+				out = append(out, a)
+			} else if a.Released > out[i].Released {
+				out[i] = a
 			}
 		}
 	}
-	return age
+	slices.SortStableFunc(out, func(a, b App) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return out
+}
+
+// Add appends the programs that are not in the list yet.
+func Add(apps, more []App) []App {
+	known := map[string]bool{}
+	for _, a := range apps {
+		known[a.Key()] = true
+	}
+	return append(slices.Clip(apps), filter(more, func(a App) bool { return !known[a.Key()] })...)
 }
 
 // ── Cache ──
@@ -337,13 +398,17 @@ func (c component) age() int {
 // Cache keeps catalogs by the checksum of their file: PCs with the same state share one.
 type Cache struct{ Dir string }
 
-func (c Cache) file(sum, lang string) string {
+// file: with the format, because a PC could name the wrong one for a catalog of others.
+func (c Cache) file(sum, lang string, apt bool) string {
+	if apt {
+		sum += "-apt"
+	}
 	return filepath.Join(c.Dir, sum+"-"+lang+".json")
 }
 
 // Load returns a remembered catalog.
-func (c Cache) Load(sum, lang string) ([]App, bool) {
-	f := c.file(sum, lang)
+func (c Cache) Load(sum, lang string, apt bool) ([]App, bool) {
+	f := c.file(sum, lang, apt)
 	var apps []App
 	if fsutil.ReadJSON(f, &apps) != nil {
 		return nil, false
@@ -354,12 +419,16 @@ func (c Cache) Load(sum, lang string) ([]App, bool) {
 }
 
 // Store reads the compressed catalog and remembers the result.
-func (c Cache) Store(gz io.Reader, sum, lang string) ([]App, error) {
+func (c Cache) Store(gz io.Reader, sum, lang string, apt bool) ([]App, error) {
 	z, err := gzip.NewReader(gz)
 	if err != nil {
 		return nil, err
 	}
-	apps, err := Parse(io.LimitReader(z, 1<<30), lang)
+	parse := Parse
+	if apt {
+		parse = ParseApt
+	}
+	apps, err := parse(io.LimitReader(z, 1<<30), lang)
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +438,7 @@ func (c Cache) Store(gz io.Reader, sum, lang string) ([]App, error) {
 			os.Remove(f)
 		}
 	}
-	return apps, fsutil.WriteJSON(c.file(sum, lang), apps)
+	return apps, fsutil.WriteJSON(c.file(sum, lang, apt), apps)
 }
 
 // IconDir: folder with the icons for a key (PC and source).
@@ -381,11 +450,20 @@ func (c Cache) HasIcons(key, sum string) bool {
 	return err == nil && string(b) == sum
 }
 
-// StoreIcons unpacks a tar archive with icons. Only plain file names are accepted.
+// StoreIcons unpacks a tar archive (also compressed) with icons. Only plain file names are accepted.
 func (c Cache) StoreIcons(r io.Reader, key, sum string) error {
 	dir := c.IconDir(key)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	b := bufio.NewReader(r)
+	r = b
+	if magic, _ := b.Peek(2); string(magic) == "\x1f\x8b" {
+		z, err := gzip.NewReader(b)
+		if err != nil {
+			return err
+		}
+		r = io.LimitReader(z, 1<<30)
 	}
 	t := tar.NewReader(r)
 	for {
@@ -397,7 +475,7 @@ func (c Cache) StoreIcons(r io.Reader, key, sum string) error {
 			return err
 		}
 		name := strings.TrimPrefix(h.Name, "./")
-		if h.Typeflag != tar.TypeReg || h.Size > 1<<20 || !remote.SafeName.MatchString(name) || !strings.HasSuffix(name, ".png") {
+		if h.Typeflag != tar.TypeReg || h.Size > 1<<20 || !iconName.MatchString(name) || !strings.HasSuffix(name, ".png") {
 			continue
 		}
 		b, err := io.ReadAll(t)

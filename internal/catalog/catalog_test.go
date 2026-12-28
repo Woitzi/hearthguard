@@ -4,11 +4,14 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 const sample = `<?xml version="1.0"?><components origin="flatpak">
@@ -31,6 +34,7 @@ const sample = `<?xml version="1.0"?><components origin="flatpak">
 
 func TestParse(t *testing.T) {
 	apps, err := Parse(strings.NewReader(sample), "de")
+	apps = Merge(apps)
 	if err != nil || len(apps) != 2 || apps[0].Name != "Archive" {
 		t.Fatalf("%+v %v", apps, err)
 	}
@@ -41,6 +45,7 @@ func TestParse(t *testing.T) {
 		t.Errorf("%+v", a)
 	}
 	en, _ := Parse(strings.NewReader(sample), "en")
+	en = Merge(en)
 	if got := en[1].Description; got != "First line & more\n\n• One\n• Two" {
 		t.Errorf("%q", got)
 	}
@@ -63,13 +68,16 @@ func TestCache(t *testing.T) {
 	z := gzip.NewWriter(&gz)
 	z.Write([]byte(sample))
 	z.Close()
-	if _, ok := c.Load("s", "de"); ok {
+	if _, ok := c.Load("s", "de", false); ok {
 		t.Fatal("empty cache")
 	}
-	if _, err := c.Store(&gz, "s", "de"); err != nil {
+	if _, err := c.Store(&gz, "s", "de", false); err != nil {
 		t.Fatal(err)
 	}
-	if apps, ok := c.Load("s", "de"); !ok || len(apps) != 2 {
+	if _, ok := c.Load("s", "de", true); ok {
+		t.Error("other format from the cache")
+	}
+	if apps, ok := c.Load("s", "de", false); !ok || len(apps) != 2 {
 		t.Errorf("%+v", apps)
 	}
 	var b bytes.Buffer
@@ -88,5 +96,117 @@ func TestCache(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(c.Dir, "evil.png")); err == nil {
 		t.Error("escaped from the folder")
+	}
+}
+
+const aptSample = `---
+File: DEP-11
+Version: '1.0'
+MediaBaseUrl: https://appstream.ubuntu.com/media/x
+---
+Type: font
+ID: font
+Package: fonts-x
+Name:
+  C: Font
+---
+Type: desktop-application
+ID: org.kde.picmi.desktop
+Package: picmi
+ProjectLicense: GPL
+Name:
+  C: Picmi
+Summary:
+  C: Logic game
+  de: Logikspiel
+Description:
+  C: >-
+    <p>One</p>
+    <p>Two</p>
+Developer:
+  id: org.kde
+  name:
+    C: KDE
+Categories:
+- Game
+Keywords:
+  C:
+  - Nonogram
+Icon:
+  cached:
+  - name: picmi_picmi.png
+    width: 48
+  - name: picmi_picmi.png
+    width: 64
+Releases:
+- version: 2.0
+  unix-timestamp: 200
+- version: '1.0'
+  unix-timestamp: 100
+Screenshots:
+- thumbnails:
+  - url: a/224.png
+    width: 224
+  - url: a/624.png
+    width: 624
+ContentRating:
+  oars-1.1:
+    violence-cartoon: moderate
+---
+Type: desktop-application
+ID: evil
+Package: --x
+Name:
+  C: Evil
+---
+Type: desktop-application
+ID: broken
+Package: [a: b
+`
+
+func TestParseApt(t *testing.T) {
+	apps, err := ParseApt(strings.NewReader(aptSample), "de")
+	if err != nil || len(apps) != 1 {
+		t.Fatalf("%+v %v", apps, err)
+	}
+	a := apps[0]
+	if a.ID != "org.kde.picmi" || a.Package != "picmi" || a.Summary != "Logikspiel" || a.Description != "One\n\nTwo" || a.Developer != "KDE" ||
+		a.Icon != "picmi_picmi.png" || a.Version != "2.0" || a.Released != 200 || a.Age != 4 || a.Screenshot != "https://appstream.ubuntu.com/media/x/a/624.png" {
+		t.Errorf("%+v", a)
+	}
+	if len(Search(apps, "nonogram")) != 1 || len(New(apps, time.Unix(300, 0), 5)) != 1 {
+		t.Error("not found")
+	}
+	newer := a
+	newer.Version, newer.Released = "3.0", 300
+	flat := App{ID: a.ID, Name: a.Name, Remote: "flathub"}
+	if m := Merge(apps, []App{newer, flat}); len(m) != 2 || m[0].Version != "3.0" {
+		t.Errorf("%+v", m)
+	}
+}
+
+func TestSnaps(t *testing.T) {
+	var s remote.Snap
+	if err := json.Unmarshal([]byte(`{"name":"vlc","title":"VLC","type":"app","confinement":"classic","icon":"https://x/i.png","publisher":{"display-name":"V","validation":"verified"},
+"categories":[{"name":"photo-and-video"}],"media":[{"type":"screenshot","url":"https://x/s.png"}]}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	a := FromSnaps([]remote.Snap{s})[0]
+	if a.Key() != "snap:vlc" || !a.Classic || !a.Verified || a.IconURL != "https://x/i.png" || a.Icon == "" || a.Screenshot != "https://x/s.png" || len(In([]App{a}, "create")) != 1 {
+		t.Errorf("%+v", a)
+	}
+	deb := App{ID: "vlc", Package: "vlc", Name: "VLC"}
+	if m := Merge([]App{a}, []App{deb}); len(m) != 2 {
+		t.Errorf("snap and package are not the same: %+v", m)
+	}
+	if m := Add([]App{a}, []App{a, deb}); len(m) != 2 {
+		t.Errorf("%+v", m)
+	}
+	c := Cache{Dir: t.TempDir()}
+	if c.StoreSnaps("k", []App{a}) != nil || c.StoreIcon("k", "../x.png", nil) == nil {
+		t.Error("store")
+	}
+	if l, ok := c.LoadSnaps("k"); !ok || len(l) != 1 {
+		t.Error("load")
 	}
 }

@@ -31,7 +31,7 @@ if [ "$1" = -n ]; then shift; [ -z "$want" ] || exit 1; exec "$@"; fi
 [ "$1" = -S ] && shift; [ "$1" = -p ] && shift 2
 IFS= read -r got; [ "$got" = "$want" ] || exit 1
 exec "$@"`)
-	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf"} {
+	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf", "apt-get", "dpkg-query", "snap"} {
 		write(n, `printf '%s\n' "${0##*/} $*" >> "${0%/*}/log"`+"\n"+tools[n])
 	}
 	write("systemd-run", `printf '%s\n' "systemd-run $*" >> "${0%/*}/log"
@@ -79,8 +79,8 @@ func TestPower(t *testing.T) {
 	}{
 		{15, true, "shutdown -r +15\n"},
 		{5, false, "shutdown -h +5\n"},
-		{0, true, "systemd-run --quiet --collect --on-active=2 systemctl reboot\nsystemctl reboot\n"},
-		{0, false, "systemd-run --quiet --collect --on-active=2 systemctl poweroff\nsystemctl poweroff\n"},
+		{0, true, "systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms systemctl reboot\nsystemctl reboot\n"},
+		{0, false, "systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms systemctl poweroff\nsystemctl poweroff\n"},
 	} {
 		before := log()
 		if err := pc.Power(ctx, "", c.min, c.restart); err != nil {
@@ -100,26 +100,37 @@ func TestApps(t *testing.T) {
 	ctx := context.Background()
 	pc, log := local(t, "geheim", map[string]string{"flatpak": `case $1 in
 list) printf 'org.kde.gcompris\tGCompris\tLearning\tflathub\n' ;;
-search) printf 'org.kde.gcompris\tGCompris\tLearning\tflathub,fedora\norg.x.Y\tY\t\tflathub\n' ;;
 install) echo "no space left"; exit 1 ;;
-esac`, "journalctl": "echo no space left"})
-	apps, err := pc.SearchApps(ctx, " --user x'; touch y ")
-	if err != nil || len(apps) != 2 || !apps[0].Installed || apps[1].Installed || apps[0].Remote != "flathub" {
-		t.Errorf("%+v %v", apps, err)
+esac`, "journalctl": "echo no space left", "dpkg-query": "printf 'installed nano\\nconfig-files old\\n'",
+		"apt-get": `case "$*" in "-s remove needed") echo "Remv desktop [1]"; echo "Remv needed [1]" ;; "-s remove "*) echo "Remv $3 [1]" ;; esac`})
+	in, err := pc.Installed(ctx)
+	apps, packages := in.Flatpaks, in.Packages
+	if err != nil || len(apps) != 1 || apps[0] != (App{ID: "org.kde.gcompris", Name: "GCompris", Description: "Learning", Remote: "flathub"}) ||
+		!packages["nano"] || packages["old"] {
+		t.Errorf("%+v %v %v", apps, packages, err)
 	}
-	if !strings.Contains(log(), "remotes user x'; touch y\n") {
-		t.Errorf("search term not passed on literally: %s", log())
-	}
-	if apps, err = pc.SearchApps(ctx, " "); err != nil || len(apps) != 1 || !apps[0].Installed {
-		t.Errorf("installed: %+v %v", apps, err)
-	}
-	if err := pc.RemoveApp(ctx, "geheim", "org.x.Y"); err != nil || !strings.Contains(log(), "flatpak uninstall -y --system --noninteractive org.x.Y\n") {
+	if err := pc.RemoveApp(ctx, "geheim", App{ID: "org.x.Y"}); err != nil || !strings.Contains(log(), "flatpak uninstall -y --system --noninteractive org.x.Y\n") {
 		t.Errorf("%v %s", err, log())
 	}
 	if err := pc.InstallApp(ctx, "geheim", App{ID: "org.x.Y", Remote: "flathub"}); err == nil || !strings.Contains(err.Error(), "no space left") {
 		t.Errorf("failure not reported: %v", err)
 	}
-	for _, a := range []App{{ID: "--all", Remote: "flathub"}, {ID: "a;b", Remote: "flathub"}, {ID: "a", Remote: "-x"}, {ID: "a"}} {
+	if err := pc.InstallApp(ctx, "geheim", App{Package: "nano"}); err != nil || !strings.Contains(log(), "--no-remove install nano\n") {
+		t.Errorf("%v %s", err, log())
+	}
+	if err := pc.RemoveApp(ctx, "geheim", App{Package: "g++"}); err != nil || !strings.Contains(log(), "Timeout=60 remove g++\n") {
+		t.Errorf("%v %s", err, log())
+	}
+	if err := pc.RemoveApp(ctx, "geheim", App{Package: "needed"}); err == nil || !strings.Contains(err.Error(), "desktop") || strings.Contains(log(), "Timeout=60 remove needed") {
+		t.Errorf("removed a package that others need: %v", err)
+	}
+	if err := pc.InstallApp(ctx, "geheim", App{Snap: "code", Classic: true}); err != nil || !strings.Contains(log(), "snap install code --classic\n") {
+		t.Errorf("%v %s", err, log())
+	}
+	if err := pc.RemoveApp(ctx, "geheim", App{Snap: "code"}); err != nil || !strings.Contains(log(), "snap remove code\n") {
+		t.Errorf("%v %s", err, log())
+	}
+	for _, a := range []App{{Snap: "--x"}, {Snap: "a b"}, {ID: "--all", Remote: "flathub"}, {ID: "a;b", Remote: "flathub"}, {ID: "a", Remote: "-x"}, {ID: "a"}, {Package: "-y"}, {Package: "a'b"}} {
 		if err := pc.InstallApp(ctx, "geheim", a); err == nil {
 			t.Errorf("accepted %+v", a)
 		}

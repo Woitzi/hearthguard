@@ -25,78 +25,180 @@ func (h *Household) Details(ctx context.Context, id string) (d remote.Details, e
 	return d, err
 }
 
-// ErrNoCatalog: Flatpak on the PC has not loaded a catalog yet.
-var ErrNoCatalog = errors.New(i18n.T("This PC has no program catalog yet. Open the software center there once."))
+// Sample reads the current values for the graphs.
+func (h *Household) Sample(ctx context.Context, id string) (s remote.Sample, err error) {
+	err = h.on(id, func(pc remote.PC, _ string) (err error) {
+		s, err = pc.Sample(ctx)
+		return err
+	})
+	return s, err
+}
+
+// ErrNoCatalog: neither Flatpak nor apt has a catalog on the PC.
+var ErrNoCatalog = errors.New(i18n.T("This PC has no program catalog. It needs Flatpak with Flathub, or the software center of Debian or Ubuntu."))
 
 func catalogCache() (catalog.Cache, error) {
 	dir, err := os.UserCacheDir()
 	return catalog.Cache{Dir: filepath.Join(dir, "hearthguard", "catalog")}, err
 }
 
-// Catalog returns all programs the PC can install. It is copied only if it has changed.
-// icons is called if new icons have arrived; they come later because they are larger.
-// IconFile gives the path of an icon.
-func (h *Household) Catalog(ctx context.Context, id string, icons func()) ([]catalog.App, error) {
+// Programs returns all programs the PC can install, and the installed ones. Catalogs are
+// copied only if they have changed. icons is called if new icons have arrived; they come
+// later because they are larger (nil = no icons needed). If a catalog fails, the installed
+// programs and those of the other catalogs are returned together with the error.
+func (h *Household) Programs(ctx context.Context, id string, icons func()) ([]catalog.App, error) {
 	cache, err := catalogCache()
 	if err != nil {
 		return nil, err
 	}
-	var apps []catalog.App
-	var files []remote.CatalogFile
+	var in remote.Installed
 	err = h.on(id, func(pc remote.PC, _ string) (err error) {
-		if files, err = pc.Catalogs(ctx); err != nil {
-			return err
-		}
-		for _, f := range files {
-			part, ok := cache.Load(f.Sum, i18n.Lang())
-			if !ok {
-				gz, err := pc.Catalog(ctx, f.Remote)
-				if err != nil {
-					return err
-				}
-				// PCs share the cache: none may slip the others a different catalog
-				if sum := sha256.Sum256([]byte(gz)); hex.EncodeToString(sum[:]) != f.Sum {
-					return errors.New(i18n.T("The program catalog arrived damaged. Please try again."))
-				}
-				if part, err = cache.Store(strings.NewReader(gz), f.Sum, i18n.Lang()); err != nil {
-					return err
-				}
-			}
-			for i := range part { // every PC may call the source differently
-				part[i].Remote = f.Remote
-			}
-			apps = append(apps, part...)
-		}
-		return nil
+		in, err = pc.Installed(ctx)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(apps) == 0 {
-		return nil, ErrNoCatalog
+	var files []remote.CatalogFile
+	var parts [][]catalog.App
+	err = h.on(id, func(pc remote.PC, _ string) error {
+		var errs []error
+		found, err := pc.Catalogs(ctx)
+		errs = append(errs, err)
+		for _, f := range found {
+			part, err := readCatalog(ctx, pc, cache, f)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			files, parts = append(files, f), append(parts, part)
+		}
+		snaps, err := readSnaps(ctx, pc, cache, iconKey(id, snapSource))
+		if len(snaps) > 0 {
+			parts = append(parts, snaps)
+		}
+		if in.NoSnaps && err == nil {
+			err = errors.New(i18n.T("The Snap service of this PC does not answer; installed snaps are missing here."))
+		}
+		return errors.Join(append(errs, err)...)
+	})
+	if err == nil && len(parts) == 0 {
+		err = ErrNoCatalog
 	}
-	go h.on(id, func(pc remote.PC, _ string) error {
-		fetched := false
+	if icons != nil {
+		go h.fetchIcons(id, cache, files, icons)
+	}
+	return markInstalled(catalog.Merge(parts...), in), err
+}
+
+// markInstalled marks the installed programs and adds those that no catalog contains.
+func markInstalled(apps []catalog.App, in remote.Installed) []catalog.App {
+	missing := map[string]catalog.App{} // by Key
+	for _, a := range in.Flatpaks {
+		missing[a.ID] = catalog.App{ID: a.ID, Name: a.Name, Summary: a.Description, Remote: a.Remote, Age: -1, Installed: true}
+	}
+	for _, a := range catalog.FromSnaps(in.Snaps) {
+		a.Installed, a.Remote = true, snapSource
+		missing[a.Key()] = a
+	}
+	seen := map[string]bool{}
+	for i, a := range apps {
+		_, other := missing[a.Key()]
+		apps[i].Installed = other || a.Package != "" && in.Packages[a.Package]
+		seen[a.Key()] = true
+	}
+	var rest []catalog.App
+	for key, a := range missing {
+		if !seen[key] {
+			rest = append(rest, a)
+		}
+	}
+	return catalog.Merge(apps, rest)
+}
+
+const snapSource = "snap" // Remote of snaps, only for their icons
+
+func readSnaps(ctx context.Context, pc remote.PC, cache catalog.Cache, key string) ([]catalog.App, error) {
+	apps, fresh := cache.LoadSnaps(key)
+	var err error
+	if !fresh {
+		var snaps []remote.Snap
+		if snaps, err = pc.Snaps(ctx); err == nil {
+			if apps = catalog.FromSnaps(snaps); len(apps) > 0 { // otherwise there is no snapd (yet)
+				err = cache.StoreSnaps(key, apps)
+			}
+		} // otherwise the old list is better than none
+	}
+	for i := range apps {
+		apps[i].Remote = snapSource
+	}
+	return apps, err
+}
+
+// SearchSnaps searches the whole Snap Store; Programs only knows a part of it.
+func (h *Household) SearchSnaps(ctx context.Context, id, term string) (apps []catalog.App, err error) {
+	err = h.on(id, func(pc remote.PC, _ string) error {
+		snaps, err := pc.SearchSnaps(ctx, term)
+		apps = catalog.FromSnaps(snaps)
+		return err
+	})
+	for i := range apps {
+		apps[i].Remote = snapSource
+	}
+	return apps, err
+}
+
+// StoreIcon keeps an icon that was loaded from the internet.
+func StoreIcon(id string, a catalog.App, b []byte) error {
+	cache, err := catalogCache()
+	if err != nil {
+		return err
+	}
+	return cache.StoreIcon(iconKey(id, a.Remote), a.Icon, b)
+}
+
+func readCatalog(ctx context.Context, pc remote.PC, cache catalog.Cache, f remote.CatalogFile) ([]catalog.App, error) {
+	apps, ok := cache.Load(f.Sum, i18n.Lang(), f.Apt)
+	if !ok {
+		gz, err := pc.Catalog(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		// PCs share the cache: none may slip the others a different catalog
+		if sum := sha256.Sum256([]byte(gz)); hex.EncodeToString(sum[:]) != f.Sum {
+			return nil, errors.New(i18n.T("The program catalog arrived damaged. Please try again."))
+		}
+		if apps, err = cache.Store(strings.NewReader(gz), f.Sum, i18n.Lang(), f.Apt); err != nil {
+			return nil, err
+		}
+	}
+	for i := range apps { // every PC may call the source differently
+		apps[i].Remote = f.Remote
+	}
+	return apps, nil
+}
+
+func (h *Household) fetchIcons(id string, cache catalog.Cache, files []remote.CatalogFile, done func()) {
+	fetched := false
+	h.on(id, func(pc remote.PC, _ string) error {
 		for _, f := range files {
-			if cache.HasIcons(iconKey(id, f.Remote), f.Sum) {
+			key := iconKey(id, f.Remote)
+			if cache.HasIcons(key, f.Sum) {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), LongAction)
-			tar, err := pc.Icons(ctx, f.Remote)
+			tar, err := pc.Icons(ctx, f)
 			cancel()
-			if err != nil {
-				continue // without icons the store still works
-			}
-			if cache.StoreIcons(strings.NewReader(tar), iconKey(id, f.Remote), f.Sum) == nil {
+			// without icons the store still works
+			if err == nil && cache.StoreIcons(strings.NewReader(tar), key, f.Sum) == nil {
 				fetched = true
 			}
 		}
-		if fetched {
-			icons()
-		}
 		return nil
 	})
-	return apps, nil
+	if fetched {
+		done()
+	}
 }
 
 // iconKey: icons have no checksum, so every PC only gets to see its own.

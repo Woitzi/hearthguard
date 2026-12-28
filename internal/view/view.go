@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -298,14 +299,31 @@ func Storage(i *protocol.SysInfo) []LoadBar {
 }
 
 func gb(used, total uint64) string {
-	f := func(b uint64) string {
-		s := fmt.Sprintf("%.1f", float64(b)/(1<<30))
-		if i18n.Lang() == "de" {
-			s = strings.Replace(s, ".", ",", 1)
-		}
-		return s
+	return Decimal(float64(used)/(1<<30), 1) + i18n.T(" of ") + Decimal(float64(total)/(1<<30), 1) + " GB"
+}
+
+// Decimal writes a number with the decimal separator of the language.
+func Decimal(v float64, places int) string {
+	s := strconv.FormatFloat(v, 'f', places, 64)
+	if i18n.Lang() == "de" {
+		s = strings.Replace(s, ".", ",", 1)
 	}
-	return f(used) + i18n.T(" of ") + f(total) + " GB"
+	return s
+}
+
+// Size writes a number of bytes with a suitable unit.
+func Size(b float64) string {
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	i := 0
+	for b >= 1000 && i < len(units)-1 {
+		b /= 1024
+		i++
+	}
+	places := 1
+	if i == 0 || b >= 100 {
+		places = 0
+	}
+	return Decimal(b, places) + " " + units[i]
 }
 
 // LoadLine: load in a single line (command line).

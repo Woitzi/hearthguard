@@ -91,9 +91,8 @@ func moreButton() (*qt.QToolButton, *qt.QMenu) {
 	return b, menu
 }
 
-// deviceCard builds the card of a PC. In the overview a click opens its page; onPage = it is
-// the head of that page, where the tabs replace some of the buttons.
-func (a *app) deviceCard(d parent.DeviceView, onPage bool) (*deviceRow, *qt.QFrame) {
+// deviceCard builds the card of a PC; a click opens its page.
+func (a *app) deviceCard(d parent.DeviceView) (*deviceRow, *qt.QFrame) {
 	frame := qt.NewQFrame2()
 	frame.SetStyleSheet(cardStyle)
 	lay := qt.NewQVBoxLayout(frame.QWidget)
@@ -101,16 +100,14 @@ func (a *app) deviceCard(d parent.DeviceView, onPage bool) (*deviceRow, *qt.QFra
 	lay.SetSpacing(6)
 	r := &deviceRow{line: qt.NewQLabel3(""), warn: plainLabel(), info: plainLabel(), off: qt.NewQLabel3(""), loadPanel: qt.NewQWidget2()}
 	id, name := d.ID, d.Name
-	if !onPage {
-		frame.SetToolTip(i18n.T("Click for details and settings"))
-		frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
-		frame.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
-			super(ev)
-			if ev.Button() == qt.LeftButton {
-				a.openPC(id, tabDetails)
-			}
-		})
-	}
+	frame.SetToolTip(i18n.T("Click for details and settings"))
+	frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
+	frame.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
+		super(ev)
+		if ev.Button() == qt.LeftButton {
+			a.openPC(id, secCPU)
+		}
+	})
 	r.line.SetWordWrap(true)
 	r.warn.SetStyleSheet("color: " + view.Blocked.Color() + ";")
 	r.info.SetStyleSheet("color: gray;")
@@ -125,10 +122,10 @@ func (a *app) deviceCard(d parent.DeviceView, onPage bool) (*deviceRow, *qt.QFra
 	}
 
 	programs := button("system-software-install", i18n.T("Programs"), i18n.T("Search, install and remove programs on this PC"),
-		func() { a.openPC(id, tabPrograms) })
+		func() { a.openPC(id, secPrograms) })
 	updates := button("system-software-update", i18n.T("Updates"), i18n.T("Check for updates and install them"),
-		func() { a.openPC(id, tabUpdates) })
-	if d.Admin == "" || onPage { // no login known, or there are tabs for it
+		func() { a.openPC(id, secUpdates) })
+	if d.Admin == "" { // no login known
 		programs.Hide()
 		updates.Hide()
 	} else {
@@ -139,9 +136,7 @@ func (a *app) deviceCard(d parent.DeviceView, onPage bool) (*deviceRow, *qt.QFra
 	r.power, powerMenu = menuButton("system-shutdown", i18n.T("Power"), i18n.T("Shut down or restart, now or later"))
 	a.powerMenu(powerMenu, id, name, false)
 	a.powerMenu(powerMenu, id, name, true)
-	r.cancel = button("", i18n.T("Cancel"), "", func() {
-		a.do(i18n.T("Cancel shutdown"), func(ctx context.Context) error { return a.h.CancelShutdown(ctx, id) }, nil)
-	})
+	r.cancel = button("", i18n.T("Cancel"), "", func() { a.cancelShutdown(id) })
 
 	moreBtn, more := moreButton()
 	entry := func(icon, text string, fn func()) *qt.QAction {
@@ -178,6 +173,19 @@ func (a *app) deviceCard(d parent.DeviceView, onPage bool) (*deviceRow, *qt.QFra
 }
 
 // powerMenu adds the submenu "Shut down" or "Restart" with the times to choose from.
+func (a *app) cancelShutdown(id string) {
+	a.doPower(id, i18n.T("Cancel shutdown"), func(ctx context.Context) error { return a.h.CancelShutdown(ctx, id) })
+}
+
+// doPower: only PCs with the service get a missed command later.
+func (a *app) doPower(id, what string, fn func(ctx context.Context) error) {
+	if d, _, ok := a.find(id); ok && d.SSH {
+		a.doHint(what, "", fn, nil)
+		return
+	}
+	a.do(what, fn, nil)
+}
+
 func (a *app) powerMenu(menu *qt.QMenu, id, name string, restart bool) {
 	icon, text, what := "system-shutdown", i18n.T("Shut down"), i18n.T("Schedule shutdown")
 	ask, askNow, fn := i18n.T("Shut down %s in %d minutes?"), i18n.T(": shut down now? Unsaved game progress will be lost."), a.h.Shutdown
@@ -196,7 +204,7 @@ func (a *app) powerMenu(menu *qt.QMenu, id, name string, restart bool) {
 				q = fmt.Sprintf(ask, name, t.min)
 			}
 			if a.confirm(q + a.loggedIn(id)) {
-				a.do(what, func(ctx context.Context) error { return fn(ctx, id, t.min) }, nil)
+				a.doPower(id, what, func(ctx context.Context) error { return fn(ctx, id, t.min) })
 			}
 		})
 	}

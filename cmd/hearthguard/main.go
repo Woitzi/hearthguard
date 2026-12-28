@@ -4,20 +4,23 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 
+	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
-	"github.com/Woitzi/hearthguard/internal/remote"
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
@@ -165,11 +168,11 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update"}, cmd) {
+	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs"}, cmd) {
 		limit = parent.LongAction
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
+	defer func() { cancel() }()
 	child := func(i int) (string, error) {
 		s, err := a.at(i)
 		if err != nil {
@@ -209,6 +212,8 @@ func run(cmdline []string) error {
 				return err
 			}
 			h.SetPassword(need.DeviceID, pw)
+			cancel() // typing must not use up the time
+			ctx, cancel = context.WithTimeout(context.Background(), limit)
 		}
 	}
 
@@ -285,39 +290,49 @@ func run(cmdline []string) error {
 		return err
 	case "programs":
 		return withDevice(func(id string) error {
-			apps, err := h.SearchApps(ctx, id, strings.Join(a[2:], " "))
-			for _, p := range apps {
-				mark := " "
-				if p.Installed {
-					mark = "✓"
+			apps, err := h.Programs(ctx, id, nil)
+			term := strings.Join(a[2:], " ")
+			if term != "" {
+				more, _ := h.SearchSnaps(ctx, id, term) // the catalog only has a part of them
+				apps = catalog.Add(apps, more)
+			}
+			for _, p := range catalog.Search(apps, term) {
+				if term != "" || p.Installed {
+					fmt.Printf("%s %s  %s – %s\n", map[bool]string{true: "✓", false: " "}[p.Installed], p.Key(), p.Name, p.Summary)
 				}
-				fmt.Printf("%s %s  %s – %s\n", mark, p.ID, p.Name, p.Description)
 			}
 			return err
 		})
-	case "install":
+	case "install", "remove-program":
+		agreed := false
 		return withDevice(func(id string) error {
 			want, err := a.at(2)
 			if err != nil {
 				return err
 			}
-			apps, err := h.SearchApps(ctx, id, want)
-			if err != nil {
-				return err
+			apps, err := h.Programs(ctx, id, nil)
+			if name, ok := strings.CutPrefix(want, "snap:"); ok {
+				more, _ := h.SearchSnaps(ctx, id, name)
+				apps = catalog.Add(apps, more)
 			}
-			i := slices.IndexFunc(apps, func(p remote.App) bool { return p.ID == want })
+			i := slices.IndexFunc(apps, func(p catalog.App) bool {
+				return p.Key() == want && (cmd == "install" || p.Installed)
+			})
 			if i < 0 {
-				return fmt.Errorf(i18n.T("%q not found"), want)
+				return cmp.Or(err, fmt.Errorf(i18n.T("%q not found"), want))
 			}
-			return h.InstallApp(ctx, id, apps[i])
-		})
-	case "remove-program":
-		return withDevice(func(id string) error {
-			app, err := a.at(2)
-			if err != nil {
-				return err
+			if cmd == "install" && apps[i].Classic && !agreed {
+				fmt.Fprint(os.Stderr, i18n.T("This snap runs without confinement: it may access everything the account may."), "\n", i18n.T("Install it anyway? (y/n) "))
+				var answer string
+				fmt.Scanln(&answer)
+				if agreed = slices.Contains([]string{"y", "yes", "j", "ja"}, strings.ToLower(answer)); !agreed {
+					return errors.New(i18n.T("not installed"))
+				}
 			}
-			return h.RemoveApp(ctx, id, app)
+			if cmd == "install" {
+				return h.InstallApp(ctx, id, apps[i])
+			}
+			return h.RemoveApp(ctx, id, apps[i])
 		})
 	case "updates":
 		return withDevice(func(id string) error {
@@ -325,8 +340,8 @@ func run(cmdline []string) error {
 			if err != nil {
 				return err
 			}
-			if u.NoSystem {
-				fmt.Println(remote.ErrSystemUpdates)
+			if u.Note() != "" {
+				fmt.Println(u.Note())
 			} else if u.System == "" && len(u.Apps) == 0 {
 				fmt.Println(i18n.T("Everything is up to date."))
 			}
@@ -411,6 +426,18 @@ func readPassword(e *parent.PasswordError) (string, error) {
 		return "", err // not a terminal
 	}
 	defer stty("echo")
+	stop, done := make(chan os.Signal, 1), make(chan struct{})
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	defer func() { signal.Stop(stop); close(done) }()
+	go func() { // Ctrl+C must not leave a terminal that shows no input
+		select {
+		case <-stop:
+			stty("echo")
+			fmt.Fprintln(os.Stderr)
+			os.Exit(130)
+		case <-done:
+		}
+	}()
 	if e.Wrong {
 		fmt.Fprintln(os.Stderr, i18n.T("That password was refused."))
 	}

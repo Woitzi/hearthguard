@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 	"github.com/Woitzi/hearthguard/internal/remote"
@@ -177,9 +178,25 @@ func (h *Household) probe(ctx context.Context, id string, save bool) error {
 	if err != nil {
 		h.mu.Lock()
 		l := h.live[id]
-		l.err, l.load = err.Error(), nil
+		l.load = nil
+		if save { // a single slow answer to the load query does not make a PC unreachable
+			l.err = err.Error()
+		}
 		h.live[id] = l
+		over := func() bool { // it did shut down
+			d := h.device(id)
+			return d != nil && d.ShutdownAt != nil && h.Now().Sub(*d.ShutdownAt) > time.Minute
+		}
+		expired := save && over()
 		h.mu.Unlock()
+		if expired {
+			h.change(func() error {
+				if over() {
+					h.device(id).ShutdownAt = nil
+				}
+				return nil
+			})
+		}
 		return err
 	}
 	if !save {
@@ -219,21 +236,20 @@ func (h *Household) cancelPower(ctx context.Context, id string) error {
 
 // ── Programs and updates (every PC whose admin account accepts this PC's key) ──
 
-// SearchApps: an empty term lists the installed programs.
-func (h *Household) SearchApps(ctx context.Context, id, term string) (apps []remote.App, err error) {
-	err = h.on(id, func(pc remote.PC, _ string) (err error) {
-		apps, err = pc.SearchApps(ctx, term)
-		return err
+func remoteApp(a catalog.App) remote.App {
+	return remote.App{ID: a.ID, Remote: a.Remote, Package: a.Package, Snap: a.Snap, Classic: a.Classic}
+}
+
+func (h *Household) InstallApp(ctx context.Context, id string, a catalog.App) error {
+	return h.on(id, func(pc remote.PC, pw string) error {
+		return pc.InstallApp(ctx, pw, remoteApp(a))
 	})
-	return apps, err
 }
 
-func (h *Household) InstallApp(ctx context.Context, id string, a remote.App) error {
-	return h.on(id, func(pc remote.PC, pw string) error { return pc.InstallApp(ctx, pw, a) })
-}
-
-func (h *Household) RemoveApp(ctx context.Context, id, app string) error {
-	return h.on(id, func(pc remote.PC, pw string) error { return pc.RemoveApp(ctx, pw, app) })
+func (h *Household) RemoveApp(ctx context.Context, id string, a catalog.App) error {
+	return h.on(id, func(pc remote.PC, pw string) error {
+		return pc.RemoveApp(ctx, pw, remoteApp(a))
+	})
 }
 
 func (h *Household) Updates(ctx context.Context, id string) (u remote.Updates, err error) {

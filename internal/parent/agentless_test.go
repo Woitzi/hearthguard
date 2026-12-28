@@ -88,8 +88,18 @@ func TestSSHDevice(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	down = true
+	h.PollLoad(ctx, id)
+	if e := h.Children()[0].Devices[0].Err; e != "" {
+		t.Errorf("one failed load query counts as unreachable: %s", e)
+	}
 	if err := h.SyncAll(ctx); err == nil || h.Children()[0].Devices[0].Err == "" {
 		t.Errorf("unreachable PC not shown: %v", err)
+	}
+	past := time.Now().Add(-5 * time.Minute)
+	h.change(func() error { h.device(id).ShutdownAt = &past; return nil })
+	h.SyncAll(ctx)
+	if h.Children()[0].Devices[0].ShutdownAt != nil {
+		t.Error("still announces a shutdown that is over")
 	}
 	if err := h.RemoveDevice(ctx, id, false); err != nil { // works even if it is off
 		t.Errorf("%v", err)

@@ -2,43 +2,73 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"html"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	qt "github.com/mappu/miqt/qt6"
-	"github.com/mappu/miqt/qt6/mainthread"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/remote"
+	"github.com/Woitzi/hearthguard/internal/view"
 )
 
-// The page of a single PC: the same card as in the overview, below it the tabs.
+// The page of a single PC. It takes the whole window: the sections on the left, their
+// content on the right.
 
 const (
-	tabDetails = iota
-	tabPrograms
-	tabUpdates
-	tabSettings
+	secCPU = iota
+	secMemory
+	secGPU
+	secStorage
+	secNetwork
+	secSystem
+	secPrograms
+	secUpdates
+	secSettings
 )
 
-// detailsPoll: the exact values change more slowly than the load.
-const detailsPoll = 15 * time.Second
-
 type pcPage struct {
-	id      string
-	root    *qt.QWidget
-	row     *deviceRow
-	tabs    *qt.QTabWidget
-	details *qt.QLabel
-	asked   time.Time // when the exact values were queried last
-	release func()    // drops the program catalog: the bindings never free the slots that use it
-	asking  bool      // exact values are being queried
-	closed  bool      // the page was left; late answers are ignored
+	id               string
+	root             *qt.QWidget
+	nav              *qt.QListWidget
+	names            []string // of the sections
+	name, state, off *qt.QLabel
+	power, cancel    *qt.QPushButton
+	mon              *monitor
+	programDone      func(key string) // a program was installed or removed, or it failed
+	updatesDone      func(error)
+	release          func() // drops the program catalog: the bindings never free the slots that use it
+	closed           bool   // the page was left; late answers are ignored
+	problem          string // why the PC does not answer
+}
+
+// value shows a value below the name of a section.
+func (p *pcPage) value(section int, v string) {
+	p.nav.Item(section).SetText(p.names[section] + "\n" + v)
+}
+
+// fail shows why the values stay away (nil = they arrive again).
+func (p *pcPage) fail(err error) {
+	text := ""
+	if err != nil {
+		text = err.Error()
+	}
+	if text == p.problem {
+		return
+	}
+	p.problem = text
+	if p.mon.system.SetText(lines(text)); text == "" {
+		p.mon.system.SetText(i18n.T("Loading …"))
+		p.mon.asked = time.Time{} // right away
+	}
+	for _, l := range p.mon.side {
+		if text != "" {
+			l.SetText(lines(text))
+		}
+	}
 }
 
 // find: a PC as last displayed, with the group it belongs to.
@@ -54,64 +84,148 @@ func (a *app) find(id string) (parent.DeviceView, parent.ChildView, bool) {
 }
 
 func (a *app) closePC() {
-	if a.page == nil {
+	p := a.page
+	if p == nil {
 		return
 	}
-	a.page.closed = true
-	a.page.release()
+	p.closed = true
+	p.release()
+	for _, c := range p.mon.charts() {
+		c.lines = [2][]point{}
+	}
 	a.pages.SetCurrentIndex(0)
-	a.pages.RemoveWidget(a.page.root)
-	a.page.root.DeleteLater()
+	a.pages.RemoveWidget(p.root)
+	p.root.DeleteLater()
 	a.page = nil
+	a.toolbar.SetVisible(true)
 }
 
-func (a *app) openPC(id string, tab int) {
+func (a *app) openPC(id string, section int) {
 	d, c, ok := a.find(id)
 	if !ok {
 		return
 	}
 	a.closePC()
-	p := &pcPage{id: id, root: qt.NewQWidget2(), tabs: qt.NewQTabWidget2()}
-	lay := qt.NewQVBoxLayout(p.root)
-	lay.SetContentsMargins(24, 16, 24, 16)
-	lay.SetSpacing(10)
+	p := &pcPage{id: id, root: qt.NewQWidget2(), nav: qt.NewQListWidget2(), name: plainLabel(), state: plainLabel(), off: plainLabel(), mon: newMonitor()}
+	p.name.SetStyleSheet("font-size: 13pt; font-weight: 600;")
+	p.state.SetStyleSheet("color: gray;")
+
 	back := button("go-previous", i18n.T("All PCs"), "", a.closePC)
 	back.SetFlat(true)
+	var menu *qt.QMenu
+	p.power, menu = menuButton("system-shutdown", i18n.T("Power"), i18n.T("Shut down or restart, now or later"))
+	a.powerMenu(menu, id, d.Name, false)
+	a.powerMenu(menu, id, d.Name, true)
+	p.cancel = button("", i18n.T("Cancel"), "", func() { a.cancelShutdown(id) })
+
+	p.nav.SetFrameShape(qt.QFrame__NoFrame)
+	p.nav.SetIconSize(qt.NewQSize2(24, 24))
+	p.nav.SetStyleSheet("QListWidget { background: transparent; } QListWidget::item { padding: 6px; border-radius: 6px; } " +
+		"QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }")
+	p.nav.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
+	content := qt.NewQStackedWidget2()
+	programs, loadPrograms := a.storeTab(p, d.Name)
+	updates, checkUpdates := a.updatesTab(p)
+	for _, s := range []struct { // in the order of the constants
+		name, icon string
+		page       *qt.QWidget
+	}{
+		{i18n.T("CPU"), "cpu", p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu)},
+		{i18n.T("Memory"), "memory", p.mon.memoryPage()},
+		{i18n.T("Graphics card"), "video-display", p.mon.resource(secGPU, i18n.T("Graphics card"), nil, p.mon.gpu, p.mon.vram)},
+		{i18n.T("Storage"), "drive-harddisk", p.mon.storagePage()},
+		{i18n.T("Network"), "network-wired", p.mon.resource(secNetwork, i18n.T("Network"), nil, p.mon.net)},
+		{i18n.T("System"), "computer", p.mon.systemPage()},
+		{i18n.T("Programs"), "system-software-install", titled(i18n.T("Programs"), programs)},
+		{i18n.T("Updates"), "system-software-update", titled(i18n.T("Updates"), updates)},
+		{i18n.T("Settings"), "configure", titled(i18n.T("Settings"), a.settingsTab(d, c))},
+	} {
+		p.names = append(p.names, s.name)
+		p.nav.AddItemWithItem(qt.NewQListWidgetItem3(qt.QIcon_FromTheme(s.icon), s.name))
+		content.AddWidget(s.page)
+	}
+	p.nav.Item(secGPU).SetHidden(true) // until the PC reports one
+
+	side := qt.NewQWidget2()
+	side.SetFixedWidth(230)
+	bar := qt.NewQVBoxLayout(side)
+	bar.SetContentsMargins(10, 10, 6, 10)
+	bar.SetSpacing(6)
 	top := qt.NewQHBoxLayout2()
 	top.AddWidget(back.QWidget)
 	top.AddStretch()
-	lay.AddLayout(top.QLayout)
-	var frame *qt.QFrame
-	p.row, frame = a.deviceCard(d, true)
-	lay.AddWidget(frame.QWidget)
-
-	p.tabs.SetDocumentMode(true)
-	p.tabs.AddTab(a.detailsTab(p), i18n.T("Overview"))
-	programs, loadPrograms := a.storeTab(p, d.Name)
-	p.tabs.AddTab(programs, i18n.T("Programs"))
-	updates, checkUpdates := a.updatesTab(p)
-	p.tabs.AddTab(updates, i18n.T("Updates"))
-	p.tabs.AddTab(a.settingsTab(d, c), i18n.T("Settings"))
-	lay.AddWidget2(p.tabs.QWidget, 1)
+	bar.AddLayout(top.QLayout)
+	for _, w := range []*qt.QWidget{p.name.QWidget, p.state.QWidget} {
+		bar.AddWidget(w)
+	}
+	bar.AddWidget2(p.nav.QWidget, 1)
+	for _, w := range []*qt.QWidget{p.off.QWidget, p.cancel.QWidget, p.power.QWidget} {
+		bar.AddWidget(w)
+	}
+	lay := qt.NewQHBoxLayout(p.root)
+	lay.SetContentsMargins(0, 0, 0, 0)
+	lay.SetSpacing(0)
+	lay.AddWidget(side)
+	line := qt.NewQFrame2()
+	line.SetFrameShape(qt.QFrame__VLine)
+	line.SetFrameShadow(qt.QFrame__Sunken)
+	lay.AddWidget(line.QWidget)
+	lay.AddWidget2(content.QWidget, 1)
 
 	a.page = p
+	a.updatePage(p, d)
+	a.toolbar.SetVisible(false)
 	a.pages.AddWidget(p.root)
 	a.pages.SetCurrentWidget(p.root)
-	a.updateDevice(p.row, d)
-	p.tabs.SetCurrentIndex(tab)
-	loadPrograms, checkUpdates = sync.OnceFunc(loadPrograms), sync.OnceFunc(checkUpdates)
-	enter := func(i int) { // each tab loads its data only when it is opened
+	checkUpdates = sync.OnceFunc(checkUpdates)
+	enter := func(i int) { // these load their data only when they are opened
+		content.SetCurrentIndex(i)
 		switch i {
-		case tabDetails:
-			a.loadDetails(true)
-		case tabPrograms:
+		case secPrograms:
 			loadPrograms()
-		case tabUpdates:
+		case secUpdates:
 			checkUpdates()
 		}
 	}
-	p.tabs.OnCurrentChanged(enter)
-	enter(tab)
+	p.nav.SetCurrentRow(section)
+	p.nav.OnCurrentRowChanged(enter)
+	enter(section)
+	tick := qt.NewQTimer2(p.root.QObject)
+	tick.OnTimeout(func() { a.poll(p) })
+	tick.Start(int(samplePoll / time.Millisecond))
+	a.poll(p)
+}
+
+// updatePage refreshes what comes with every sync.
+func (a *app) updatePage(p *pcPage, d parent.DeviceView) {
+	ds := view.Device(d, a.h.Loc)
+	p.name.SetText(d.Name)
+	text := ds.Line
+	if ds.Info != "" && ds.Online {
+		text += "\n" + ds.Info
+	}
+	if ds.Warning != "" {
+		text += "\n⚠ " + ds.Warning
+	}
+	p.state.SetText(text)
+	p.state.SetToolTip(plain(d.Host + "\n" + ds.Error))
+	planned := ds.Shutdown != ""
+	p.off.SetText("⏻ " + ds.Shutdown)
+	p.off.SetVisible(planned)
+	p.cancel.SetVisible(planned)
+	p.power.SetVisible(!planned)
+	p.power.SetEnabled(ds.Online)
+}
+
+// titled puts a title above a section.
+func titled(title string, content *qt.QWidget) *qt.QWidget {
+	w := qt.NewQWidget2()
+	lay := qt.NewQVBoxLayout(w)
+	lay.SetContentsMargins(20, 14, 20, 14)
+	lay.SetSpacing(6)
+	lay.AddWidget(pageTitle(title).QWidget)
+	lay.AddWidget2(content, 1)
+	return w
 }
 
 // scrolled puts content into a scroll area without a frame.
@@ -123,103 +237,12 @@ func scrolled(content *qt.QWidget) *qt.QWidget {
 	return s.QWidget
 }
 
-// ── Overview ──
-
-func (a *app) detailsTab(p *pcPage) *qt.QWidget {
-	w := qt.NewQWidget2()
-	lay := qt.NewQVBoxLayout(w)
-	lay.SetContentsMargins(6, 14, 6, 6)
-	p.details = qt.NewQLabel3(i18n.T("Loading …"))
-	p.details.SetTextFormat(qt.RichText)
-	p.details.SetWordWrap(true)
-	p.details.SetTextInteractionFlags(qt.TextSelectableByMouse)
-	lay.AddWidget(p.details.QWidget)
-	lay.AddStretch()
-	return scrolled(w)
-}
-
-// loadDetails refreshes the exact values if their tab is visible; now = without waiting for
-// the next turn.
-func (a *app) loadDetails(now bool) {
-	p := a.page
-	if p == nil || p.asking || p.tabs.CurrentIndex() != tabDetails || !a.win.IsVisible() {
-		return
-	}
-	d, _, ok := a.find(p.id)
-	if !ok || !now && (d.Err != "" || time.Since(p.asked) < detailsPoll) {
-		return
-	}
-	if d.Admin == "" {
-		p.details.SetText(html.EscapeString(parent.ErrNoAdmin.Error()))
-		return
-	}
-	p.asking, p.asked = true, time.Now()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		v, err := a.h.Details(ctx, p.id)
-		cancel()
-		mainthread.Start(func() {
-			if p.closed {
-				return
-			}
-			p.asking = false
-			if err != nil {
-				p.details.SetText(html.EscapeString(err.Error()))
-			} else {
-				p.details.SetText(detailsHTML(v))
-			}
-		})
-	}()
-}
-
-func detailsHTML(d remote.Details) string {
-	var b strings.Builder
-	section := func(title string, rows [][2]string) {
-		fmt.Fprintf(&b, `<p style="font-size:11pt; font-weight:600; margin-top:10px; margin-bottom:4px">%s</p><table cellpadding="3">`, html.EscapeString(title))
-		for _, r := range rows {
-			if r[1] != "" {
-				fmt.Fprintf(&b, `<tr><td width="170" style="color:gray">%s</td><td>%s</td></tr>`, html.EscapeString(r[0]),
-					strings.ReplaceAll(html.EscapeString(r[1]), "\n", "<br>"))
-			}
-		}
-		b.WriteString("</table>")
-	}
-	cpu := d.CPU
-	if d.Cores > 0 {
-		cpu += fmt.Sprintf(i18n.T(" · %d threads"), d.Cores)
-	}
-	temp, battery := "", ""
-	if d.Temperature > 0 {
-		temp = fmt.Sprintf("%.0f °C", d.Temperature)
-	}
-	if d.Battery >= 0 {
-		battery = fmt.Sprintf("%d %%", d.Battery)
-		if d.Charging {
-			battery += i18n.T(" (plugged in)")
-		}
-	}
-	section(i18n.T("Device"), [][2]string{{i18n.T("CPU"), cpu}, {i18n.T("Temperature"), temp}, {i18n.T("Average load"), d.Load},
-		{i18n.T("Graphics card"), strings.Join(d.Graphics, "\n")}, {i18n.T("Battery"), battery}})
-	section(i18n.T("System"), [][2]string{{i18n.T("Kernel"), d.Kernel}, {i18n.T("Network"), strings.Join(d.Addresses, "\n")},
-		{i18n.T("Accounts"), strings.Join(d.Accounts, ", ")}})
-	var disks, procs [][2]string
-	for _, x := range d.Disks {
-		disks = append(disks, [2]string{x.Mount, fmt.Sprintf(i18n.T("%d of %d GB used"), x.Used/1e9, x.Total/1e9)})
-	}
-	for _, x := range d.Processes {
-		procs = append(procs, [2]string{x.Name, fmt.Sprintf("%d MB", x.Memory>>20)})
-	}
-	section(i18n.T("Storage"), disks)
-	section(i18n.T("Largest programs in memory"), procs)
-	return b.String()
-}
-
 // ── Updates ──
 
 func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
 	w := qt.NewQWidget2()
 	lay := qt.NewQVBoxLayout(w)
-	lay.SetContentsMargins(6, 14, 6, 6)
+	lay.SetContentsMargins(0, 10, 0, 0)
 	state := plainLabel()
 	list := qt.NewQPlainTextEdit2()
 	list.SetReadOnly(true)
@@ -230,7 +253,12 @@ func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
 		check.SetEnabled(false)
 		install.SetEnabled(false)
 	}
+	job := jobKey(p.id, "updates")
 	look := func() {
+		if a.jobs[job] {
+			busy(i18n.T("Installing updates … This can take a while."))
+			return
+		}
 		busy(i18n.T("Checking for updates …"))
 		list.Hide()
 		var u remote.Updates
@@ -245,15 +273,15 @@ func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
 			switch {
 			case err != nil:
 				state.SetText(err.Error())
-			case u.System == "" && len(u.Apps) == 0 && u.NoSystem:
-				state.SetText(remote.ErrSystemUpdates.Error())
+			case u.System == "" && len(u.Apps) == 0 && u.Note() != "":
+				state.SetText(u.Note())
 			case u.System == "" && len(u.Apps) == 0:
 				state.SetText(i18n.T("Everything is up to date."))
 			default:
-				state.SetText(i18n.T("Updates are available. The PC is not restarted; if that is needed, it says so above."))
+				state.SetText(i18n.T("Updates are available. The PC is not restarted; if that is needed, it says so on the left."))
 				var parts []string
-				if u.NoSystem {
-					parts = append(parts, remote.ErrSystemUpdates.Error())
+				if u.Note() != "" {
+					parts = append(parts, u.Note())
 				}
 				if u.System != "" {
 					parts = append(parts, i18n.T("System:")+"\n"+u.System)
@@ -270,20 +298,24 @@ func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
 	check = button("view-refresh", i18n.T("Check again"), "", look)
 	install = button("system-software-update", i18n.T("Install updates"), "", func() {
 		busy(i18n.T("Installing updates … This can take a while."))
+		a.jobs[job] = true
 		a.start(i18n.T("Install updates"), "", parent.LongAction, func(ctx context.Context) error { return a.h.Update(ctx, p.id) }, func(err error) {
-			if p.closed {
-				return
+			delete(a.jobs, job)
+			if a.page != nil && a.page.id == p.id { // maybe opened anew in the meantime
+				a.page.updatesDone(err)
 			}
-			check.SetEnabled(true)
-			if err != nil {
-				state.SetText(err.Error())
-				return
-			}
-			list.Hide()
-			state.SetText(i18n.T("The updates are installed."))
 			a.syncNow()
 		})
 	})
+	p.updatesDone = func(err error) {
+		check.SetEnabled(true)
+		if err != nil {
+			state.SetText(err.Error())
+			return
+		}
+		list.Hide()
+		state.SetText(i18n.T("The updates are installed."))
+	}
 	install.SetEnabled(false)
 	row := qt.NewQHBoxLayout2()
 	row.AddWidget(install.QWidget)
@@ -301,7 +333,7 @@ func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
 func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 	w := qt.NewQWidget2()
 	lay := qt.NewQVBoxLayout(w)
-	lay.SetContentsMargins(6, 14, 6, 6)
+	lay.SetContentsMargins(0, 10, 0, 0)
 	lay.SetSpacing(10)
 	name, host, admin, group := qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQComboBox2()
 	name.SetText(d.Name)
@@ -331,8 +363,8 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 			a.h.SyncChild(ctx, g) // an error is shown on the card
 			return nil
 		}, func(err error) {
-			if err == nil && a.page != nil && a.page.id == d.ID {
-				a.openPC(d.ID, tabSettings) // with the new name everywhere
+			if err == nil && a.page != nil && a.page.id == d.ID && a.page.nav.CurrentRow() == secSettings {
+				a.openPC(d.ID, secSettings) // with the new name everywhere
 			}
 		})
 	})
@@ -354,12 +386,19 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 }
 
 // testPage opens a page for a test picture (HEARTHGUARD_SCREENSHOT_TAB = number of the
-// tab); true = give it time to load.
+// section, optionally HEARTHGUARD_SCREENSHOT_PC = name); true = give it time to load.
 func (a *app) testPage() bool {
-	tab := os.Getenv("HEARTHGUARD_SCREENSHOT_TAB")
-	if len(tab) != 1 || len(a.prev) == 0 || len(a.prev[0].Devices) == 0 {
+	section, name := os.Getenv("HEARTHGUARD_SCREENSHOT_TAB"), os.Getenv("HEARTHGUARD_SCREENSHOT_PC")
+	if len(section) != 1 {
 		return false
 	}
-	a.openPC(a.prev[0].Devices[0].ID, int(tab[0]-'0'))
-	return true
+	for _, c := range a.prev {
+		for _, d := range c.Devices {
+			if name == "" || d.Name == name {
+				a.openPC(d.ID, int(section[0]-'0'))
+				return true
+			}
+		}
+	}
+	return false
 }
