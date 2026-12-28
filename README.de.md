@@ -126,7 +126,10 @@ desktop/install.sh --autostart   # zusätzlich bei der Anmeldung im Hintergrund 
 
 Die App gleicht alle 30 Sekunden ab und läuft nach dem Schließen des Fensters in der Kontrollleiste weiter.
 
-**Seite eines PCs:** in der Übersicht auf den PC klicken, sie füllt dann das Fenster: *Übersicht* zeigt, was eingebaut ist; *Prozessor*, *Arbeitsspeicher*,
+**Aufbau:** Links stehen alle PCs, die Gruppen, die Programmprofile und die Einstellungen, rechts ist immer genau eine Seite.
+Eine Zeile mit „›“ öffnet eine weitere Seite, oben links geht es zurück.
+
+**Seite eines PCs:** auf den PC klicken. *Geräteinformationen* zeigt, was eingebaut ist; *Prozessor*, *Arbeitsspeicher*,
 *Grafikkarte*, *Speicherplatz* und *Netzwerk* zeigen den Verlauf der letzten Minute und genaue Werte. *Programme* ist
 ein kleiner Store mit allem, was dieser PC installieren kann: Flatpaks, unter Debian und Ubuntu auch die Pakete der
 Distribution und Snaps. *Updates* sucht und installiert Updates, *Einstellungen* ändert Name, Adresse, Admin-Konto und Gruppe.
@@ -136,13 +139,13 @@ die Suche auch Pakete ohne Katalogeintrag, etwa `htop` oder `nginx` – selbst a
 Ein Paket, das andere brauchen, wird nicht entfernt, ebenso wenig, was der PC zum Starten und
 für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `sudo`).
 
-**Alle PCs einer Gruppe:** Im Menü „⋯“ der Gruppe stehen „Alle aktualisieren“ und „Alle neu starten“, auf der Seite eines
+**Alle PCs einer Gruppe:** Auf der Seite der Gruppe stehen „Alle aktualisieren“, „Alle neu starten“ und „Alle ausschalten“, auf der Seite eines
 Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC. Kommandozeile: `hearthguard gruppe-aktualisieren GRUPPE`,
 `gruppe-installieren GRUPPE PROGRAMM-ID`, `gruppe-neustart GRUPPE [MINUTEN]`.
 
 **Programmprofile:** Ein Profil ist eine Liste von Programmen, die die PCs einer Gruppe haben sollen. „Büro-Standard“,
-„Homeoffice“, „Lernen“ und „Kreativ“ sind schon da und lassen sich ändern. Zusammengestellt wird unter „Programmprofile“ oben
-im Fenster, gewählt im Menü „⋯“ der Gruppe. Hearthguard zeigt je PC, was fehlt, und installiert es; neue PCs der Gruppe bekommen
+„Homeoffice“, „Lernen“ und „Kreativ“ sind schon da und lassen sich ändern. Unter „Programmprofile“ werden sie
+zusammengestellt und per Schalter den Gruppen zugeordnet. Auf der Seite der Gruppe zeigt Hearthguard je PC, was fehlt, und installiert es; neue PCs der Gruppe bekommen
 es auf Wunsch gleich beim Verbinden. Entfernt wird durch ein Profil nie etwas. Kommandozeile: `hearthguard profile`,
 `gruppe-profil GRUPPE PROFIL`, `gruppe-pruefen GRUPPE`, `gruppe-ergaenzen GRUPPE`.
 

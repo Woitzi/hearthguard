@@ -153,7 +153,7 @@ func (m *monitor) overviewPage(open func(section int)) *qt.QWidget {
 	lay.SetSpacing(12)
 	m.waiting = plainLabel()
 	m.waiting.SetText(i18n.T("Loading …"))
-	lay.AddWidget(pageTitle(i18n.T("Overview")).QWidget)
+	lay.AddWidget(pageTitle(i18n.T("Device information")).QWidget)
 	lay.AddWidget(m.waiting.QWidget)
 	grid := qt.NewQGridLayout2()
 	grid.SetSpacing(12)
@@ -165,7 +165,7 @@ func (m *monitor) overviewPage(open func(section int)) *qt.QWidget {
 		if section != 0 {
 			click = func() { open(section) }
 		}
-		frame := cardFrame(click)
+		frame := cardFrame(name, click)
 		box := qt.NewQVBoxLayout(frame.QWidget)
 		box.SetContentsMargins(16, 12, 16, 12)
 		box.SetSpacing(4)
@@ -296,7 +296,7 @@ func (m *monitor) show(p *pcPage, s remote.Sample) {
 		total := float64(s.MemTotal)
 		m.memParts.set(float64(used)/total, float64(min(s.Cached, s.MemAvailable))/total)
 	}
-	p.nav.Item(secGPU).SetHidden(s.GPU < 0)
+	p.rows[secGPU].setVisible(s.GPU >= 0)
 	if s.GPU >= 0 {
 		m.gpu.add(at, s.GPU)
 		m.vram.add(at, float64(s.VRAMUsed))

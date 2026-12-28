@@ -126,7 +126,10 @@ desktop/install.sh --autostart   # also start in the background at login
 
 The app syncs every 30 seconds and keeps running in the system tray after you close the window.
 
-**Page of a PC:** click a PC in the overview. It fills the window: *Overview* shows what is built in; *CPU*, *Memory*, *Graphics card*, *Storage* and
+**Layout:** all PCs, the groups, the program profiles and the settings are on the left, the right side always shows exactly one
+page. A row with "›" opens another page, the button at the top left leads back.
+
+**Page of a PC:** click the PC. *Device information* shows what is built in; *CPU*, *Memory*, *Graphics card*, *Storage* and
 *Network* show the course over the last minute and exact values. *Programs* is a small store with everything that PC
 can install: Flatpaks, and on Debian and Ubuntu the packages of the distribution and snaps. *Updates* finds and installs
 updates, *Settings* changes the name, address, admin account and group. The program catalog comes from the managed
@@ -135,13 +138,13 @@ Snap Store) by the main PC when you look at them. On Debian and Ubuntu the searc
 without a catalog entry, such as `htop` or `nginx` – even on a server without a software center. A package that others need is not removed, nor is anything the PC needs to
 start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`).
 
-**All PCs of a group:** the "⋯" menu of a group has "Update all" and "Restart all", the page of a program has "On all
+**All PCs of a group:** the page of a group has "Update all", "Restart all" and "Shut down all", the page of a program has "On all
 PCs". A window shows the result of each PC. Command line: `hearthguard update-group GROUP`,
 `install-group GROUP PROGRAM-ID`, `restart-group GROUP [MINUTES]`.
 
 **Program profiles:** a profile is a list of programs that the PCs of a group should have. "Office standard", "Working from
-home", "Learning" and "Creative" are there from the start and can be changed. Put them together under "Program profiles" at the
-top of the window, choose one in the "⋯" menu of the group. Hearthguard shows what is missing on each PC and installs it; new PCs
+home", "Learning" and "Creative" are there from the start and can be changed. Under "Program profiles" you put them
+together and switch them on for your groups. On the page of the group, Hearthguard shows what is missing on each PC and installs it; new PCs
 of the group can get it right when you connect them. Nothing is ever removed because of a profile. Command line:
 `hearthguard profiles`, `group-profile GROUP PROFILE`, `check-group GROUP`, `complete-group GROUP`.
 

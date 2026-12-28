@@ -41,100 +41,112 @@ func (a *app) newProfile() (id string, ok bool) {
 	return id, a.save(err)
 }
 
-// profilesDialog: all profiles on the left, the programs of the chosen one on the right.
-func (a *app) profilesDialog(chosen string) {
-	a.dialog(i18n.T("Program profiles"), qt.QDialogButtonBox__Close, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
-		dlg.Resize(760, 480)
-		hint := plainLabel()
-		hint.SetText(i18n.T("A profile is a list of programs that the PCs of a group should have. Choose it in the \"⋯\" menu of the group. Nothing is ever removed from a PC because of a profile."))
-		names, programs := qt.NewQListWidget2(), qt.NewQListWidget2()
-		names.SetFixedWidth(240)
-		var all []parent.Profile
-		current := func() (parent.Profile, bool) {
-			if i := names.CurrentRow(); i >= 0 && i < len(all) {
-				return all[i], true
-			}
-			return parent.Profile{}, false
-		}
-		var needProfile []*qt.QPushButton
-		showPrograms := func() {
-			programs.Clear()
-			p, ok := current()
-			for _, x := range p.Programs {
-				item := qt.NewQListWidgetItem2(x.Name)
-				item.SetToolTip(plain(strings.Join(x.Keys, "\n")))
-				programs.AddItemWithItem(item)
-			}
-			for _, b := range needProfile {
-				b.SetEnabled(ok)
+func (a *app) profilesPage(page *qt.QVBoxLayout) {
+	heading(page, i18n.T("Program profiles"))
+	s := newSection(page, "", i18n.T("A profile is a list of programs that the PCs of a group should have. Open one to change it and to choose its groups. Nothing is ever removed from a PC because of a profile."))
+	for _, p := range a.profiles() {
+		var groups []string
+		for _, c := range a.prev {
+			if c.Profile == p.ID {
+				groups = append(groups, c.Name)
 			}
 		}
-		reload := func(id string) {
-			all = a.profiles()
-			names.BlockSignals(true)
-			names.Clear()
-			for _, p := range all {
-				names.AddItem(p.Name)
-			}
-			names.SetCurrentRow(max(0, slices.IndexFunc(all, func(p parent.Profile) bool { return p.ID == id })))
-			names.BlockSignals(false)
-			showPrograms()
+		used := ""
+		if len(groups) > 0 {
+			used = i18n.T("Groups") + ": " + strings.Join(groups, ", ")
 		}
-		names.OnCurrentRowChanged(func(int) { showPrograms() })
-		// with: button for the chosen profile
-		with := func(icon, text string, fn func(p parent.Profile)) *qt.QPushButton {
-			b := button(icon, text, "", func() {
-				if p, ok := current(); ok {
-					fn(p)
-				}
-			})
-			b.SetAutoDefault(false)
-			needProfile = append(needProfile, b)
-			return b
+		s.open("view-list-details", p.Name, used, func() { a.goTo(place{atProfile, p.ID}) }).
+			value.SetText(fmt.Sprintf(i18n.T("%d programs"), len(p.Programs)))
+	}
+	s.action("list-add", i18n.T("New profile"), "", func() {
+		if id, ok := a.newProfile(); ok {
+			a.goTo(place{atProfile, id})
 		}
-		add := button("list-add", i18n.T("New …"), "", func() {
-			if id, ok := a.newProfile(); ok {
-				reload(id)
-			}
-		})
-		add.SetAutoDefault(false)
-		rename := with("edit-rename", i18n.T("Rename …"), func(p parent.Profile) {
-			if n, ok := askName(i18n.T("New name:"), p.Name); ok && a.save(a.h.RenameProfile(p.ID, n)) {
-				reload(p.ID)
-			}
-		})
-		remove := with("edit-delete", i18n.T("Delete"), func(p parent.Profile) {
-			if a.confirm(fmt.Sprintf(i18n.T("Delete the profile \"%s\"? The programs stay on the PCs."), p.Name)) && a.save(a.h.RemoveProfile(p.ID)) {
-				reload("")
-			}
-		})
-		addProgram := with("list-add", i18n.T("Add program …"), func(p parent.Profile) {
-			a.addProgramDialog(p)
-			reload(p.ID)
-		})
-		removeProgram := with("list-remove", i18n.T("Take out"), func(p parent.Profile) {
-			if i := programs.CurrentRow(); i >= 0 && i < len(p.Programs) && a.save(a.h.RemoveFromProfile(p.ID, p.Programs[i].Keys[0])) {
-				reload(p.ID)
-				programs.SetCurrentRow(min(i, len(p.Programs)-2))
-			}
-		})
-		column := func(list *qt.QListWidget, buttons ...*qt.QPushButton) *qt.QVBoxLayout {
-			col, row := qt.NewQVBoxLayout2(), qt.NewQHBoxLayout2()
-			for _, b := range buttons {
-				row.AddWidget(b.QWidget)
-			}
-			row.AddStretch()
-			col.AddWidget2(list.QWidget, 1)
-			col.AddLayout(row.QLayout)
-			return col
-		}
-		cols := qt.NewQHBoxLayout2()
-		cols.AddLayout(column(names, add, rename, remove).QLayout)
-		cols.AddLayout2(column(programs, addProgram, removeProgram).QLayout, 1)
-		lay.AddWidget(hint.QWidget)
-		lay.AddLayout2(cols.QLayout, 1)
-		reload(chosen)
 	})
+}
+
+func (a *app) profilePage(page *qt.QVBoxLayout, id string) {
+	all := a.profiles()
+	i := slices.IndexFunc(all, func(p parent.Profile) bool { return p.ID == id })
+	if i < 0 { // deleted
+		a.place = place{area: atProfiles}
+		a.profilesPage(page)
+		return
+	}
+	p := all[i]
+	topBar(page, i18n.T("Program profiles"), func() { a.goTo(place{area: atProfiles}) })
+	heading(page, p.Name)
+	if len(a.prev) > 0 {
+		s := newSection(page, i18n.T("Groups with this profile"), i18n.T("Nothing is installed yet by switching this on. That is done on the page of the group."))
+		for _, c := range a.prev {
+			now := ""
+			if i := slices.IndexFunc(all, func(o parent.Profile) bool { return o.ID == c.Profile && o.ID != id }); i >= 0 {
+				now = fmt.Sprintf(i18n.T("has \"%s\" now"), all[i].Name)
+			}
+			s.toggle("folder", c.Name, now, c.Profile == id, func(on bool) bool {
+				chosen := ""
+				if on {
+					chosen = id
+				}
+				ok := a.save(a.h.SetGroupProfile(c.ID, chosen))
+				a.reload()
+				return ok
+			})
+		}
+	}
+	s := newSection(page, i18n.T("Programs"), "")
+	for _, x := range p.Programs {
+		r := s.add("", x.Name, "")
+		r.frame.SetToolTip(plain(strings.Join(x.Keys, "\n")))
+		out := button("list-remove", "", i18n.T("Take out"), func() {
+			if a.save(a.h.RemoveFromProfile(id, x.Keys[0])) {
+				a.reload()
+			}
+		})
+		out.SetFlat(true)
+		out.SetAccessibleName(i18n.T("Take out") + ": " + x.Name)
+		r.lay.AddWidget(out.QWidget)
+	}
+	s.action("list-add", i18n.T("Add program"), "", func() {
+		a.addProgramDialog(p)
+		a.reload()
+	})
+	s = newSection(page, i18n.T("Profile"), "")
+	s.action("edit-rename", i18n.T("Rename"), "", func() {
+		if n, ok := askName(i18n.T("New name:"), p.Name); ok && a.save(a.h.RenameProfile(id, n)) {
+			a.reload()
+		}
+	})
+	s.danger("edit-delete", i18n.T("Delete"), i18n.T("The programs stay on the PCs"), func() {
+		if a.confirm(fmt.Sprintf(i18n.T("Delete the profile \"%s\"? The programs stay on the PCs."), p.Name)) && a.save(a.h.RemoveProfile(id)) {
+			a.goTo(place{area: atProfiles})
+		}
+	})
+}
+
+// choosePage: which profile does a group have?
+func (a *app) choosePage(page *qt.QVBoxLayout, groupID string) {
+	c, _ := a.child(groupID)
+	back := func() { a.goTo(place{atGroup, groupID}) }
+	topBar(page, c.Name, back)
+	heading(page, i18n.T("Program profile"))
+	s := newSection(page, "", i18n.T("Nothing is installed yet by choosing. The page of the group then shows what is missing and installs it."))
+	entry := func(name, sub, id string) {
+		s.choice(name, sub, id == c.Profile, func() {
+			if a.save(a.h.SetGroupProfile(groupID, id)) {
+				back()
+			}
+		})
+	}
+	entry(i18n.T("none"), "", "")
+	for _, p := range a.profiles() {
+		var names []string
+		for _, x := range p.Programs {
+			names = append(names, x.Name)
+		}
+		entry(p.Name, strings.Join(names, ", "), p.ID)
+	}
+	newSection(page, "", "").open("configure", i18n.T("Edit profiles"), "", func() { a.goTo(place{area: atProfiles}) })
 }
 
 // addProgramDialog searches the programs of a PC and adds them to a profile.
@@ -276,37 +288,6 @@ func (a *app) addProgramDialog(p parent.Profile) {
 		load()
 	})
 	closed = true
-}
-
-// profileMenu: choice of the profile of a group, and what can be done with it.
-func (a *app) profileMenu(menu *qt.QMenu, groupID string) {
-	sub := menu.AddMenu2(qt.QIcon_FromTheme("view-list-details"), i18n.T("Program profile"))
-	sub.OnAboutToShow(func() {
-		sub.Clear()
-		chosen, ok := a.h.GroupProfile(groupID)
-		entry := func(text, id string) {
-			act := sub.AddActionWithText(text)
-			act.SetCheckable(true)
-			act.SetChecked(id == chosen.ID)
-			act.OnTriggered(func() {
-				if a.save(a.h.SetGroupProfile(groupID, id)) && id != "" {
-					a.runProfile(groupID, false)
-				}
-			})
-		}
-		entry(i18n.T("none"), "")
-		for _, p := range a.profiles() {
-			entry(strings.ReplaceAll(p.Name, "&", "&&"), p.ID)
-		}
-		sub.AddSeparator()
-		check := sub.AddAction2(qt.QIcon_FromTheme("view-refresh"), i18n.T("Check what is missing"))
-		check.OnTriggered(func() { a.runProfile(groupID, false) })
-		install := sub.AddAction2(qt.QIcon_FromTheme("download"), i18n.T("Install what is missing"))
-		install.OnTriggered(func() { a.runProfile(groupID, true) })
-		check.SetEnabled(ok)
-		install.SetEnabled(ok)
-		sub.AddAction2(qt.QIcon_FromTheme("configure"), i18n.T("Edit profiles …")).OnTriggered(func() { a.profilesDialog(chosen.ID) })
-	})
 }
 
 // runProfile checks the PCs of a group against its profile or installs what is missing.

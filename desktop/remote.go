@@ -41,7 +41,8 @@ func (a *app) loggedIn(id string) string {
 	return ""
 }
 
-func (a *app) connectDialog() {
+// connectDialog adds a PC over SSH; groupID is the suggested group ("" = the first one).
+func (a *app) connectDialog(groupID string) {
 	children := a.prev
 	if len(children) == 0 {
 		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("Please add a group first."))
@@ -54,8 +55,11 @@ func (a *app) connectDialog() {
 	pass.SetEchoMode(qt.QLineEdit__Password)
 	pass.SetPlaceholderText(i18n.T("is not stored"))
 	combo := qt.NewQComboBox2()
-	for _, c := range children {
+	for i, c := range children {
 		combo.AddItem(c.Name)
+		if c.ID == groupID {
+			combo.SetCurrentIndex(i)
+		}
 	}
 	if !a.form(i18n.T("Connect PC (SSH)"), func(f *qt.QFormLayout) {
 		hint := qt.NewQLabel3(i18n.T("Hearthguard stores this PC's key in the admin account there and, with the password, for root as well: then nothing needs a password any more. No service is installed. SSH must be enabled – run this once in a terminal there:<br>") +

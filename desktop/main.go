@@ -40,35 +40,29 @@ const (
 // All fields are used only on the Qt main thread (background work reports back through
 // mainthread.Start).
 type app struct {
-	h           *parent.Household
-	win         *qt.QMainWindow
-	scroll      *qt.QScrollArea
-	tray        *qt.QSystemTrayIcon
-	retry       *qt.QTimer // catches up on a postponed rebuild
-	lockIcon    *qt.QIcon
-	openIcon    *qt.QIcon
-	cards       map[string]*card
-	layout      string // view.Layout of the content currently shown
-	prev        []parent.ChildView
-	syncing     bool
-	polling     bool               // load is being queried right now
-	running     int                // parent actions in the background
-	restart     bool               // start again after quitting (new language)
-	serviceActs []*qt.QAction      // toolbar entries shown only while a PC has the Hearthguard service
-	pages       *qt.QStackedWidget // overview, page of a PC
-	toolbar     *qt.QToolBar       // hidden on the page of a PC
-	page        *pcPage            // nil = overview
-	jobs        map[string]*job    // programs and updates being installed, by jobKey
-	trayHint    bool               // the "keeps running in the background" hint was already shown
-	shot        string             // for tests only: picture of the window after the first sync
-}
-
-type card struct {
-	headline, detail, games *qt.QLabel
-	bar                     *qt.QProgressBar
-	block                   *qt.QPushButton
-	remove                  *qt.QAction
-	devices                 map[string]*deviceRow
+	h        *parent.Household
+	win      *qt.QMainWindow
+	scroll   *qt.QScrollArea
+	tray     *qt.QSystemTrayIcon
+	retry    *qt.QTimer      // catches up on a postponed rebuild
+	side     *qt.QListWidget // the areas, see nav.go
+	places   []*place        // what the rows of side lead to, nil = caption
+	place    place           // the current page
+	shown    place           // the one that was built last
+	stale    bool            // it has to be built again
+	fresh    []func()        // refresh the values on it
+	layout   string          // view.Layout of the content currently shown
+	auto     *qt.QAction     // "Start at login" in the tray menu
+	prev     []parent.ChildView
+	syncing  bool
+	polling  bool               // load is being queried right now
+	running  int                // parent actions in the background
+	restart  bool               // start again after quitting (new language)
+	pages    *qt.QStackedWidget // a.scroll, page of a PC
+	page     *pcPage            // nil = a.place is shown
+	jobs     map[string]*job    // programs and updates being installed, by jobKey
+	trayHint bool               // the "keeps running in the background" hint was already shown
+	shot     string             // for tests only: picture of the window after the first sync
 }
 
 const loadPoll = 5 * time.Second // query interval for the load while the window is open
@@ -112,7 +106,7 @@ func main() {
 		qt.QMessageBox_Critical(nil, title, i18n.T("Cannot open the household:\n")+err.Error())
 		os.Exit(1)
 	}
-	a := &app{jobs: map[string]*job{}, h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
+	a := &app{jobs: map[string]*job{}, h: h, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
 	a.build()
 	if !*hidden || !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 		a.win.Show()
@@ -135,34 +129,29 @@ func main() {
 	}
 }
 
-// languageMenu: choose the language; it applies after a restart of the app.
-func (a *app) languageMenu(menu *qt.QMenu) {
-	sub := menu.AddMenuWithTitle("Language / Sprache")
-	group := qt.NewQActionGroup(sub.QObject)
-	for _, l := range i18n.Languages {
-		name := map[string]string{i18n.Auto: i18n.T("Automatic (system language)"), "de": "Deutsch", "en": "English"}[l]
-		act := sub.AddActionWithText(name)
-		act.SetCheckable(true)
-		act.SetChecked(l == i18n.Setting())
-		group.AddAction(act)
-		act.OnTriggered(func() {
-			if l == i18n.Setting() {
-				return
-			}
-			if err := i18n.SaveSetting(l); err != nil {
-				qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
-				return
-			}
-			if a.running > 0 { // e.g. a managed PC is being set up: do not cut it off
-				qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("The language changes when Hearthguard is started again."))
-				return
-			}
-			if a.confirm(i18n.T("The language changes when Hearthguard is started again. Restart it now?")) && a.running == 0 {
-				a.restart = true
-				qt.QCoreApplication_Exit()
-			}
-		})
+func languageName(l string) string {
+	return map[string]string{i18n.Auto: i18n.T("Automatic (system language)"), "de": "Deutsch", "en": "English"}[l]
+}
+
+// setLanguage saves the language; it applies after a restart of the app.
+func (a *app) setLanguage(l string) {
+	if l == i18n.Setting() || !a.save(i18n.SaveSetting(l)) {
+		return
 	}
+	if a.running > 0 { // e.g. a managed PC is being set up: do not cut it off
+		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("The language changes when Hearthguard is started again."))
+		return
+	}
+	if a.confirm(i18n.T("The language changes when Hearthguard is started again. Restart it now?")) && a.running == 0 {
+		a.restart = true
+		qt.QCoreApplication_Exit()
+	}
+}
+
+func (a *app) setAutostart(on bool) bool {
+	ok := a.save(parent.SetAutostart(on))
+	a.auto.SetChecked(parent.Autostart())
+	return ok
 }
 
 func (a *app) build() {
@@ -170,40 +159,12 @@ func (a *app) build() {
 	if pm := qt.NewQPixmap(); pm.LoadFromData4(iconSVG, "SVG") {
 		icon = qt.NewQIcon2(pm)
 	}
-	a.lockIcon, a.openIcon = qt.QIcon_FromTheme("object-locked"), qt.QIcon_FromTheme("object-unlocked")
 	a.win = qt.NewQMainWindow2()
 	a.win.SetWindowTitle(title)
 	a.win.SetWindowIcon(icon)
-	a.win.Resize(960, 720)
+	a.win.Resize(1080, 760)
 	if a.shot != "" {
-		a.win.Resize(960, 890) // docs/app-*.png: two entries without scrolling
-	}
-
-	tb := a.win.AddToolBarWithTitle(i18n.T("Actions"))
-	a.toolbar = tb
-	tb.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
-	tb.SetMovable(false)
-	const always, screenTime, service = 0, 1, 2 // when an entry is shown
-	for _, t := range []struct {
-		text, icon string
-		fn         func()
-		show       int
-	}{
-		{i18n.T("EMERGENCY OFF (all)"), "process-stop", a.emergencyOffAll, service},
-		{i18n.T("Refresh"), "view-refresh", a.syncNow, always},
-		{addGroupText(), "list-add-user", func() { a.addGroupDialog(false) }, always},
-		{i18n.T("Connect PC (SSH)"), "network-connect", a.connectDialog, always},
-		{i18n.T("Program profiles"), "view-list-details", func() { a.profilesDialog("") }, always},
-		{i18n.T("Add device"), "list-add", a.addDeviceDialog, screenTime},
-		{i18n.T("Set up PC"), "preferences-system-time", a.installDialog, screenTime},
-		{i18n.T("Uninstall all"), "edit-delete", a.uninstallAll, service},
-	} {
-		act := tb.AddAction2(qt.QIcon_FromTheme(t.icon), t.text)
-		act.OnTriggered(t.fn)
-		if t.show == service || t.show == screenTime && !a.h.ScreenTime {
-			act.SetVisible(false)
-			a.serviceActs = append(a.serviceActs, act)
-		}
+		a.win.Resize(1080, 860) // docs/*.png
 	}
 
 	a.scroll = qt.NewQScrollArea2()
@@ -211,7 +172,17 @@ func (a *app) build() {
 	a.scroll.SetFrameShape(qt.QFrame__NoFrame)
 	a.pages = qt.NewQStackedWidget2()
 	a.pages.AddWidget(a.scroll.QWidget)
-	a.win.SetCentralWidget(a.pages.QWidget)
+	center := qt.NewQWidget2()
+	lay := qt.NewQHBoxLayout(center)
+	lay.SetContentsMargins(0, 0, 0, 0)
+	lay.SetSpacing(0)
+	lay.AddWidget(a.sidebar())
+	line := qt.NewQFrame2()
+	line.SetFrameShape(qt.QFrame__VLine)
+	line.SetFrameShadow(qt.QFrame__Sunken)
+	lay.AddWidget(line.QWidget)
+	lay.AddWidget2(a.pages.QWidget, 1)
+	a.win.SetCentralWidget(center)
 
 	a.retry = qt.NewQTimer2(a.win.QObject)
 	a.retry.SetSingleShot(true)
@@ -235,16 +206,13 @@ func (a *app) build() {
 	menu := qt.NewQMenu(a.win.QWidget)
 	menu.AddActionWithText(i18n.T("Open")).OnTriggered(a.showWindow)
 	menu.AddActionWithText(i18n.T("Refresh")).OnTriggered(a.syncNow)
-	auto := menu.AddActionWithText(i18n.T("Start at login"))
-	auto.SetCheckable(true)
-	auto.SetChecked(parent.Autostart())
-	auto.OnTriggeredWithChecked(func(on bool) {
-		if err := parent.SetAutostart(on); err != nil {
-			auto.SetChecked(parent.Autostart())
-			qt.QMessageBox_Warning(a.win.QWidget, title, plain("Autostart: "+err.Error()))
-		}
+	a.auto = menu.AddActionWithText(i18n.T("Start at login"))
+	a.auto.SetCheckable(true)
+	a.auto.SetChecked(parent.Autostart())
+	a.auto.OnTriggeredWithChecked(func(on bool) {
+		a.setAutostart(on)
+		a.reload() // the switch in the settings
 	})
-	a.languageMenu(menu)
 	menu.AddSeparator()
 	menu.AddActionWithText(i18n.T("Quit")).OnTriggered(qt.QCoreApplication_Exit)
 	a.tray = qt.NewQSystemTrayIcon4(icon, a.win.QObject)
@@ -286,7 +254,7 @@ func (a *app) syncNow() {
 		mainthread.Start(func() {
 			a.syncing = false
 			a.render()
-			a.status(i18n.T("Synced at ")+time.Now().Format("15:04:05"), 0)
+			a.status(i18n.T("Synced at ")+time.Now().Format(time.TimeOnly), 0)
 			if a.shot != "" { // for tests only: picture after the first load query
 				a.pollLoads(func() {
 					t := qt.NewQTimer2(a.win.QObject) // let the layout settle first
@@ -418,30 +386,29 @@ func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context)
 // ── Display ──
 
 func (a *app) render() {
-	children := a.h.Children()
-	hasService := parent.HasService(children)
-	for _, act := range a.serviceActs {
-		act.SetVisible(hasService)
-	}
-	if key := view.Layout(children); key != a.layout {
+	children, prev := a.h.Children(), a.prev
+	a.prev = children
+	if key := view.Layout(children) + fmt.Sprint(parent.HasService(children)); key != a.layout || a.stale {
 		// Rebuilding deletes the old buttons. While a dialog or drop-down list is open,
 		// one of them may be "in use" (the dialog runs inside its click signal) – then
 		// try again shortly; until then only the texts are refreshed.
 		if qt.QApplication_ActiveModalWidget() != nil || qt.QApplication_ActivePopupWidget() != nil {
 			a.retry.Start(300)
 		} else {
-			a.rebuild(children)
-			a.layout = key
+			if key != a.layout {
+				a.fillSidebar()
+			}
+			a.layout, a.stale = key, false
+			a.rebuild()
 		}
 	}
-	for _, c := range children {
-		a.update(a.cards[c.ID], c)
+	for _, f := range a.fresh {
+		f()
 	}
 	a.tray.SetToolTip(view.Tooltip(children))
-	if n, ok := view.Merge(view.Notices(a.prev, children)); ok {
+	if n, ok := view.Merge(view.Notices(prev, children)); ok {
 		a.tray.ShowMessage4(n.Title, n.Text, qt.QSystemTrayIcon__Warning)
 	}
-	a.prev = children
 	if p := a.page; p != nil {
 		if d, _, ok := a.find(p.id); ok {
 			a.updatePage(p, d)
@@ -458,40 +425,6 @@ func (a *app) child(id string) (parent.ChildView, bool) {
 		return parent.ChildView{}, false
 	}
 	return a.prev[i], true
-}
-
-func (a *app) rebuild(children []parent.ChildView) {
-	content := qt.NewQWidget2()
-	list := qt.NewQVBoxLayout(content)
-	list.SetContentsMargins(24, 16, 24, 16)
-	a.cards = map[string]*card{}
-	if len(children) == 0 {
-		hint := qt.NewQLabel3(i18n.T("<h3>Welcome to Hearthguard</h3>") +
-			i18n.T("<p>1. Where are the PCs you want to manage? (You can add both.)</p>") +
-			i18n.T("<p>2. Then <b>Connect PC (SSH)</b> – overview, updates, programs and shutting down, without installing anything there.</p>") +
-			i18n.T("<p>For screen time: <b>Set up PC</b> – installs the Hearthguard service on the managed PC over SSH.</p>") +
-			i18n.T("<p>(<b>Add device</b> is only for PCs that are already set up.)</p>"))
-		hint.SetWordWrap(true)
-		list.AddWidget(hint.QWidget)
-		choice := qt.NewQHBoxLayout2()
-		if !a.h.ScreenTime {
-			hint.SetText(i18n.T("<h3>Welcome to Hearthguard</h3><p>1. <b>Add group</b> – e.g. family or office.</p><p>2. <b>Connect PC (SSH)</b> – overview, updates, programs and shutting down, without installing anything there.</p>"))
-			choice.AddWidget(button("list-add", addGroupText(), "", func() { a.addGroupDialog(true) }).QWidget)
-		} else {
-			choice.AddWidget(button("go-home", i18n.T("At home – screen time for children"), "", func() { a.addGroupDialog(false) }).QWidget)
-			choice.AddWidget(button("applications-office", i18n.T("In the office – no time limits"), "", func() { a.addGroupDialog(true) }).QWidget)
-		}
-		choice.AddStretch()
-		list.AddLayout(choice.QLayout)
-	}
-	for _, c := range children {
-		list.AddWidget(a.newCard(c))
-	}
-	list.AddStretch()
-	if old := a.scroll.TakeWidget(); old != nil {
-		old.DeleteLater() // delete only once the current event handling has finished
-	}
-	a.scroll.SetWidget(content)
 }
 
 // button: button with icon (if the theme has it), text, tooltip and action.
@@ -511,120 +444,6 @@ func plainLabel() *qt.QLabel {
 	l.SetTextFormat(qt.PlainText)
 	l.SetWordWrap(true)
 	return l
-}
-
-func (a *app) newCard(c parent.ChildView) *qt.QWidget {
-	box := qt.NewQWidget2()
-	lay := qt.NewQVBoxLayout(box)
-	lay.SetContentsMargins(0, 0, 0, 12)
-	lay.SetSpacing(10)
-	k := &card{devices: map[string]*deviceRow{}, headline: qt.NewQLabel3(""), detail: plainLabel(),
-		games: plainLabel(), bar: qt.NewQProgressBar2()}
-	a.cards[c.ID] = k
-	id, name := c.ID, c.Name
-	heading := plainLabel()
-	heading.SetText(c.Name)
-	heading.SetStyleSheet("font-size: 14pt; font-weight: 600;")
-	moreBtn, more := moreButton()
-	head := qt.NewQHBoxLayout2()
-	head.AddWidget2(heading.QWidget, 1)
-	head.AddWidget(moreBtn.QWidget)
-	lay.AddLayout(head.QLayout)
-	for _, w := range []*qt.QWidget{k.headline.QWidget, k.bar.QWidget, k.detail.QWidget, k.games.QWidget} {
-		lay.AddWidget(w)
-	}
-
-	buttons := qt.NewQHBoxLayout2()
-	times := []int{15, 30, 60, -15}
-	if c.NoScreenTime { // just a group of PCs
-		k.headline.Hide()
-		k.detail.Hide()
-	}
-	office := c.Rules.Office
-	if office { // no time rules
-		times = nil
-		k.bar.Hide()
-		more.AddAction2(qt.QIcon_FromTheme("system-shutdown"), i18n.T("Shut down all")).OnTriggered(func() {
-			if a.confirm(fmt.Sprintf(i18n.T("Shut down all PCs of \"%s\" in 5 minutes? The users are warned."), name)) {
-				a.doPower(parent.HasService([]parent.ChildView{c}), i18n.T("Shut down all"), func(ctx context.Context) error { return a.h.ShutdownGroup(ctx, id, 5) })
-			}
-		})
-	}
-	for _, m := range times {
-		text, what := fmt.Sprintf(i18n.T("+%d min"), m), fmt.Sprintf(i18n.T("Give %d minutes"), m)
-		if m < 0 {
-			text, what = fmt.Sprintf(i18n.T("−%d min"), -m), fmt.Sprintf(i18n.T("Take away %d minutes"), -m)
-		}
-		buttons.AddWidget(button("", text, i18n.T("for today"), func() {
-			a.do(what, func(ctx context.Context) error { return a.h.AddTime(ctx, id, m) }, nil)
-		}).QWidget)
-	}
-	k.block = button("", "", "", func() { a.toggleBlock(id) })
-	buttons.AddWidget(k.block.QWidget)
-	if office {
-		k.block.Hide()
-	} else {
-		buttons.AddWidget(button("configure", i18n.T("Rules …"), i18n.T("Daily limit and allowed hours"), func() { a.rulesDialog(id) }).QWidget)
-	}
-	more.AddAction2(qt.QIcon_FromTheme("edit-rename"), i18n.T("Rename group")).OnTriggered(func() {
-		if n, ok := askName(i18n.T("New name:"), name); ok {
-			a.doHint(i18n.T("Rename group"), "", func(context.Context) error { return a.h.RenameChild(id, n) }, nil)
-		}
-	})
-	if len(c.Devices) > 0 { // the card is rebuilt when PCs come or go
-		a.groupMenu(more, id)
-	}
-	a.profileMenu(more, id) // also before the first PC: it gets the programs right away
-	more.AddSeparator()
-	k.remove = more.AddAction2(qt.QIcon_FromTheme("list-remove"), i18n.T("Remove group"))
-	k.remove.OnTriggered(func() {
-		if a.confirm(i18n.T("Remove \"") + name + i18n.T("\"?")) {
-			a.do(i18n.T("Remove entry"), func(context.Context) error { return a.h.RemoveChild(id) }, nil)
-		}
-	})
-	buttons.AddStretch()
-	lay.AddLayout(buttons.QLayout)
-
-	if len(c.Devices) == 0 {
-		lay.AddWidget(qt.NewQLabel3(i18n.T("<i>No PC here yet.</i>")).QWidget)
-	}
-	for _, d := range c.Devices {
-		row, frame := a.deviceCard(d)
-		k.devices[d.ID] = row
-		lay.AddWidget(frame.QWidget)
-	}
-	return box
-}
-
-func (a *app) update(k *card, c parent.ChildView) {
-	if k == nil {
-		return // a rebuild is still pending
-	}
-	s := view.Child(c)
-	k.headline.SetText(fmt.Sprintf(`<span style="font-size:15pt; font-weight:bold; color:%s">%s</span>`,
-		s.Kind.Color(), html.EscapeString(s.Headline)))
-	k.detail.SetText(s.Detail)
-	limit := max(s.LimitMin, 1)
-	k.bar.SetRange(0, limit)
-	k.bar.SetValue(min(s.UsedMin, limit))
-	k.bar.SetFormat(fmt.Sprintf(i18n.T("%d of %d min"), s.UsedMin, s.LimitMin))
-	k.games.SetText(s.Games)
-	k.games.SetVisible(s.Games != "")
-	if c.Blocked {
-		k.block.SetText(i18n.T("Unlock again"))
-		k.block.SetIcon(a.openIcon)
-	} else {
-		k.block.SetText(i18n.T("Lock now"))
-		k.block.SetIcon(a.lockIcon)
-	}
-	k.remove.SetEnabled(len(c.Devices) == 0)
-	for _, d := range c.Devices {
-		r := k.devices[d.ID]
-		if r == nil {
-			continue
-		}
-		a.updateDevice(r, d)
-	}
 }
 
 // ── Actions with confirmation ──

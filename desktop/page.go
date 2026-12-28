@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"html"
 	"os"
 	"strings"
 	"sync"
@@ -16,11 +17,10 @@ import (
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
-// The page of a single PC. It takes the whole window: the sections on the left, their
-// content on the right.
+// The page of a single PC: a list of its sections, each of them opens on a page of its own.
 
 const (
-	secOverview = iota
+	secHome = iota
 	secCPU
 	secMemory
 	secGPU
@@ -29,28 +29,32 @@ const (
 	secPrograms
 	secUpdates
 	secSettings
+	secInfo
+	sections
 )
 
 type pcPage struct {
-	id               string
-	root             *qt.QWidget
-	nav              *qt.QListWidget
-	names            []string // of the sections
-	name, state, off *qt.QLabel
-	power, cancel    *qt.QPushButton
-	mon              *monitor
-	programDone      func(key string) // a program was installed or removed, or it failed
-	updatesDone      func(j *job)
-	updateLine       func(j *job, line string, show bool) // news from a running update
-	release          func()                               // drops the program catalog: the bindings never free the slots that use it
-	closed           bool                                 // the page was left; late answers are ignored
-	problem          string                               // why the PC does not answer
+	id                         string
+	root                       *qt.QWidget
+	section                    int // the one that is shown
+	open                       func(section int)
+	rows                       [sections]*row // that lead to the sections
+	name                       *qt.QLabel
+	state, specs, warn, reason *qt.QLabel
+	planned, power             *section
+	off                        *row
+	emergency                  *row
+	mon                        *monitor
+	programDone                func(key string) // a program was installed or removed, or it failed
+	updatesDone                func(j *job)
+	updateLine                 func(j *job, line string, show bool) // news from a running update
+	release                    func()                               // drops the program catalog: the bindings never free the slots that use it
+	closed                     bool                                 // the page was left; late answers are ignored
+	problem                    string                               // why the PC does not answer
 }
 
-// value shows a value below the name of a section.
-func (p *pcPage) value(section int, v string) {
-	p.nav.Item(section).SetText(p.names[section] + "\n" + v)
-}
+// value shows a value next to the name of a section.
+func (p *pcPage) value(section int, v string) { p.rows[section].value.SetText(v) }
 
 // fail shows why the values stay away (nil = they arrive again).
 func (p *pcPage) fail(err error) {
@@ -62,6 +66,8 @@ func (p *pcPage) fail(err error) {
 		return
 	}
 	p.problem = text
+	p.reason.SetText(text)
+	p.reason.SetVisible(text != "")
 	p.mon.waiting.SetVisible(text != "" || p.mon.info.OS == "")
 	if p.mon.waiting.SetText(text); text == "" {
 		p.mon.waiting.SetText(i18n.T("Loading …"))
@@ -91,7 +97,7 @@ func (a *app) closePC() {
 	if p == nil {
 		return
 	}
-	p.closed = true
+	p.closed, turned = true, time.Now()
 	p.release()
 	for _, c := range p.mon.charts() {
 		c.lines = [2][]point{}
@@ -100,7 +106,6 @@ func (a *app) closePC() {
 	a.pages.RemoveWidget(p.root)
 	p.root.DeleteLater()
 	a.page = nil
-	a.toolbar.SetVisible(true)
 }
 
 func (a *app) openPC(id string, section int) {
@@ -109,119 +114,164 @@ func (a *app) openPC(id string, section int) {
 		return
 	}
 	a.closePC()
-	p := &pcPage{id: id, root: qt.NewQWidget2(), nav: qt.NewQListWidget2(), name: plainLabel(), state: plainLabel(), off: plainLabel(), mon: newMonitor()}
-	p.name.SetStyleSheet("font-size: 13pt; font-weight: 600;")
-	p.state.SetStyleSheet("color: gray;")
-
-	back := button("go-previous", i18n.T("All PCs"), "", a.closePC)
-	back.SetFlat(true)
-	var menu *qt.QMenu
-	p.power, menu = menuButton("system-shutdown", i18n.T("Power"), i18n.T("Shut down or restart, now or later"))
-	a.powerMenu(menu, id, d.Name, false)
-	a.powerMenu(menu, id, d.Name, true)
-	p.cancel = button("", i18n.T("Cancel"), "", func() { a.cancelShutdown(id) })
-
-	p.nav.SetFrameShape(qt.QFrame__NoFrame)
-	p.nav.SetIconSize(qt.NewQSize2(24, 24))
-	p.nav.SetStyleSheet("QListWidget { background: transparent; } QListWidget::item { padding: 6px; border-radius: 6px; } " +
-		"QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }")
-	p.nav.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
+	p := &pcPage{id: id, root: qt.NewQWidget2(), mon: newMonitor()}
 	content := qt.NewQStackedWidget2()
+	home := a.pcHome(p, d)
 	programs, loadPrograms := a.storeTab(p, d.Name)
 	updates, checkUpdates := a.updatesTab(p, d.Name)
-	for _, s := range []struct { // in the order of the constants
-		name, icon string
-		page       *qt.QWidget
-	}{
-		{i18n.T("Overview"), "computer", p.mon.overviewPage(func(section int) {
-			if !p.nav.Item(section).IsHidden() { // graphics card without values
-				p.nav.SetCurrentRow(section)
+	for _, w := range [sections]*qt.QWidget{
+		secHome:     home,
+		secCPU:      p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu),
+		secMemory:   p.mon.memoryPage(),
+		secGPU:      p.mon.resource(secGPU, i18n.T("Graphics card"), nil, p.mon.gpu, p.mon.vram),
+		secStorage:  p.mon.storagePage(),
+		secNetwork:  p.mon.resource(secNetwork, i18n.T("Network"), nil, p.mon.net),
+		secPrograms: titled(i18n.T("Programs"), programs),
+		secUpdates:  titled(i18n.T("Updates"), updates),
+		secSettings: titled(i18n.T("Settings"), a.settingsTab(d, c)),
+		secInfo: p.mon.overviewPage(func(section int) {
+			if section != secGPU || !p.rows[secGPU].frame.IsHidden() { // graphics card without values
+				p.open(section)
 			}
-		})},
-		{i18n.T("CPU"), "cpu", p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu)},
-		{i18n.T("Memory"), "memory", p.mon.memoryPage()},
-		{i18n.T("Graphics card"), "video-display", p.mon.resource(secGPU, i18n.T("Graphics card"), nil, p.mon.gpu, p.mon.vram)},
-		{i18n.T("Storage"), "drive-harddisk", p.mon.storagePage()},
-		{i18n.T("Network"), "network-wired", p.mon.resource(secNetwork, i18n.T("Network"), nil, p.mon.net)},
-		{i18n.T("Programs"), "system-software-install", titled(i18n.T("Programs"), programs)},
-		{i18n.T("Updates"), "system-software-update", titled(i18n.T("Updates"), updates)},
-		{i18n.T("Settings"), "configure", titled(i18n.T("Settings"), a.settingsTab(d, c))},
+		}),
 	} {
-		p.names = append(p.names, s.name)
-		p.nav.AddItemWithItem(qt.NewQListWidgetItem3(qt.QIcon_FromTheme(s.icon), s.name))
-		content.AddWidget(s.page)
+		content.AddWidget(w)
 	}
-	p.nav.Item(secGPU).SetHidden(true) // until the PC reports one
-
-	side := qt.NewQWidget2()
-	side.SetFixedWidth(230)
-	bar := qt.NewQVBoxLayout(side)
-	bar.SetContentsMargins(10, 10, 6, 10)
-	bar.SetSpacing(6)
-	top := qt.NewQHBoxLayout2()
-	top.AddWidget(back.QWidget)
-	top.AddStretch()
-	bar.AddLayout(top.QLayout)
-	for _, w := range []*qt.QWidget{p.name.QWidget, p.state.QWidget} {
-		bar.AddWidget(w)
-	}
-	bar.AddWidget2(p.nav.QWidget, 1)
-	for _, w := range []*qt.QWidget{p.off.QWidget, p.cancel.QWidget, p.power.QWidget} {
-		bar.AddWidget(w)
-	}
-	lay := qt.NewQHBoxLayout(p.root)
-	lay.SetContentsMargins(0, 0, 0, 0)
+	lay := qt.NewQVBoxLayout(p.root)
+	lay.SetContentsMargins(0, 10, 0, 0)
 	lay.SetSpacing(0)
-	lay.AddWidget(side)
-	line := qt.NewQFrame2()
-	line.SetFrameShape(qt.QFrame__VLine)
-	line.SetFrameShadow(qt.QFrame__Sunken)
-	lay.AddWidget(line.QWidget)
+	bar := qt.NewQVBoxLayout2()
+	bar.SetContentsMargins(12, 0, 12, 0)
+	up := i18n.T("All PCs")
+	if g, ok := a.child(a.place.id); ok && a.place.area == atGroup {
+		up = g.Name
+	}
+	back := topBar(bar, strings.ReplaceAll(up, "&", "&&"), func() {
+		if p.section == secHome {
+			a.closePC()
+		} else {
+			p.open(secHome)
+		}
+	})
+	lay.AddLayout(bar.QLayout)
 	lay.AddWidget2(content.QWidget, 1)
 
-	a.page = p
-	a.updatePage(p, d)
-	a.toolbar.SetVisible(false)
-	a.pages.AddWidget(p.root)
-	a.pages.SetCurrentWidget(p.root)
 	checkUpdates = sync.OnceFunc(checkUpdates)
-	enter := func(i int) { // these load their data only when they are opened
-		content.SetCurrentIndex(i)
-		switch i {
+	p.open = func(section int) { // some load their data only when they are opened
+		p.section, turned = section, time.Now()
+		text := d.Name
+		if section == secHome {
+			text = up
+		}
+		back.SetText(strings.ReplaceAll(text, "&", "&&"))
+		content.SetCurrentIndex(section)
+		switch section {
 		case secPrograms:
 			loadPrograms()
 		case secUpdates:
 			checkUpdates()
 		}
 	}
-	p.nav.SetCurrentRow(section)
-	p.nav.OnCurrentRowChanged(enter)
-	enter(section)
+	a.page = p
+	a.updatePage(p, d)
+	a.pages.AddWidget(p.root)
+	a.pages.SetCurrentWidget(p.root)
+	p.open(section)
 	tick := qt.NewQTimer2(p.root.QObject)
 	tick.OnTimeout(func() { a.poll(p) })
 	tick.Start(int(samplePoll / time.Millisecond))
 	a.poll(p)
 }
 
+// pcHome: the first page of a PC.
+func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
+	id, name := d.ID, d.Name
+	w, page := newPage()
+	p.name = heading(page, name)
+	p.name.SetTextFormat(qt.RichText)
+	head := qt.NewQVBoxLayout2()
+	head.SetContentsMargins(0, 0, 0, 14)
+	for _, l := range []**qt.QLabel{&p.state, &p.specs, &p.warn, &p.reason} {
+		*l = plainLabel()
+		(*l).SetStyleSheet(gray)
+		head.AddWidget((*l).QWidget)
+	}
+	p.reason.Hide()
+	p.warn.SetStyleSheet("color: " + view.Blocked.Color() + ";")
+	page.AddLayout(head.QLayout)
+
+	p.planned = newSection(page, "", "")
+	p.off = p.planned.add("system-shutdown", "", "")
+	p.planned.action("dialog-cancel", i18n.T("Cancel"), "", func() { a.cancelShutdown(id) })
+
+	open := func(s *section, section int, icon, text, sub string) {
+		p.rows[section] = s.open(icon, text, sub, func() { p.open(section) })
+	}
+	s := newSection(page, i18n.T("Manage"), "")
+	open(s, secPrograms, "system-software-install", i18n.T("Programs"), i18n.T("Search, install and remove programs on this PC"))
+	open(s, secUpdates, "system-software-update", i18n.T("Updates"), i18n.T("Check for updates and install them"))
+	s = newSection(page, i18n.T("Usage"), "")
+	open(s, secCPU, "cpu", i18n.T("CPU"), "")
+	open(s, secMemory, "memory", i18n.T("Memory"), "")
+	open(s, secGPU, "video-display", i18n.T("Graphics card"), "")
+	open(s, secStorage, "drive-harddisk", i18n.T("Storage"), "")
+	open(s, secNetwork, "network-wired", i18n.T("Network"), "")
+	p.rows[secGPU].setVisible(false) // until the PC reports one
+
+	p.power = newSection(page, i18n.T("Power"), "")
+	for _, x := range []struct {
+		icon, text string
+		restart    bool
+	}{{"system-reboot", i18n.T("Restart"), true}, {"system-shutdown", i18n.T("Shut down"), false}} {
+		var r *row
+		r = p.power.action(x.icon, x.text, "", func() {
+			a.popup(r, func(menu *qt.QMenu) { a.powerMenu(menu, id, name, x.restart) })
+		})
+		r.value.SetText(i18n.T("now or later"))
+	}
+
+	s = newSection(page, i18n.T("This PC"), "")
+	open(s, secInfo, "documentinfo", i18n.T("Device information"), "")
+	open(s, secSettings, "configure", i18n.T("Settings"), i18n.T("Name, address, group"))
+	s.action("utilities-terminal", i18n.T("Open console"), i18n.T("Terminal with SSH to the admin account"), func() { a.openConsole(id, name) })
+	if !d.SSH { // these belong to the service
+		s = newSection(page, i18n.T("Hearthguard service"), "")
+		p.emergency = s.danger("process-stop", i18n.T("Emergency off"), "", func() {
+			d, _, _ := a.find(id)
+			a.emergencyOff(id, name, d.Status == nil || !d.Status.EmergencyOff)
+		})
+		s.danger("edit-delete", i18n.T("Uninstall"), "", func() { a.uninstallDevice(id, name) })
+	}
+	page.AddStretch()
+	return scrolled(w)
+}
+
 // updatePage refreshes what comes with every sync.
 func (a *app) updatePage(p *pcPage, d parent.DeviceView) {
 	ds := view.Device(d, a.h.Loc)
-	p.name.SetText(d.Name)
+	dot := "#9e9e9e"
+	if ds.Online {
+		dot = view.OK.Color()
+	}
+	p.name.SetText(fmt.Sprintf(`%s&nbsp;<span style="font-size:13pt; color:%s">●</span>`, html.EscapeString(d.Name), dot))
 	text := ds.Line
 	if ds.Info != "" && ds.Online {
-		text += "\n" + ds.Info
-	}
-	if ds.Warning != "" {
-		text += "\n⚠ " + ds.Warning
+		text += " · " + ds.Info
 	}
 	p.state.SetText(text)
 	p.state.SetToolTip(plain(d.Host + "\n" + ds.Error))
+	p.specs.SetText(ds.Specs)
+	p.specs.SetVisible(ds.Specs != "" && ds.Online)
+	p.warn.SetText("⚠ " + ds.Warning)
+	p.warn.SetVisible(ds.Warning != "")
 	planned := ds.Shutdown != ""
-	p.off.SetText("⏻ " + ds.Shutdown)
-	p.off.SetVisible(planned)
-	p.cancel.SetVisible(planned)
-	p.power.SetVisible(!planned)
-	p.power.SetEnabled(ds.Online)
+	p.off.text.SetText(ds.Shutdown)
+	p.planned.box.SetVisible(planned)
+	p.power.box.SetVisible(!planned && ds.Online)
+	if p.emergency != nil {
+		off := d.Status != nil && d.Status.EmergencyOff
+		p.emergency.text.SetText(map[bool]string{true: i18n.T("Switch on again"), false: i18n.T("Emergency off")}[off])
+	}
 }
 
 // titled puts a title above a section.
@@ -332,7 +382,7 @@ func (a *app) updatesTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 			case none:
 				state.SetText(i18n.T("Everything is up to date."))
 			default:
-				state.SetText(i18n.T("Updates are available. The PC is not restarted; if that is needed, it says so on the left."))
+				state.SetText(i18n.T("Updates are available. The PC is not restarted; if that is needed, it says so on the page of the PC."))
 				var parts []string
 				if u.Note() != "" {
 					parts = append(parts, u.Note())
@@ -431,7 +481,7 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 			a.h.SyncChild(ctx, g) // an error is shown on the card
 			return nil
 		}, func(err error) {
-			if err == nil && a.page != nil && a.page.id == d.ID && a.page.nav.CurrentRow() == secSettings {
+			if err == nil && a.page != nil && a.page.id == d.ID && a.page.section == secSettings {
 				a.openPC(d.ID, secSettings) // with the new name everywhere
 			}
 		})
@@ -441,14 +491,8 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 	row.AddStretch()
 	lay.AddLayout(row.QLayout)
 
-	heading := qt.NewQLabel3(i18n.T("Actions"))
-	heading.SetStyleSheet("font-size: 11pt; font-weight: 600; margin-top: 14px;")
-	lay.AddWidget(heading.QWidget)
-	acts := qt.NewQHBoxLayout2()
-	acts.AddWidget(button("utilities-terminal", i18n.T("Open console"), i18n.T("Terminal with SSH to the admin account"), func() { a.openConsole(d.ID, d.Name) }).QWidget)
-	acts.AddWidget(button("list-remove", i18n.T("Remove from the list"), "", func() { a.removeDevice(d.ID, d.Name) }).QWidget)
-	acts.AddStretch()
-	lay.AddLayout(acts.QLayout)
+	lay.AddSpacing(14)
+	newSection(lay, "", "").danger("list-remove", i18n.T("Remove from the list"), i18n.T("Nothing is uninstalled there"), func() { a.removeDevice(d.ID, d.Name) })
 	lay.AddStretch()
 	return scrolled(w)
 }

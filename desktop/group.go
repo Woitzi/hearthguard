@@ -135,10 +135,10 @@ func (a *app) runGroup(devices []parent.DeviceView, act groupAction) {
 	}
 }
 
-// groupMenu adds the actions for all PCs of a group.
-func (a *app) groupMenu(menu *qt.QMenu, groupID string) {
+// groupActions adds the actions for all PCs of a group.
+func (a *app) groupActions(s *section, groupID string) {
 	entry := func(icon, text, question string, act groupAction) {
-		menu.AddAction2(qt.QIcon_FromTheme(icon), text).OnTriggered(func() {
+		s.action(icon, text, "", func() {
 			c, ok := a.child(groupID)
 			if ok && a.confirm(fmt.Sprintf(question, len(c.Devices), c.Name)) {
 				a.runGroup(c.Devices, act)
@@ -155,6 +155,12 @@ func (a *app) groupMenu(menu *qt.QMenu, groupID string) {
 		run: func(ctx context.Context, id string, _ func(string)) (string, error) {
 			return i18n.T("restarts in 5 minutes"), a.h.Restart(ctx, id, 5)
 		}})
+	s.action("system-shutdown", i18n.T("Shut down all"), "", func() {
+		c, ok := a.child(groupID)
+		if ok && a.confirm(fmt.Sprintf(i18n.T("Shut down all PCs of \"%s\" in 5 minutes? The users are warned."), c.Name)) {
+			a.doPower(parent.HasService([]parent.ChildView{c}), i18n.T("Shut down all"), func(ctx context.Context) error { return a.h.ShutdownGroup(ctx, groupID, 5) })
+		}
+	})
 }
 
 // installEverywhere installs a program on all PCs of the group that this PC belongs to;
