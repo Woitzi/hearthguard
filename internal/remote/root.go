@@ -34,6 +34,11 @@ func (p PC) rootWorks(ctx context.Context) bool {
 	return err == nil && out == "root:0\n"
 }
 
+// RootWorks: does root there accept this PC's key already?
+func (p PC) RootWorks(ctx context.Context) bool {
+	return (p.Shell == nil || p.RootShell != nil) && p.rootWorks(ctx)
+}
+
 // AllowRoot stores the public key for root. If root cannot log in with it nevertheless, it
 // is removed again.
 func (p PC) AllowRoot(ctx context.Context, password, key string) error {

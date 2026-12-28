@@ -128,6 +128,8 @@ func (h *Household) AddSSHDevice(ctx context.Context, host, admin, childID strin
 	}
 	d.ID = remote.DeviceID(machine)
 	d.Name, d.LastSeen = cleanName(cmp.Or(st.Hostname, host)), h.Now()
+	pc.ID = d.ID
+	d.Root = pc.RootWorks(ctx) // stored earlier, or by hand: then nothing will need a password
 	d.Totals, d.Games = map[string]int{}, map[string]map[string]int{}
 	err = h.change(func() error {
 		if h.child(childID) == nil {
@@ -139,7 +141,7 @@ func (h *Household) AddSSHDevice(ctx context.Context, host, admin, childID strin
 			}
 		}
 		if o := h.device(d.ID); o != nil { // new address, account or group
-			o.Host, o.Admin, o.ChildID = host, admin, childID
+			o.Host, o.Admin, o.ChildID, o.Root = host, admin, childID, o.Root || d.Root
 			return nil
 		}
 		h.d.Devices = append(h.d.Devices, &d)
@@ -394,7 +396,7 @@ func EnsureAccess(ctx context.Context, host, admin, password, askPass string) er
 		return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 	}
 	if password == "" {
-		return errors.New(i18n.T("this PC's key is not accepted there yet – please enter the password once"))
+		return fmt.Errorf(i18n.T("The account %s on %s does not accept this PC's key. Is that the right account there? If so, please enter its password once, or store the key with:\n\nssh-copy-id %s@%s"), admin, host, admin, host)
 	}
 	env, cleanup, err := askPassEnviron(password, askPass)
 	if err != nil {

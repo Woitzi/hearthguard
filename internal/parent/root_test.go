@@ -34,6 +34,9 @@ func TestPasswordOnlyOnce(t *testing.T) {
 				}
 				return "@@machine\nm\n@@host\npc\n@@end\n", "", nil
 			}, RootShell: func(_ context.Context, script string) (string, string, error) {
+				if stored == 0 {
+					return "", "Permission denied", errors.New("exit 255")
+				}
 				if strings.Contains(script, "echo root:") {
 					return "root:0\n", "", nil
 				}
@@ -54,6 +57,16 @@ func TestPasswordOnlyOnce(t *testing.T) {
 		t.Fatalf("%d %v", stored, err)
 	}
 	h = open() // started again, without a password
+	if err := h.CancelShutdown(ctx, id); err != nil || stored != 1 {
+		t.Errorf("%d %v", stored, err)
+	}
+	// connected again without a password: root's key is still there
+	if err := h.RemoveDevice(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if id, err = h.AddSSHDevice(ctx, "pc", "boss", g); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.CancelShutdown(ctx, id); err != nil || stored != 1 {
 		t.Errorf("%d %v", stored, err)
 	}

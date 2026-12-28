@@ -52,7 +52,6 @@ func (a *app) connectDialog(groupID string) {
 	}
 	host, admin, pass := qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2()
 	host.SetPlaceholderText(i18n.T("Host name or IP, e.g. 192.168.1.50"))
-	admin.SetText(os.Getenv("USER"))
 	admin.SetPlaceholderText(i18n.T("Your account on the managed PC (with sudo rights)"))
 	pass.SetEchoMode(qt.QLineEdit__Password)
 	pass.SetPlaceholderText(i18n.T("is not stored"))
