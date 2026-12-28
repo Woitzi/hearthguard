@@ -80,7 +80,7 @@ func (a *app) connectDialog(groupID string) {
 			if name == "" {
 				name = "USER"
 			}
-			rule.SetText(i18n.T("Or without ever entering the password here (Debian, Ubuntu): leave it empty, run <code>sudo visudo -f /etc/sudoers.d/kleeblatt</code> there and add this line. The PC must already accept this PC's SSH key. Note: with it, every program in that account can get full root rights.") +
+			rule.SetText(i18n.T("Or without ever entering the password here (Debian, Ubuntu): leave it empty, run <code>sudo visudo -f /etc/sudoers.d/hearthguard</code> there and add this line. The PC must already accept this PC's SSH key. Note: with it, every program in that account can get full root rights.") +
 				"<br><code>" + html.EscapeString(remote.SudoRule(name)) + "</code>")
 		}
 		show(admin.Text())

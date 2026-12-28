@@ -201,7 +201,7 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"The managed PC must already be set up (see \"Set up PC\").": "Der Ziel-PC muss schon eingerichtet sein (siehe „PC einrichten“).",
 	"Address:":    "Adresse:",
 	"Belongs to:": "Gehört zu:",
-	"Or without ever entering the password here (Debian, Ubuntu): leave it empty, run <code>sudo visudo -f /etc/sudoers.d/kleeblatt</code> there and add this line. The PC must already accept this PC's SSH key. Note: with it, every program in that account can get full root rights.": "Oder ganz ohne Passwort-Eingabe hier (Debian, Ubuntu): Feld leer lassen, dort <code>sudo visudo -f /etc/sudoers.d/kleeblatt</code> ausführen und diese Zeile eintragen. Der SSH-Schlüssel dieses PCs muss dort schon hinterlegt sein. Achtung: Damit kann jedes Programm in diesem Konto volle Root-Rechte bekommen.",
+	"Or without ever entering the password here (Debian, Ubuntu): leave it empty, run <code>sudo visudo -f /etc/sudoers.d/hearthguard</code> there and add this line. The PC must already accept this PC's SSH key. Note: with it, every program in that account can get full root rights.": "Oder ganz ohne Passwort-Eingabe hier (Debian, Ubuntu): Feld leer lassen, dort <code>sudo visudo -f /etc/sudoers.d/hearthguard</code> ausführen und diese Zeile eintragen. Der SSH-Schlüssel dieses PCs muss dort schon hinterlegt sein. Achtung: Damit kann jedes Programm in diesem Konto volle Root-Rechte bekommen.",
 	"Your account on the managed PC (with sudo rights)": "Ihr Konto auf dem Ziel-PC (mit sudo-Rechten)",
 	"is not stored": "wird nicht gespeichert",
 	"Block installing software and system settings (recommended)":                            "Installieren und Systemeinstellungen sperren (empfohlen)",

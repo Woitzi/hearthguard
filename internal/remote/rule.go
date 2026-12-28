@@ -17,7 +17,7 @@ import (
 // it does not cover goes the usual way. Nothing is stored on that PC. (apt-get can run any
 // command, so such an account is as good as root.)
 
-// SudoRule is that line for the account, for /etc/sudoers.d/kleeblatt.
+// SudoRule is that line for the account, for /etc/sudoers.d/hearthguard.
 func SudoRule(admin string) string {
 	return admin + " ALL=(root) NOPASSWD:SETENV: /usr/bin/apt-get, /usr/bin/systemctl reboot"
 }
