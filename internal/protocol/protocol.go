@@ -119,11 +119,13 @@ type Status struct {
 
 // SysInfo: overview of the PC.
 type SysInfo struct {
-	OS            string `json:"os,omitempty"`
-	DiskFree      uint64 `json:"disk_free,omitempty"` // bytes on the system drive
-	DiskTotal     uint64 `json:"disk_total,omitempty"`
-	UptimeSeconds int64  `json:"uptime_seconds,omitempty"`
-	RebootNeeded  bool   `json:"reboot_needed,omitempty"` // an update waits for a restart
+	OS            string   `json:"os,omitempty"`
+	CPU           string   `json:"cpu,omitempty"`
+	Graphics      []string `json:"graphics,omitempty"`
+	DiskFree      uint64   `json:"disk_free,omitempty"` // bytes on the system drive
+	DiskTotal     uint64   `json:"disk_total,omitempty"`
+	UptimeSeconds int64    `json:"uptime_seconds,omitempty"`
+	RebootNeeded  bool     `json:"reboot_needed,omitempty"` // an update waits for a restart
 }
 
 // KeepDays: how long daily values are kept (agent and main app).
@@ -208,3 +210,11 @@ type Load struct {
 	VRAMUsed  uint64  `json:"vram_used,omitempty"`
 	VRAMTotal uint64  `json:"vram_total,omitempty"`
 }
+
+// Updater is the program on the PC that installs the updates, UpdaterRule the start of the
+// files (one per administrator) that allow it without a password. It takes nothing from its
+// caller, so the permission is good for nothing else.
+const (
+	Updater     = "/etc/hearthguard-update"
+	UpdaterRule = "/etc/sudoers.d/zz-hearthguard-update-"
+)

@@ -98,6 +98,7 @@ type DeviceState struct {
 	Online   bool
 	Warning  string // e.g. the managed account is an administrator
 	Shutdown string // "Shuts down at 20:15", "Restarts at 20:15" or ""
+	Specs    string // "Core i5-1235U · GeForce RTX 2050 · 16 GB memory" or ""
 	Info     string // "Bazzite 45 · 120 of 476 GB free · …" or ""
 }
 
@@ -120,7 +121,7 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 		s.Line, s.Online = i18n.T("on, nobody logged in"), true
 	}
 	if d.Status != nil {
-		s.Info = info(d.Status.Info)
+		s.Info, s.Specs = info(d.Status.Info), specs(d.Status)
 	}
 	if d.SSH && d.Status != nil && len(d.Status.Users) > 0 && d.Err == "" {
 		s.Line = strings.Join(d.Status.Users, ", ") + i18n.T(" is logged in")
@@ -147,6 +148,21 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 		s.Shutdown += d.ShutdownAt.In(loc).Format("15:04")
 	}
 	return s
+}
+
+// specs: what is built in, in one line.
+func specs(st *protocol.Status) string {
+	if st.Info == nil || st.Info.CPU == "" {
+		return ""
+	}
+	parts := append([]string{st.Info.CPU}, st.Info.Graphics...)
+	if st.Load != nil && st.Load.MemTotal > 0 {
+		parts = append(parts, fmt.Sprintf(i18n.T("%s memory"), Size(float64(st.Load.MemTotal))))
+	}
+	if st.Info.DiskTotal > 0 {
+		parts = append(parts, fmt.Sprintf(i18n.T("%d GB storage"), st.Info.DiskTotal/1e9))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // info: overview of the PC in one line.

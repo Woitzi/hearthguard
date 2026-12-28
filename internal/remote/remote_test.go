@@ -31,7 +31,7 @@ if [ "$1" = -n ]; then shift; [ -z "$want" ] || exit 1; exec "$@"; fi
 [ "$1" = -S ] && shift; [ "$1" = -p ] && shift 2
 IFS= read -r got; [ "$got" = "$want" ] || exit 1
 exec "$@"`)
-	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf", "apt-get", "dpkg-query", "snap"} {
+	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf", "apt-get", "dpkg-query", "snap", "skopeo", "visudo"} {
 		write(n, `printf '%s\n' "${0##*/} $*" >> "${0%/*}/log"`+"\n"+tools[n])
 	}
 	write("systemd-run", `printf '%s\n' "systemd-run $*" >> "${0%/*}/log"
@@ -40,7 +40,8 @@ exec "$@"`)
 	pc := PC{Host: "pc", Admin: "boss", Shell: func(ctx context.Context, script string) (string, string, error) {
 		cmd := exec.CommandContext(ctx, "sh", "-s")
 		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
-		cmd.Stdin = strings.NewReader(script)
+		cmd.Stdin = strings.NewReader(strings.NewReplacer(Updater, dir+"/updater", UpdaterRule, dir+"/rule-",
+			"PATH=/usr/sbin:", "PATH="+dir+":/usr/sbin:").Replace(script))
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		err := cmd.Run()

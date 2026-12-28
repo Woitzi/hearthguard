@@ -160,12 +160,18 @@ firewall and admin programs only with an admin password; admin rights removed fr
 itself – untick "available to all users" in the Wi-Fi dialog. For each managed PC, "Load" shows CPU,
 graphics card, memory and storage (updated every 3 seconds while expanded).
 
-**Page of a PC:** click a PC in the overview. It fills the window: *CPU*, *Memory*, *Graphics card*, *Storage* and
+**Page of a PC:** click a PC in the overview. It fills the window: *Overview* shows what is built in; *CPU*, *Memory*, *Graphics card*, *Storage* and
 *Network* show the course over the last minute and exact values. *Programs* is a small store with everything that PC
 can install: Flatpaks, and on Debian and Ubuntu the packages of the distribution and snaps. *Updates* finds and installs
 updates, *Settings* changes the name, address, admin account and group. The program catalog comes from the managed
 PC itself; only preview pictures and the icons of snaps are loaded from the internet (Flathub, Ubuntu, Debian,
 Snap Store) by the main PC when you look at them. A package that others need is not removed.
+
+**Updates without a password:** looking for updates needs none. Installing them asks for the admin account's password
+once at most; with it, Hearthguard stores a fixed update program there (`/etc/hearthguard-update`) and a sudo rule that
+allows exactly this program without a password. After that only "Are you sure?" is asked. Anyone who can log in to that
+admin account can then start updates, but nothing else. To undo it, run this on that PC:
+`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'`.
 
 **Console:** for each managed PC, "Console" opens a terminal with SSH to that PC's admin account (e.g. to
 install something there); on the command line `hearthguard console DEVICE [ADMINACCOUNT]`.

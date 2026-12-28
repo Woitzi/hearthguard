@@ -688,7 +688,9 @@ func (a *app) openConsole(id, name string) {
 
 var uninstallNote = i18n.T("\n\nAll locks, the service and this app's access will be deleted there. ") +
 	i18n.T("SSH stays on, and admin rights taken from the managed account are not given back. ") +
-	i18n.T("A boot menu password set before version 0.6.0 stays as well.")
+	i18n.T("A boot menu password set before version 0.6.0 stays as well.") +
+	i18n.T("\n\nIf the service there is older than this app and updates run without a password, end that there yourself: ") +
+	"sudo sh -c 'rm -f " + protocol.Updater + " " + protocol.UpdaterRule + "*'"
 
 func (a *app) uninstallDevice(id, name string) {
 	if a.confirm(i18n.T("Uninstall Hearthguard from ") + name + i18n.T("?") + uninstallNote) {
@@ -723,7 +725,7 @@ func (a *app) uninstallAll() {
 func (a *app) removeDevice(id, name string) {
 	q := name + i18n.T(": remove this device? The managed PC is released (no more rules).")
 	if d, _, ok := a.find(id); ok && d.SSH {
-		q = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys."), name, d.Admin)
+		q = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If updates run without a password there: sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'"), name, d.Admin)
 	}
 	if !a.confirm(q) {
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,7 +37,8 @@ type monitor struct {
 	cpu, mem, swap, gpu, vram, disk, net *chart
 	memParts                             *splitBar
 	disks                                []meter
-	system                               *qt.QLabel
+	waiting                              *qt.QLabel // on the overview, until the details are there
+	tiles                                []tile
 	right, side                          map[int]*qt.QLabel // by section
 }
 
@@ -130,18 +132,111 @@ func (m *monitor) memoryPage() *qt.QWidget {
 	return m.resource(secMemory, i18n.T("Memory"), parts, m.mem, m.swap)
 }
 
-func (m *monitor) systemPage() *qt.QWidget {
+// tile: one part of the PC on its overview.
+type tile struct {
+	box         *qt.QWidget
+	text, small *qt.QLabel
+}
+
+func (t tile) show(text string, small ...string) {
+	t.box.SetVisible(text != "")
+	t.text.SetText(text)
+	small = slices.DeleteFunc(small, func(s string) bool { return s == "" })
+	t.small.SetText(strings.Join(small, "\n"))
+	t.small.SetVisible(len(small) > 0)
+}
+
+// overviewPage shows what is built into the PC; a click on a part opens its graphs.
+func (m *monitor) overviewPage(open func(section int)) *qt.QWidget {
 	w := qt.NewQWidget2()
 	lay := qt.NewQVBoxLayout(w)
 	lay.SetContentsMargins(20, 14, 20, 14)
-	m.system = qt.NewQLabel3(i18n.T("Loading …"))
-	m.system.SetTextFormat(qt.RichText)
-	m.system.SetWordWrap(true)
-	m.system.SetTextInteractionFlags(qt.TextSelectableByMouse)
-	lay.AddWidget(pageTitle(i18n.T("System")).QWidget)
-	lay.AddWidget(m.system.QWidget)
+	lay.SetSpacing(12)
+	m.waiting = plainLabel()
+	m.waiting.SetText(i18n.T("Loading …"))
+	lay.AddWidget(pageTitle(i18n.T("Overview")).QWidget)
+	lay.AddWidget(m.waiting.QWidget)
+	grid := qt.NewQGridLayout2()
+	grid.SetSpacing(12)
+	grid.SetColumnStretch(0, 1)
+	grid.SetColumnStretch(1, 1)
+	for i, x := range []struct { // in the order of showOverview
+		label   string
+		section int
+	}{{i18n.T("PC"), 0}, {i18n.T("System"), 0}, {i18n.T("CPU"), secCPU}, {i18n.T("Memory"), secMemory}, {i18n.T("Graphics card"), secGPU},
+		{i18n.T("Storage"), secStorage}, {i18n.T("Network"), secNetwork}, {i18n.T("Accounts"), 0}} {
+		frame := qt.NewQFrame2()
+		frame.SetStyleSheet(cardStyle)
+		box := qt.NewQVBoxLayout(frame.QWidget)
+		box.SetContentsMargins(16, 12, 16, 12)
+		box.SetSpacing(4)
+		label := qt.NewQLabel3(x.label)
+		label.SetStyleSheet("color: gray; font-size: 8pt;")
+		t := tile{box: frame.QWidget, text: plainLabel(), small: plainLabel()}
+		t.text.SetStyleSheet("font-size: 12pt; font-weight: 600;")
+		t.small.SetStyleSheet("color: gray;")
+		for _, l := range []*qt.QLabel{label, t.text, t.small} {
+			l.SetWordWrap(true)
+			box.AddWidget(l.QWidget)
+		}
+		box.AddStretch()
+		if x.section != 0 {
+			frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
+			frame.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
+				super(ev)
+				if ev.Button() == qt.LeftButton {
+					open(x.section)
+				}
+			})
+		}
+		frame.Hide()
+		m.tiles = append(m.tiles, t)
+		grid.AddWidget2(frame.QWidget, i/2, i%2)
+	}
+	lay.AddLayout(grid.QLayout)
 	lay.AddStretch()
 	return scrolled(w)
+}
+
+func (m *monitor) showOverview() {
+	d := m.info
+	m.waiting.Hide()
+	battery := ""
+	if d.Battery >= 0 {
+		battery = i18n.T("Battery") + " " + percent(float64(d.Battery))
+		if d.Charging {
+			battery += i18n.T(" (plugged in)")
+		}
+	}
+	threads := ""
+	if d.Cores > 0 {
+		threads = fmt.Sprintf(i18n.T("%d threads"), d.Cores)
+	}
+	var total uint64
+	var disks []string
+	for _, x := range d.Disks {
+		total += x.Total
+		disks = append(disks, x.Mount+"  "+fmt.Sprintf(i18n.T("%d of %d GB used"), x.Used/1e9, x.Total/1e9))
+	}
+	storage, address, others := "", "", []string(nil)
+	if total > 0 {
+		storage = fmt.Sprintf("%d GB", total/1e9)
+	}
+	if len(d.Addresses) > 0 {
+		address, others = d.Addresses[0], d.Addresses[1:]
+	}
+	memory := ""
+	if d.Memory > 0 {
+		memory = view.Size(float64(d.Memory))
+	}
+	m.tiles[0].show(d.Model, battery)
+	m.tiles[1].show(d.OS, i18n.T("Kernel")+" "+d.Kernel)
+	m.tiles[2].show(d.CPU, threads)
+	m.tiles[3].show(memory)
+	m.tiles[4].show(strings.Join(d.Graphics, "\n"))
+	m.tiles[5].show(storage, disks...)
+	m.tiles[6].show(address, others...)
+	m.tiles[7].show(strings.Join(d.Accounts, ", "))
 }
 
 // poll takes a sample, and now and then the details.
@@ -277,16 +372,7 @@ func (m *monitor) showDetails(p *pcPage) {
 			x.show(view.LoadBar{Label: v.Mount, Percent: int(v.Used * 100 / v.Total), Text: fmt.Sprintf(i18n.T("%d of %d GB used"), v.Used/1e9, v.Total/1e9)})
 		}
 	}
-	battery := ""
-	if d.Battery >= 0 {
-		battery = percent(float64(d.Battery))
-		if d.Charging {
-			battery += i18n.T(" (plugged in)")
-		}
-	}
-	m.system.SetText(factsHTML(nil, [][2]string{{i18n.T("CPU"), d.CPU}, {i18n.T("Graphics card"), strings.Join(d.Graphics, "\n")},
-		{i18n.T("Battery"), battery}, {i18n.T("Kernel"), d.Kernel}, {i18n.T("Network"), strings.Join(d.Addresses, "\n")},
-		{i18n.T("Accounts"), strings.Join(d.Accounts, ", ")}}))
+	m.showOverview()
 }
 
 type fact struct{ label, value string }

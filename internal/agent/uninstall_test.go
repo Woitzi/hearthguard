@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
 func TestSetupThenUninstall(t *testing.T) {
@@ -129,6 +131,21 @@ func TestUninstallWithoutAccount(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(root, BinPath)); !os.IsNotExist(err) {
 			t.Errorf("%s: not removed", name)
+		}
+	}
+}
+
+func TestUninstallEndsUpdatesWithoutPassword(t *testing.T) {
+	root := t.TempDir()
+	files := []string{protocol.Updater, protocol.UpdaterRule + "1000", protocol.UpdaterRule + "1001"}
+	for _, f := range files {
+		os.MkdirAll(filepath.Dir(filepath.Join(root, f)), 0o755)
+		os.WriteFile(filepath.Join(root, f), nil, 0o600)
+	}
+	Uninstall(root, func(string, ...string) error { return nil }, io.Discard)
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(root, f)); !os.IsNotExist(err) {
+			t.Errorf("%s stays", f)
 		}
 	}
 }

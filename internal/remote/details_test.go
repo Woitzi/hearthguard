@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -45,41 +46,87 @@ func TestTimeout(t *testing.T) {
 	}
 }
 
-func TestFlatpakUpdates(t *testing.T) {
-	ctx := context.Background()
-	quiet := map[string]string{"dnf": "exit 0", "rpm-ostree": "exit 77"}
-	quiet["flatpak"] = `case "$*" in *--app*) ;; *) echo Platform; echo Platform ;; esac`
-	pc, _ := local(t, "", quiet)
-	if u, err := pc.Updates(ctx, ""); err != nil || len(u.Apps) != 1 || u.Apps[0] != "Platform" {
-		t.Errorf("%+v %v", u, err)
-	}
-	quiet["snap"] = `echo "Name Version"; echo "vlc 3"`
-	pc, _ = local(t, "", quiet)
+// on pretends that the PC has this package manager (ostree, dnf, apt or none).
+func on(pc PC, pm string) PC {
 	inner := pc.Shell
 	pc.Shell = func(ctx context.Context, script string) (string, string, error) {
-		return inner(ctx, strings.ReplaceAll(script, "[ -S /run/snapd.socket ]", "true"))
+		return inner(ctx, strings.ReplaceAll(strings.ReplaceAll(script, detect, "pm="+pm+"\n"), "[ -S /run/snapd.socket ]", "true"))
 	}
-	if u, err := pc.Updates(ctx, ""); err != nil || len(u.Apps) != 2 || u.Apps[1] != "vlc (Snap)" {
+	return pc
+}
+
+func TestAppUpdates(t *testing.T) {
+	ctx := context.Background()
+	tools := map[string]string{"flatpak": `case "$*" in *--app*) ;; *) echo Platform; echo Platform ;; esac`,
+		"snap": `echo "Name Version"; echo "vlc 3"`}
+	pc, _ := local(t, "secret", tools) // looking needs no password
+	if u, err := on(pc, "dnf").Updates(ctx); err != nil || strings.Join(u.Apps, "|") != "Platform|vlc (Snap)" || u.Failed != "" || u.Allowed {
 		t.Errorf("%+v %v", u, err)
 	}
-	quiet["flatpak"] = "exit 1" // Flathub not reachable
-	pc, _ = local(t, "", quiet)
-	if u, err := pc.Updates(ctx, ""); err != nil || u.Failed != "Flatpak" || u.Note() == "" {
-		t.Error("a failed check counts as up to date")
+	tools["flatpak"] = "exit 1" // Flathub not reachable
+	pc, _ = local(t, "", tools)
+	if u, err := on(pc, "dnf").Updates(ctx); err != nil || u.Failed != "Flatpak" || u.Note() == "" {
+		t.Errorf("a failed check counts as up to date: %+v %v", u, err)
 	}
 }
 
-// The packages that apt would really install, even if another source fails.
-func TestAptUpdates(t *testing.T) {
+func TestImageUpdates(t *testing.T) {
 	ctx := context.Background()
-	pc, _ := local(t, "", map[string]string{"flatpak": "exit 1",
-		"apt-get": `case "$*" in *"-s upgrade"*) echo "Inst nano [1.0] (2.0 Ubuntu:x [amd64])"; echo "Inst new (3.0 Ubuntu:x [amd64])"; echo "Conf nano (2.0)" ;; esac`})
-	inner := pc.Shell
-	pc.Shell = func(ctx context.Context, script string) (string, string, error) {
-		return inner(ctx, strings.NewReplacer("/run/ostree-booted", "/nonexistent", "command -v dnf", "command -v no-dnf").Replace(script))
+	status := `case "$*" in *digest*) echo '["sha256:a"]' ;; *reference*) echo '[
+  "ostree-image-signed:docker://ghcr.io/x/bazzite:stable"
+]' ;; esac`
+	for _, x := range []struct{ skopeo, system, failed string }{
+		{`[ "$5" = docker://ghcr.io/x/bazzite:stable ] && echo "sha256:a 45.1"`, "", ""},
+		{`echo "sha256:b 45.2"`, "bazzite:stable 45.2", ""},
+		{"exit 1", "", "rpm-ostree"},
+	} {
+		pc, _ := local(t, "secret", map[string]string{"rpm-ostree": status, "skopeo": x.skopeo})
+		if u, err := on(pc, "ostree").Updates(ctx); err != nil || u.System != x.system || u.Failed != x.failed {
+			t.Errorf("%+v %v", u, err)
+		}
 	}
-	if u, err := pc.Updates(ctx, ""); err != nil || u.System != "nano 2.0\nnew 3.0" || u.Failed != "Flatpak" {
+}
+
+// The packages that apt would really install.
+func TestAptUpdates(t *testing.T) {
+	pc, _ := local(t, "secret", map[string]string{
+		"apt-get": `case "$*" in *"-s upgrade"*) echo "Inst nano [1.0] (2.0 Ubuntu:x [amd64])"; echo "Inst new (3.0 Ubuntu:x [amd64])"; echo "Conf nano (2.0)" ;; esac`})
+	if u, err := on(pc, "apt").Updates(context.Background()); err != nil || u.System != "nano 2.0\nnew 3.0" {
 		t.Errorf("%+v %v", u, err)
+	}
+}
+
+// The password is needed once; afterwards exactly this one program runs without it.
+func TestUpdateWithoutPassword(t *testing.T) {
+	ctx := context.Background()
+	pc, log := local(t, "secret", nil)
+	pc = on(pc, "dnf")
+	if err := pc.Update(ctx, ""); !errors.Is(err, ErrPassword) {
+		t.Fatal(err)
+	}
+	if err := pc.Update(ctx, "wrong"); !errors.Is(err, ErrWrongPassword) || strings.Contains(log(), "dnf -y") {
+		t.Fatal(err)
+	}
+	if err := pc.Update(ctx, "secret"); err != nil || !strings.Contains(log(), "dnf -y --refresh upgrade") {
+		t.Fatalf("%v %s", err, log())
+	}
+	if _, err := pc.run(ctx, `[ "$(stat -c %a "`+Updater+`")" = 755 ] && [ "$(stat -c %a "`+UpdaterRule+`$(id -u)")" = 440 ] &&
+[ "$(cat "`+UpdaterRule+`$(id -u)")" = "#1000 ALL=(root) NOPASSWD: `+Updater+`" ]`); err != nil {
+		t.Errorf("files: %v", err)
+	}
+	// sudo with this rule
+	if _, err := pc.run(ctx, `d=$(dirname "$(command -v sudo)"); mv "$d/sudo" "$d/sudo.real"
+printf '#!/bin/sh\nif [ "$1 $2" = "-n %s" ]; then shift; exec "$@"; fi\nexec "%s" "$@"\n' "`+Updater+`" "$d/sudo.real" > "$d/sudo"; chmod 755 "$d/sudo"`); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := pc.Updates(ctx); err != nil || !u.Allowed {
+		t.Errorf("%+v %v", u, err)
+	}
+	if err := pc.Update(ctx, ""); err != nil || strings.Count(log(), "dnf -y --refresh upgrade") < 2 {
+		t.Errorf("%v %s", err, log())
+	}
+	if err := pc.CancelPower(ctx, ""); !errors.Is(err, ErrPassword) {
+		t.Errorf("everything else still needs it: %v", err)
 	}
 }
 
@@ -87,16 +134,30 @@ func TestAptUpdates(t *testing.T) {
 func TestUnknownSystem(t *testing.T) {
 	ctx := context.Background()
 	pc, _ := local(t, "", nil)
-	inner := pc.Shell
-	pc.Shell = func(ctx context.Context, script string) (string, string, error) {
-		return inner(ctx, strings.NewReplacer("/run/ostree-booted", "/nonexistent", "command -v dnf", "command -v no-dnf",
-			"command -v apt-get", "command -v no-apt").Replace(script))
-	}
-	if u, err := pc.Updates(ctx, ""); err != nil || !u.NoSystem || u.System != "" {
+	pc = on(pc, "none")
+	if u, err := pc.Updates(ctx); err != nil || !u.NoSystem || u.System != "" {
 		t.Errorf("%+v %v", u, err)
 	}
 	if err := pc.Update(ctx, ""); err != ErrSystemUpdates {
 		t.Error(err)
+	}
+}
+
+func TestChipName(t *testing.T) {
+	for in, want := range map[string]string{
+		"12th Gen Intel(R) Core(TM) i5-1235U":                             "Intel Core i5-1235U",
+		"AMD Ryzen 7 5800X 8-Core Processor":                              "AMD Ryzen 7 5800X",
+		"Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz":                        "Intel Core i7-8700K",
+		"NVIDIA Corporation GA107M [GeForce RTX 2050]":                    "NVIDIA GeForce RTX 2050",
+		"Red Hat, Inc. QXL paravirtual graphic card":                      "Red Hat, Inc. QXL paravirtual graphic card",
+		"Advanced Micro Devices, Inc. [AMD/ATI] Navi 21 [Radeon RX 6800]": "AMD Radeon RX 6800",
+	} {
+		if got := ChipName(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	if m := model([]string{"System manufacturer", "System Product Name", "ASUSTeK", "B550"}); m != "ASUSTeK B550" {
+		t.Error(m)
 	}
 }
 
@@ -152,5 +213,21 @@ func TestParseSnaps(t *testing.T) {
 	}
 	if strings.Contains(snapScript, "'") {
 		t.Error("the script ends at its own quote")
+	}
+}
+
+// lspci wakes a sleeping graphics card, so known names are not read again.
+func TestKnownChips(t *testing.T) {
+	pc, _ := local(t, "", nil)
+	inner, sent := pc.Shell, ""
+	pc.Shell = func(ctx context.Context, script string) (string, string, error) {
+		sent += script
+		return inner(ctx, script)
+	}
+	pc.CPU, pc.Graphics = "Chip", []string{"Card"}
+	st, _, err := pc.Probe(context.Background())
+	d, err2 := pc.Details(context.Background())
+	if err != nil || err2 != nil || st.Info.CPU != "Chip" || d.Graphics[0] != "Card" || strings.Contains(sent, "lspci") {
+		t.Errorf("%+v %+v %v %v", st.Info, d, err, err2)
 	}
 }

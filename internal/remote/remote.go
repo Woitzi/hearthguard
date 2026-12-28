@@ -38,13 +38,17 @@ var ErrSystemUpdates = errors.New(i18n.T("The system itself cannot be updated fr
 var ErrOtherPC = errors.New(i18n.T("a different device answers at this address – please add it again"))
 
 // exit codes of the scripts, far away from those of the usual programs
-const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates = 91, 92, 93, 94
+const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates, exitNotAllowed = 91, 92, 93, 94, 95
 
 // PC is a managed PC. Shell runs a script there (nil = ssh; tests use a local shell).
 type PC struct {
 	Host, Admin string
 	ID          string // expected DeviceID ("" = not checked)
 	Shell       func(ctx context.Context, script string) (stdout, stderr string, err error)
+	// Names of the chips if they are known already: lspci wakes a sleeping graphics card, so
+	// it must not run with every query.
+	CPU      string
+	Graphics []string
 }
 
 // asRoot defines as_root for the scripts. The password is a shell variable that is not
@@ -105,6 +109,8 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 			return "", ErrOtherPC
 		case exitNoSystemUpdates:
 			return "", ErrSystemUpdates
+		case exitNotAllowed:
+			return "", errNotAllowed
 		}
 	}
 	return "", errors.New(cmp.Or(strings.TrimSpace(errOut), err.Error()))
@@ -183,7 +189,7 @@ echo @@nvidia
 const probeScript = `echo @@machine; cat /etc/machine-id
 echo @@host; cat /proc/sys/kernel/hostname
 echo @@os; . /etc/os-release; echo "$PRETTY_NAME"
-echo @@uptime; cat /proc/uptime
+` + chipScript + `echo @@uptime; cat /proc/uptime
 echo @@disk; df -PB1 /var | tail -n 1
 echo @@reboot
 [ -e /run/ostree/staged-deployment ] || [ -e /run/reboot-required ] && echo yes
@@ -212,16 +218,20 @@ echo @@end`
 
 // Probe reads the overview and the load; it needs no root. MachineID identifies the PC.
 func (p PC) Probe(ctx context.Context) (st protocol.Status, machineID string, err error) {
-	s, err := p.read(ctx, probeScript)
+	s, err := p.read(ctx, p.withoutChips(probeScript))
 	if err != nil {
 		return st, "", err
 	}
-	return parseProbe(s), strings.TrimSpace(s["machine"]), nil
+	st = parseProbe(s)
+	if p.CPU != "" {
+		st.Info.CPU, st.Info.Graphics = p.CPU, p.Graphics
+	}
+	return st, strings.TrimSpace(s["machine"]), nil
 }
 
 func parseProbe(s map[string]string) protocol.Status {
 	line, num := func(k string) string { return firstLine(s[k]) }, number
-	info := &protocol.SysInfo{OS: line("os"), RebootNeeded: strings.Contains(s["reboot"], "yes")}
+	info := &protocol.SysInfo{OS: line("os"), CPU: ChipName(line("cpu")), Graphics: chipNames(s["gpu"]), RebootNeeded: strings.Contains(s["reboot"], "yes")}
 	up, _, _ := strings.Cut(line("uptime"), ".")
 	info.UptimeSeconds = int64(num(up))
 	if f := strings.Fields(line("disk")); len(f) >= 4 {
@@ -437,12 +447,15 @@ if [ -n "$others" ]; then echo `+Quote(i18n.T("Not removed, because these packag
 
 // ── Updates ──
 
+var errNotAllowed = errors.New("updates still need the password")
+
 // Updates: what an update would change.
 type Updates struct {
 	System   string // the system, as its package manager says it
 	Apps     []string
 	NoSystem bool   // unknown package manager: the system was not checked (see ErrSystemUpdates)
 	Failed   string // sources that did not answer
+	Allowed  bool   // installing them needs no password
 }
 
 // Note says what could not be checked ("" = everything was).
@@ -452,7 +465,7 @@ func (u Updates) Note() string {
 		notes = append(notes, ErrSystemUpdates.Error())
 	}
 	if u.Failed != "" {
-		notes = append(notes, fmt.Sprintf(i18n.T("Could not be checked, please try again later: %s"), u.Failed))
+		notes = append(notes, fmt.Sprintf(i18n.T("Could not be checked: %s. \"Install updates\" looks there again and installs what it finds."), u.Failed))
 	}
 	return strings.Join(notes, "\n")
 }
@@ -467,41 +480,55 @@ elif command -v apt-get >/dev/null; then pm=apt
 else pm=none; fi
 `
 
-func (p PC) Updates(ctx context.Context, password string) (Updates, error) {
-	out, err := p.root(ctx, password, detect+`failed=
+// updatesScript needs no root, so looking never asks for a password.
+const updatesScript = detect + `failed=
+fail() { failed="${failed:+$failed, }$1"; }
 echo @@system
 case $pm in
-ostree)
-  out=$(as_root rpm-ostree upgrade --check 2>&1); rc=$?
-  case $rc in
-  0) printf '%s\n' "$out" ;;
-  77) ;; # nothing new
-  *) printf '%s\n' "$out" >&2; exit 1 ;;
-  esac ;;
+ostree) # rpm-ostree itself only lets administrators look; the digest of the image tells the same
+  field() { rpm-ostree status --jsonpath "\$.deployments[0].$1" 2>/dev/null | tr -d '][" \n'; }
+  img=$(field container-image-reference)
+  case $img in
+  *docker://*) img=${img##*docker://} ;;
+  ostree-unverified-registry:*) img=${img#*:} ;;
+  ostree-remote-registry:*) img=${img#*:}; img=${img#*:} ;;
+  *) img= ;;
+  esac
+  new=
+  [ -z "$img" ] || new=$(timeout 60 skopeo inspect --no-tags --format '{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}' "docker://$img" 2>/dev/null)
+  if [ -z "$new" ]; then fail rpm-ostree
+  elif [ "${new%% *}" != "$(field container-image-reference-digest)" ]; then echo "${img##*/} ${new#* }"; fi ;;
 dnf)
-  as_root dnf -q --refresh check-upgrade; rc=$?
-  [ $rc = 0 ] || [ $rc = 100 ] || exit 1 ;;
+  out=$(dnf -q --refresh check-upgrade 2>/dev/null); rc=$?
+  if [ $rc = 0 ] || [ $rc = 100 ]; then printf '%s\n' "$out"; else fail dnf; fi ;;
 apt)
-  as_root apt-get -qq -o DPkg::Lock::Timeout=60 update || exit 1
+  # The system refreshes its lists daily; Update does so as well. A failed check is one of old lists, too.
+  [ -n "$(find /var/lib/apt/lists /var/lib/apt/periodic/update-success-stamp -maxdepth 0 -mtime -2 2>/dev/null)" ] || fail apt
   # what Update would really install, without held back and phased packages
-  sim=$(apt-get -s upgrade --with-new-pkgs) || exit 1
-  printf '%s\n' "$sim" | sed -n 's/^Inst \([^ ]*\) \(\[[^]]*\] \)\{0,1\}(\([^ ]*\).*/\1 \3/p' ;;
+  if sim=$(apt-get -s upgrade --with-new-pkgs 2>/dev/null); then
+    printf '%s\n' "$sim" | sed -n 's/^Inst \([^ ]*\) \(\[[^]]*\] \)\{0,1\}(\([^ ]*\).*/\1 \3/p'
+  else fail apt-get; fi ;;
 none) echo @@unknown; echo yes ;;
 esac
 echo @@apps
 if command -v flatpak >/dev/null; then # with the runtimes, which Update installs as well
-  if out=$(timeout 90 flatpak remote-ls --updates --system --columns=name); then printf '%s\n' "$out"; else failed=Flatpak; fi
+  if out=$(timeout 90 flatpak remote-ls --updates --system --columns=name); then printf '%s\n' "$out"; else fail Flatpak; fi
 fi
-if `+snapReady+`; then # the first line is a heading or "up to date"
+if ` + snapReady + `; then # the first line is a heading or "up to date"
   if out=$(timeout 90 snap refresh --list 2>&1); then printf '%s\n' "$out" | awk 'NR > 1 { print $1 " (Snap)" }'
-  else failed="${failed:+$failed, }Snap"; fi
+  else fail Snap; fi
 fi
-echo @@failed; echo "$failed"`)
+echo @@failed; echo "$failed"
+`
+
+// Updates looks for updates.
+func (p PC) Updates(ctx context.Context) (Updates, error) {
+	s, err := p.read(ctx, updatesScript+allowed+"echo @@allowed; if allowed; then echo yes; fi\necho @@end")
 	if err != nil {
 		return Updates{}, err
 	}
-	s := sections(out)
-	u := Updates{System: strings.TrimSpace(s["system"]), NoSystem: s["unknown"] != "", Failed: firstLine(s["failed"])}
+	u := Updates{System: strings.TrimSpace(s["system"]), NoSystem: s["unknown"] != "", Failed: firstLine(s["failed"]),
+		Allowed: firstLine(s["allowed"]) != ""}
 	for l := range strings.Lines(s["apps"]) {
 		if l = strings.TrimSpace(l); l != "" && !slices.Contains(u.Apps, l) {
 			u.Apps = append(u.Apps, l)
@@ -510,11 +537,19 @@ echo @@failed; echo "$failed"`)
 	return u, nil
 }
 
-// Update installs all updates. On atomic systems the new version waits for a restart.
-// ErrSystemUpdates = only the programs were updated.
-func (p PC) Update(ctx context.Context, password string) error {
-	_, err := p.root(ctx, password, "( "+job(`sh -c 'set -e
-`+detect+`case $pm in
+const (
+	Updater     = protocol.Updater
+	UpdaterRule = protocol.UpdaterRule
+)
+
+const updaterScript = `#!/bin/sh
+# Hearthguard: installs all updates. Administrators may run it without a password, see
+# ` + UpdaterRule + `*; delete those files to end that.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
+[ "$1" = check ] && exit 0
+unit=hearthguard-job-$$
+systemd-run --quiet --wait --collect --unit="$unit" sh -c 'set -e
+` + detect + `case $pm in
 ostree) rpm-ostree upgrade ;;
 dnf) dnf -y --refresh upgrade ;;
 apt)
@@ -523,7 +558,39 @@ apt)
   apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs ;;
 esac
 if command -v flatpak >/dev/null; then flatpak update -y --system --noninteractive; fi
-if `+snapReady+`; then snap refresh; fi'`)+` ) || exit 1
-`+detect+`[ $pm != none ] || exit `+strconv.Itoa(exitNoSystemUpdates))
+if ` + snapReady + `; then snap refresh; fi' >/dev/null 2>&1 || {
+  journalctl -u "$unit" -o cat --no-pager -n 15 >&2
+  exit 1
+}
+` + detect + `[ $pm != none ] || exit 94
+`
+
+// allowed defines the functions updater and allowed (= the updater is there, current and
+// needs no password).
+var allowed = `updater() { if [ "$(id -u)" = 0 ]; then ` + Updater + ` "$@"; else sudo -n ` + Updater + ` "$@"; fi; }
+allowed() { [ "$(cat ` + Updater + ` 2>/dev/null)" = ` + Quote(strings.TrimSpace(updaterScript)) + ` ] && updater check 2>/dev/null; }
+`
+
+// allowUpdater sets that up. sudo skips files with a dot in their name, so the rule only
+// counts once it is complete.
+var allowUpdater = `put() { as_root sh -c 'umask 077; printf "%s\n" "$1" > "$2.new" && chmod "$3" "$2.new"' sh "$1" "$2" "$3" || exit 1; }
+put ` + Quote(strings.TrimSpace(updaterScript)) + ` ` + Updater + ` 755
+as_root mv -f ` + Updater + `.new ` + Updater + ` || exit 1
+if [ "$(id -u)" != 0 ]; then
+  rule=` + UpdaterRule + `$(id -u)
+  put "#$(id -u) ALL=(root) NOPASSWD: ` + Updater + `" "$rule" 440
+  as_root visudo -cqf "$rule.new" >&2 || { as_root rm -f "$rule.new"; exit 1; }
+  as_root mv -f "$rule.new" "$rule" || exit 1
+fi
+`
+
+// Update installs all updates. On atomic systems the new version waits for a restart. The
+// password is only needed the first time; from then on the PC allows it without one.
+// ErrSystemUpdates = only the programs were updated.
+func (p PC) Update(ctx context.Context, password string) error {
+	_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater")
+	if errors.Is(err, errNotAllowed) {
+		_, err = p.root(ctx, password, allowUpdater+"as_root "+Updater)
+	}
 	return err
 }

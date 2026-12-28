@@ -13,6 +13,8 @@ import (
 
 // Details: exact values of a PC for its own page.
 type Details struct {
+	Model, OS   string
+	Memory      uint64
 	CPU         string
 	Cores       int
 	Temperature float64 // °C of the processor, 0 = unknown
@@ -42,12 +44,17 @@ const tempScript = `for h in /sys/class/hwmon/hwmon*; do
 done
 `
 
-const detailsScript = `echo @@cpu; sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -n 1
+const chipScript = `echo @@cpu; sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -n 1
+echo @@gpu; command -v lspci >/dev/null && lspci 2>/dev/null | grep -E 'VGA|3D|Display' | sed 's/^[^ ]* [^:]*: //; s/ (rev .*)$//'
+`
+
+const detailsScript = chipScript + `echo @@os; . /etc/os-release; echo "$PRETTY_NAME"
+echo @@model; d=/sys/class/dmi/id; cat $d/sys_vendor $d/product_name $d/board_vendor $d/board_name 2>/dev/null
+echo @@memory; sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo
 echo @@cores; nproc
 echo @@kernel; uname -r
 echo @@temp
-` + tempScript + `echo @@gpu; command -v lspci >/dev/null && lspci 2>/dev/null | grep -E 'VGA|3D|Display' | sed 's/^[^ ]* [^:]*: //; s/ (rev .*)$//'
-echo @@addr; ip -o -4 addr show scope global 2>/dev/null | awk '{ sub("/.*", "", $4); print $4 " (" $2 ")" }'
+` + tempScript + `echo @@addr; ip -o -4 addr show scope global 2>/dev/null | awk '{ sub("/.*", "", $4); print $4 " (" $2 ")" }'
 echo @@battery
 for b in /sys/class/power_supply/*; do
   [ "$(cat "$b/type" 2>/dev/null)" = Battery ] && [ "$(cat "$b/scope" 2>/dev/null)" != Device ] && [ -r "$b/capacity" ] &&
@@ -62,11 +69,60 @@ echo @@end`
 
 // Details reads the exact values; it needs no root.
 func (p PC) Details(ctx context.Context) (Details, error) {
-	s, err := p.read(ctx, detailsScript)
+	s, err := p.read(ctx, p.withoutChips(detailsScript))
 	if err != nil {
 		return Details{}, err
 	}
-	return parseDetails(s), nil
+	d := parseDetails(s)
+	if p.CPU != "" {
+		d.CPU, d.Graphics = p.CPU, p.Graphics
+	}
+	return d, nil
+}
+
+func (p PC) withoutChips(script string) string {
+	if p.CPU == "" {
+		return script
+	}
+	return strings.Replace(script, chipScript, "", 1)
+}
+
+var (
+	chipNoise = regexp.MustCompile(`\((R|TM|tm|C)\)|^\d+th Gen | (CPU|Processor)\b| \d+-Core\b| @ .*| with Radeon.*`)
+	brackets  = regexp.MustCompile(`\[([^][]+)\]$`)
+	maker     = regexp.MustCompile(`^(Intel|NVIDIA)|AMD`)
+)
+
+// ChipName shortens the name of a processor or graphics card to what people call it.
+func ChipName(s string) string {
+	if m := brackets.FindStringSubmatch(s); m != nil { // "NVIDIA Corporation GA107M [GeForce RTX 2050]"
+		s = strings.TrimSpace(maker.FindString(s) + " " + m[1])
+	}
+	return strings.Join(strings.Fields(chipNoise.ReplaceAllString(s, "")), " ")
+}
+
+func chipNames(list string) (out []string) {
+	for l := range strings.Lines(list) {
+		if l = ChipName(strings.TrimSpace(l)); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// model: maker and name of the PC, or of its mainboard if it was built by hand.
+func model(dmi []string) string {
+	for ; len(dmi) >= 2; dmi = dmi[2:] {
+		vendor, name := dmi[0], dmi[1]
+		if strings.Contains(name, "O.E.M") || slices.Contains([]string{"System Product Name", "Default string", "System Name", "Not Specified"}, name) {
+			continue
+		}
+		if strings.HasPrefix(name, vendor) {
+			return name
+		}
+		return vendor + " " + name
+	}
+	return ""
 }
 
 func parseDetails(s map[string]string) Details {
@@ -84,7 +140,8 @@ func parseDetails(s map[string]string) Details {
 		}
 		return ""
 	}
-	d := Details{CPU: first("cpu"), Kernel: first("kernel"), Graphics: lines("gpu"), Addresses: lines("addr"),
+	d := Details{Model: model(lines("model")), OS: first("os"), Memory: number(first("memory")) * 1024,
+		CPU: ChipName(first("cpu")), Kernel: first("kernel"), Graphics: chipNames(s["gpu"]), Addresses: lines("addr"),
 		Load: first("load"), Accounts: lines("accounts"), Battery: -1}
 	d.Cores, _ = strconv.Atoi(first("cores"))
 	if t, err := strconv.ParseFloat(first("temp"), 64); err == nil {

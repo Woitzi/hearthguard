@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -19,12 +20,12 @@ import (
 // content on the right.
 
 const (
-	secCPU = iota
+	secOverview = iota
+	secCPU
 	secMemory
 	secGPU
 	secStorage
 	secNetwork
-	secSystem
 	secPrograms
 	secUpdates
 	secSettings
@@ -60,8 +61,9 @@ func (p *pcPage) fail(err error) {
 		return
 	}
 	p.problem = text
-	if p.mon.system.SetText(lines(text)); text == "" {
-		p.mon.system.SetText(i18n.T("Loading …"))
+	p.mon.waiting.SetVisible(text != "" || p.mon.info.OS == "")
+	if p.mon.waiting.SetText(text); text == "" {
+		p.mon.waiting.SetText(i18n.T("Loading …"))
 		p.mon.asked = time.Time{} // right away
 	}
 	for _, l := range p.mon.side {
@@ -125,17 +127,21 @@ func (a *app) openPC(id string, section int) {
 	p.nav.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
 	content := qt.NewQStackedWidget2()
 	programs, loadPrograms := a.storeTab(p, d.Name)
-	updates, checkUpdates := a.updatesTab(p)
+	updates, checkUpdates := a.updatesTab(p, d.Name)
 	for _, s := range []struct { // in the order of the constants
 		name, icon string
 		page       *qt.QWidget
 	}{
+		{i18n.T("Overview"), "computer", p.mon.overviewPage(func(section int) {
+			if !p.nav.Item(section).IsHidden() { // graphics card without values
+				p.nav.SetCurrentRow(section)
+			}
+		})},
 		{i18n.T("CPU"), "cpu", p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu)},
 		{i18n.T("Memory"), "memory", p.mon.memoryPage()},
 		{i18n.T("Graphics card"), "video-display", p.mon.resource(secGPU, i18n.T("Graphics card"), nil, p.mon.gpu, p.mon.vram)},
 		{i18n.T("Storage"), "drive-harddisk", p.mon.storagePage()},
 		{i18n.T("Network"), "network-wired", p.mon.resource(secNetwork, i18n.T("Network"), nil, p.mon.net)},
-		{i18n.T("System"), "computer", p.mon.systemPage()},
 		{i18n.T("Programs"), "system-software-install", titled(i18n.T("Programs"), programs)},
 		{i18n.T("Updates"), "system-software-update", titled(i18n.T("Updates"), updates)},
 		{i18n.T("Settings"), "configure", titled(i18n.T("Settings"), a.settingsTab(d, c))},
@@ -239,7 +245,7 @@ func scrolled(content *qt.QWidget) *qt.QWidget {
 
 // ── Updates ──
 
-func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
+func (a *app) updatesTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	w := qt.NewQWidget2()
 	lay := qt.NewQVBoxLayout(w)
 	lay.SetContentsMargins(0, 10, 0, 0)
@@ -254,6 +260,7 @@ func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
 		install.SetEnabled(false)
 	}
 	job := jobKey(p.id, "updates")
+	allowed := false // no password needed
 	look := func() {
 		if a.jobs[job] {
 			busy(i18n.T("Installing updates … This can take a while."))
@@ -270,6 +277,8 @@ func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
 				return
 			}
 			check.SetEnabled(true)
+			allowed = u.Allowed
+			install.SetEnabled(err == nil) // always: it looks again, with fresh lists
 			switch {
 			case err != nil:
 				state.SetText(err.Error())
@@ -297,6 +306,13 @@ func (a *app) updatesTab(p *pcPage) (*qt.QWidget, func()) {
 	}
 	check = button("view-refresh", i18n.T("Check again"), "", look)
 	install = button("system-software-update", i18n.T("Install updates"), "", func() {
+		q := fmt.Sprintf(i18n.T("Are you sure you want to install the updates on %s now?"), pcName)
+		if !allowed {
+			q += "\n\n" + i18n.T("Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on.")
+		}
+		if !a.confirm(q) {
+			return
+		}
 		busy(i18n.T("Installing updates … This can take a while."))
 		a.jobs[job] = true
 		a.start(i18n.T("Install updates"), "", parent.LongAction, func(ctx context.Context) error { return a.h.Update(ctx, p.id) }, func(err error) {

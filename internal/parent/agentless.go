@@ -165,6 +165,15 @@ func (h *Household) probeChild(ctx context.Context, childID string) error {
 	return errors.Join(errs...)
 }
 
+// knownChips: what is built in is read once while the program runs.
+func (h *Household) knownChips(pc *remote.PC, id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if st := h.live[id].status; st != nil && st.Info != nil {
+		pc.CPU, pc.Graphics = st.Info.CPU, st.Info.Graphics
+	}
+}
+
 // probe queries a PC; save = also record the contact in the file (not for the load, which
 // is queried every few seconds).
 func (h *Household) probe(ctx context.Context, id string, save bool) error {
@@ -172,6 +181,7 @@ func (h *Household) probe(ctx context.Context, id string, save bool) error {
 	defer cancel()
 	var st protocol.Status
 	err := h.on(id, func(pc remote.PC, _ string) (err error) {
+		h.knownChips(&pc, id)
 		st, _, err = pc.Probe(ctx)
 		return err
 	})
@@ -253,8 +263,8 @@ func (h *Household) RemoveApp(ctx context.Context, id string, a catalog.App) err
 }
 
 func (h *Household) Updates(ctx context.Context, id string) (u remote.Updates, err error) {
-	err = h.on(id, func(pc remote.PC, pw string) (err error) {
-		u, err = pc.Updates(ctx, pw)
+	err = h.on(id, func(pc remote.PC, _ string) (err error) {
+		u, err = pc.Updates(ctx)
 		return err
 	})
 	return u, err

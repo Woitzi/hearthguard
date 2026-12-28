@@ -509,14 +509,24 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"version ":                               "Version ",
 	"Working …":                              "Läuft …",
 
-	"Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys.": "%s aus der Liste entfernen?\n\nDer Schlüssel dieses PCs bleibt dort im Konto „%s“, die Anmeldung klappt also weiterhin. Soll auch das enden, dort seine Zeile in ~/.ssh/authorized_keys löschen.",
+	"Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If updates run without a password there: sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'": "%s aus der Liste entfernen?\n\nDer Schlüssel dieses PCs bleibt dort im Konto „%s“, die Anmeldung klappt also weiterhin. Soll auch das enden, dort seine Zeile in ~/.ssh/authorized_keys löschen. Falls Updates dort ohne Passwort laufen: sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'",
+
+	// Overview of a PC, updates without a password
+	"PC":            "PC",
+	"Overview":      "Übersicht",
+	"%d threads":    "%d Threads",
+	"%s memory":     "%s Arbeitsspeicher",
+	"%d GB storage": "%d GB Speicherplatz",
+	"Are you sure you want to install the updates on %s now?": "Sind Sie sicher, dass die Updates auf %s jetzt installiert werden sollen?",
+	"Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on.": "Nur dieses erste Mal kann das Passwort des Admin-Kontos dort nötig sein. Damit wird jener PC so eingestellt, dass er genau diese eine Aktion – Updates installieren – künftig ohne Passwort erlaubt.",
 
 	// Snaps
-	"Could not be checked, please try again later: %s":                               "Ließ sich nicht prüfen, bitte später erneut versuchen: %s",
-	"The Snap service of this PC does not answer; installed snaps are missing here.": "Der Snap-Dienst dieses PCs antwortet nicht; installierte Snaps fehlen hier.",
-	"Install it anyway? (y/n) ":                                                      "Trotzdem installieren? (j/n) ",
-	"not installed":                                                                  "nicht installiert",
-	"This snap runs without confinement: it may access everything the account may.":  "Dieses Snap läuft ohne Abschottung: Es darf auf alles zugreifen, was das Konto darf.",
+	"Could not be checked: %s. \"Install updates\" looks there again and installs what it finds.":                   "Ließ sich nicht prüfen: %s. „Updates installieren“ sucht dort noch einmal und installiert, was es findet.",
+	"\n\nIf the service there is older than this app and updates run without a password, end that there yourself: ": "\n\nIst der Dienst dort älter als diese App und laufen Updates ohne Passwort, beenden Sie das dort selbst: ",
+	"The Snap service of this PC does not answer; installed snaps are missing here.":                                "Der Snap-Dienst dieses PCs antwortet nicht; installierte Snaps fehlen hier.",
+	"Install it anyway? (y/n) ": "Trotzdem installieren? (j/n) ",
+	"not installed":             "nicht installiert",
+	"This snap runs without confinement: it may access everything the account may.": "Dieses Snap läuft ohne Abschottung: Es darf auf alles zugreifen, was das Konto darf.",
 	"package %s": "Paket %s",
 
 	// Graphs of a PC

@@ -19,6 +19,7 @@ import (
 
 func (h *Household) Details(ctx context.Context, id string) (d remote.Details, err error) {
 	err = h.on(id, func(pc remote.PC, _ string) (err error) {
+		h.knownChips(&pc, id)
 		d, err = pc.Details(ctx)
 		return err
 	})

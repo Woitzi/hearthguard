@@ -351,7 +351,13 @@ func run(cmdline []string) error {
 			return nil
 		})
 	case "update":
-		return withDevice(func(id string) error { return h.Update(ctx, id) })
+		return withDevice(func(id string) error {
+			err := h.Update(ctx, id)
+			if need := (*parent.PasswordError)(nil); errors.As(err, &need) && !need.Wrong {
+				fmt.Fprintln(os.Stderr, i18n.T("Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on."))
+			}
+			return err
+		})
 	case "time":
 		return withChild(func(id string) error {
 			m, err := a.minutes(2)

@@ -52,6 +52,10 @@ func Uninstall(root string, run func(string, ...string) error, out io.Writer) er
 	}
 	try(os.Remove(path(polkitRule)))
 	try(os.Remove(path(offEntryPath)))
+	rules, _ := filepath.Glob(path(protocol.UpdaterRule) + "*") // first the permission, then the program
+	for _, f := range append(rules, path(protocol.Updater)) {
+		try(os.Remove(f))
+	}
 	if cfg.GrubPassword {
 		try(removeGrubPassword(root))
 	} else if b, _ := os.ReadFile(path(grubUserCfg)); strings.Contains(string(b), "GRUB2_PASSWORD=") {

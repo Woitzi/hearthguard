@@ -16,14 +16,14 @@ import (
 // needed rarely is in the menu "⋯".
 
 type deviceRow struct {
-	line, warn, info, off *qt.QLabel
-	emergency             *qt.QAction
-	isOff                 bool // emergency off is active
-	power, cancel         *qt.QPushButton
-	actions               *qt.QWidget
-	online                []*qt.QPushButton // need the PC to answer
-	loadPanel             *qt.QWidget
-	loads                 []meter
+	line, warn, info, specs, off *qt.QLabel
+	emergency                    *qt.QAction
+	isOff                        bool // emergency off is active
+	power, cancel                *qt.QPushButton
+	actions                      *qt.QWidget
+	online                       []*qt.QPushButton // need the PC to answer
+	loadPanel                    *qt.QWidget
+	loads                        []meter
 }
 
 // meter: one value of the load display – name, value and a thin bar.
@@ -98,19 +98,20 @@ func (a *app) deviceCard(d parent.DeviceView) (*deviceRow, *qt.QFrame) {
 	lay := qt.NewQVBoxLayout(frame.QWidget)
 	lay.SetContentsMargins(18, 14, 18, 14)
 	lay.SetSpacing(6)
-	r := &deviceRow{line: qt.NewQLabel3(""), warn: plainLabel(), info: plainLabel(), off: qt.NewQLabel3(""), loadPanel: qt.NewQWidget2()}
+	r := &deviceRow{line: qt.NewQLabel3(""), warn: plainLabel(), info: plainLabel(), specs: plainLabel(), off: qt.NewQLabel3(""), loadPanel: qt.NewQWidget2()}
 	id, name := d.ID, d.Name
 	frame.SetToolTip(i18n.T("Click for details and settings"))
 	frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
 	frame.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
 		super(ev)
 		if ev.Button() == qt.LeftButton {
-			a.openPC(id, secCPU)
+			a.openPC(id, secOverview)
 		}
 	})
 	r.line.SetWordWrap(true)
 	r.warn.SetStyleSheet("color: " + view.Blocked.Color() + ";")
 	r.info.SetStyleSheet("color: gray;")
+	r.specs.SetStyleSheet("color: gray;")
 
 	meters := qt.NewQHBoxLayout(r.loadPanel)
 	meters.SetContentsMargins(0, 8, 0, 8)
@@ -165,6 +166,7 @@ func (a *app) deviceCard(d parent.DeviceView) (*deviceRow, *qt.QFrame) {
 	}
 	actions.AddStretch()
 	lay.AddLayout(head.QLayout)
+	lay.AddWidget(r.specs.QWidget)
 	lay.AddWidget(r.info.QWidget)
 	lay.AddWidget(r.warn.QWidget)
 	lay.AddWidget(r.loadPanel)
@@ -241,6 +243,8 @@ func (a *app) updateDevice(r *deviceRow, d parent.DeviceView) {
 	r.line.SetToolTip(plain(d.Host + "\n" + ds.Error)) // details on hover
 	r.warn.SetText("⚠ " + ds.Warning)
 	r.warn.SetVisible(ds.Warning != "")
+	r.specs.SetText(ds.Specs)
+	r.specs.SetVisible(ds.Specs != "" && ds.Online)
 	r.info.SetText(ds.Info)
 	r.info.SetVisible(ds.Info != "" && ds.Online)
 	r.isOff = d.Status != nil && d.Status.EmergencyOff
