@@ -36,16 +36,22 @@ func TestForEach(t *testing.T) {
 	}
 }
 
+func TestResultText(t *testing.T) {
+	if s := (Result{Name: "pc", Err: errors.New("pc: broken")}).Text(); s != "broken" {
+		t.Error(s)
+	}
+}
+
 func TestEnsureProgram(t *testing.T) {
 	ctx := context.Background()
 	h, id, installs := debianServer(t)
-	if _, err := h.EnsureProgram(ctx, id, "nginx"); err != nil || *installs != 0 {
+	if _, err := h.EnsureProgram(ctx, id, "nginx", ""); err != nil || *installs != 0 {
 		t.Errorf("installed again: %v", err)
 	}
-	if _, err := h.EnsureProgram(ctx, id, "htop"); err != nil || *installs != 1 {
+	if _, err := h.EnsureProgram(ctx, id, "htop", ""); err != nil || *installs != 1 {
 		t.Errorf("%d %v", *installs, err)
 	}
-	if _, err := h.EnsureProgram(ctx, id, "hto"); err == nil || *installs != 1 {
+	if _, err := h.EnsureProgram(ctx, id, "hto", ""); err == nil || *installs != 1 {
 		t.Error("something similar was installed")
 	}
 }

@@ -45,7 +45,10 @@ type PC struct {
 	Host, Admin string
 	ID          string // expected DeviceID ("" = not checked)
 	Shell       func(ctx context.Context, script string) (stdout, stderr string, err error)
-	Live        func(line string) // receives the output of an update while it runs (may be nil)
+	// Root: root accepts the key as well (see AllowRoot); RootShell is Shell for root.
+	Root      bool
+	RootShell func(ctx context.Context, script string) (stdout, stderr string, err error)
+	Live      func(line string) // receives the output of an update while it runs (may be nil)
 }
 
 // asRoot defines as_root for the scripts. The password is a shell variable that is not
@@ -121,6 +124,9 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 func (p PC) root(ctx context.Context, password, body string) (string, error) {
 	if strings.ContainsAny(password, "\n\r") {
 		return "", ErrWrongPassword
+	}
+	if p.Root && p.rootWorks(ctx) {
+		return p.asRootUser().run(ctx, asRoot+body)
 	}
 	if p.ID != "" { // a different PC must not even receive the password
 		if _, err := p.run(ctx, "true"); err != nil {
@@ -442,23 +448,22 @@ echo @@end`)
 const apt = "apt-get -y -o DPkg::Lock::Timeout=60 "
 
 func (p PC) InstallApp(ctx context.Context, password string, a App) error {
-	var cmd string
+	var args string
 	switch {
 	case PackageName.MatchString(a.Package):
-		// --no-remove: never in exchange for something else
-		cmd = "sh -c 'export DEBIAN_FRONTEND=noninteractive; " + apt + "update; exec " + apt + "--no-remove install " + a.Package + "'"
+		args = "apt " + a.Package
 	case SnapName.MatchString(a.Snap):
-		cmd = "snap install " + a.Snap
-		if a.Classic {
-			cmd += " --classic"
+		if a.Classic { // as good as root: not for the helper, which everybody in the account may call
+			_, err := p.root(ctx, password, job("snap install "+a.Snap+" --classic"))
+			return err
 		}
+		args = "snap " + a.Snap
 	case a.Package+a.Snap == "" && SafeName.MatchString(a.ID) && SafeName.MatchString(a.Remote):
-		cmd = "flatpak install -y --system --noninteractive " + a.Remote + " " + a.ID
+		args = "flatpak " + a.ID + " " + a.Remote
 	default:
 		return errors.New(i18n.T("invalid program name"))
 	}
-	_, err := p.root(ctx, password, job(cmd))
-	return err
+	return p.updater(ctx, password, " get "+args)
 }
 
 func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
@@ -595,7 +600,7 @@ const (
 // The updater starts itself as a unit of its own, so that it finishes even if the
 // connection breaks, and passes on the log of that unit.
 var updaterScript = `#!/bin/sh
-# Hearthguard: installs all updates. Administrators may run it without a password, see
+# Hearthguard: installs updates and programs. Administrators may run it without a password, see
 # ` + UpdaterRule + `*; delete those files to end that.
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 ` + detect + `
@@ -622,36 +627,56 @@ run)
   if flatpaks; then step flatpak; flatpak update -y --system --noninteractive; fi
   if snaps; then step snap; snap refresh; fi
   exit 0 ;;
+install) # KIND NAME [SOURCE], only from the sources that are set up on this PC
+  LC_ALL=C DEBIAN_FRONTEND=noninteractive; export LC_ALL DEBIAN_FRONTEND
+  for x in "$3" "${4:-none}"; do # no options, paths, addresses or patterns
+    case $x in ''|[!A-Za-z0-9_]*|*[!A-Za-z0-9_.+-]*) echo "invalid name" >&2; exit 2 ;; esac
+  done
+  case $2 in
+  apt)
+    ` + apt + `update
+    # apt would take an unknown name for a pattern
+    apt-cache pkgnames "$3" | grep -qxF -e "$3" || { echo "$3: unknown package" >&2; exit 1; }
+    exec ` + apt + `--no-remove install "$3" ;; # never in exchange for something else
+  flatpak) exec flatpak install -y --system --noninteractive "$4" "$3" ;;
+  snap) exec snap install "$3" ;;
+  esac
+  exit 2 ;;
 esac
+if [ "$1" = get ]; then shift; set -- install "$@"; else set -- run; fi
 unit=hearthguard-job-$(date +%s)-$$
 journalctl -f --no-tail -o cat "_SYSTEMD_UNIT=$unit.service" 2>/dev/null &
 log=$!
-systemd-run --quiet --wait --collect --unit="$unit" /bin/sh ` + Updater + ` run >/dev/null 2>&1; rc=$?
-sleep 1 # the last lines
+systemd-run --quiet --wait --collect --unit="$unit" /bin/sh ` + Updater + ` "$@" >/dev/null 2>&1; rc=$?
+[ "$1" != run ] || sleep 1 # the last lines
 kill $log 2>/dev/null
 if [ $rc != 0 ]; then
   journalctl -u "$unit" -o cat --no-pager -n 30 | grep -v -e ^@@ -e '^[dp][lm]status:' | tail -n 15 >&2
   exit 1
 fi
-[ $pm != none ] || exit ` + strconv.Itoa(exitNoSystemUpdates) + `
+[ "$1" != run ] || [ $pm != none ] || exit ` + strconv.Itoa(exitNoSystemUpdates) + `
 `
 
 // allowed defines the functions updater and allowed (= the updater is there, current and
 // needs no password).
 var allowed = `updater() { if [ "$(id -u)" = 0 ]; then ` + Updater + ` "$@"; else sudo -n ` + Updater + ` "$@"; fi; }
-allowed() { [ "$(cat ` + Updater + ` 2>/dev/null)" = ` + Quote(strings.TrimSpace(updaterScript)) + ` ] && updater check 2>/dev/null; }
+current() { [ "$(cat ` + Updater + ` 2>/dev/null)" = ` + Quote(strings.TrimSpace(updaterScript)) + ` ]; }
+allowed() { current && updater check 2>/dev/null; }
 `
 
 // allowUpdater sets that up. sudo skips files with a dot in their name, so the rule only
 // counts once it is complete.
-var allowUpdater = `put() { as_root sh -c 'umask 077; printf "%s\n" "$1" > "$2.new" && chmod "$3" "$2.new"' sh "$1" "$2" "$3" || exit 1; }
-put ` + Quote(strings.TrimSpace(updaterScript)) + ` ` + Updater + ` 755
-as_root mv -f ` + Updater + `.new ` + Updater + ` || exit 1
+var allowUpdater = `put() { as_root sh -c 'umask 077; printf "%s\n" "$1" > "$2" && chmod "$3" "$2"' sh "$1" "$2$new" "$3" || exit 1; }
+new=.new$$ # two of these may run at the same time
+if ! current; then
+  put ` + Quote(strings.TrimSpace(updaterScript)) + ` ` + Updater + ` 755
+  as_root mv -f ` + Updater + `$new ` + Updater + ` || exit 1
+fi
 if [ "$(id -u)" != 0 ]; then
   rule=` + UpdaterRule + `$(id -u)
   put "#$(id -u) ALL=(root) NOPASSWD: ` + Updater + `" "$rule" 440
-  as_root visudo -cqf "$rule.new" >&2 || { as_root rm -f "$rule.new"; exit 1; }
-  as_root mv -f "$rule.new" "$rule" || exit 1
+  as_root visudo -cqf "$rule$new" >&2 || { as_root rm -f "$rule$new"; exit 1; }
+  as_root mv -f "$rule$new" "$rule" || exit 1
 fi
 `
 
@@ -659,9 +684,25 @@ fi
 // password is only needed the first time; from then on the PC allows it without one.
 // ErrSystemUpdates = only the programs were updated.
 func (p PC) Update(ctx context.Context, password string) error {
-	_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater")
-	if errors.Is(err, errNotAllowed) {
-		_, err = p.root(ctx, password, allowUpdater+"as_root "+Updater)
+	return p.updater(ctx, password, "")
+}
+
+func (p PC) updater(ctx context.Context, password, args string) error {
+	if p.Root && p.rootWorks(ctx) {
+		r := p.asRootUser()
+		r.Live = p.Live
+		_, err := r.run(ctx, asRoot+allowed+allowUpdater+"as_root "+Updater+args)
+		return err
 	}
+	_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater"+args)
+	if errors.Is(err, errNotAllowed) {
+		_, err = p.root(ctx, password, allowed+allowUpdater+"as_root "+Updater+args)
+	}
+	return err
+}
+
+// AllowUpdater makes the PC install updates and programs without a password from now on.
+func (p PC) AllowUpdater(ctx context.Context, password string) error {
+	_, err := p.root(ctx, password, allowed+allowUpdater)
 	return err
 }

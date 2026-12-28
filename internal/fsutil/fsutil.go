@@ -19,13 +19,14 @@ func WriteFile(path string, b []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	os.Remove(tmp) // leftover of an aborted run (its permissions would apply otherwise)
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_EXCL, mode)
+	// a name of its own: the same file may be written twice at the same time
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
 	}
-	if err := f.Chmod(mode); err != nil { // compensate for umask
+	tmp := f.Name()
+	defer os.Remove(tmp) // after a failure; otherwise it has been renamed
+	if err := f.Chmod(mode); err != nil {
 		f.Close()
 		return err
 	}

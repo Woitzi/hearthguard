@@ -71,18 +71,19 @@ eintragen. Hearthguard hinterlegt dort den SSH-Schlüssel dieses PCs und meldet 
 ## Passwörter und Sicherheit
 
 - **Ansehen braucht kein Passwort:** Übersicht, Auslastung, Programmliste und die Suche nach Updates.
-- **Änderungen brauchen das Admin-Passwort** des jeweiligen PCs. Hearthguard fragt einmal danach, behält es bis zum
-  Beenden im Arbeitsspeicher und speichert es nie.
-- **Updates** fragen höchstens einmal danach, dann nur noch „Sind Sie sicher?“ ([so funktioniert das](#updates-ohne-passwort)).
+- **Alles andere auch nicht**, sobald ein PC mit seinem Passwort verbunden wurde: Der SSH-Schlüssel genügt ([so funktioniert das](#ohne-passwort-mit-dem-ssh-schlüssel)).
 - **Ihr Haupt-PC ist der Schlüssel:** Wer dort Ihr Konto benutzen kann, kommt auch auf die verwalteten PCs.
 
-## Updates ohne Passwort
+## Ohne Passwort, mit dem SSH-Schlüssel
 
-Die Suche nach Updates braucht kein Passwort. Das Installieren fragt höchstens einmal nach dem Passwort
-des Admin-Kontos; damit legt Hearthguard dort ein festes Update-Programm ab (`/etc/hearthguard-update`) und eine sudo-Regel,
-die genau dieses Programm ohne Passwort erlaubt. Danach kommt nur noch „Sind Sie sicher?“. Wer sich an diesem Admin-Konto
-anmelden kann, kann dann Updates starten, aber sonst nichts. Rückgängig machen, auf jenem PC:
-`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'`.
+Das Passwort des Admin-Kontos ist je PC einmal nötig, normalerweise beim Verbinden. Damit hinterlegt Hearthguard den
+SSH-Schlüssel Ihres Haupt-PCs auch für `root`; die Rechte hängen also am Schlüssel, nicht am Admin-Konto. Gespeichert wird
+das Passwort nie. **Das heißt auch:** Wer Ihren Schlüssel hat, hat volle Rechte auf allen verwalteten PCs.
+
+Lässt der SSH-Server eines PCs `root` nicht mit Schlüssel anmelden, erlaubt Hearthguard dort stattdessen per sudo-Regel genau
+ein Hilfsprogramm (`/etc/hearthguard-update`), das nur Updates und Programme aus den eingerichteten Quellen installiert. Alles
+andere fragt dort weiter nach dem Passwort. Beides rückgängig machen, auf jenem PC:
+`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*; sed -i /hearthguard-root/d /root/.ssh/authorized_keys'`.
 
 > [!WARNING]
 > **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Ziel-PC
@@ -134,6 +135,10 @@ Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie an
 die Suche auch Pakete ohne Katalogeintrag, etwa `htop` oder `nginx` – selbst auf einem Server ohne Softwarecenter.
 Ein Paket, das andere brauchen, wird nicht entfernt, ebenso wenig, was der PC zum Starten und
 für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `sudo`).
+
+**Alle PCs einer Gruppe:** Im Menü „⋯“ der Gruppe stehen „Alle aktualisieren“ und „Alle neu starten“, auf der Seite eines
+Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC. Kommandozeile: `hearthguard gruppe-aktualisieren GRUPPE`,
+`gruppe-installieren GRUPPE PROGRAMM-ID`, `gruppe-neustart GRUPPE [MINUTEN]`.
 
 **Während eines Updates** zeigt die Seite, was aktualisiert wird, einen Fortschrittsbalken, den aktuellen Schritt und das
 laufende Protokoll. Sie können die Seite verlassen; das Update läuft weiter, und das Protokoll ist bei der Rückkehr da.

@@ -103,8 +103,8 @@ func TestApps(t *testing.T) {
 list) printf 'org.kde.gcompris\tGCompris\tLearning\tflathub\n' ;;
 install) echo "no space left"; exit 1 ;;
 esac`, "journalctl": "echo no space left", "dpkg-query": "printf 'installed\\tnano\\timportant\\tEditor\\ninstalled\\thtop\\toptional\\tViewer\\ninstalled\\tlibx\\toptional\\tX\\nconfig-files\\told\\toptional\\tOld\\n'",
-		"apt-mark": "echo nano; echo htop; echo old",
-		"apt-get":  `case "$*" in "-s remove needed") echo "Remv desktop [1]"; echo "Remv needed [1]" ;; "-s remove "*) echo "Remv $3 [1]" ;; esac`})
+		"apt-cache": "echo nano; echo nano-tiny", "apt-mark": "echo nano; echo htop; echo old",
+		"apt-get": `case "$*" in "-s remove needed") echo "Remv desktop [1]"; echo "Remv needed [1]" ;; "-s remove "*) echo "Remv $3 [1]" ;; esac`})
 	in, err := pc.Installed(ctx)
 	apps, packages := in.Flatpaks, in.Packages
 	if err != nil || len(apps) != 1 || apps[0] != (App{ID: "org.kde.gcompris", Name: "GCompris", Description: "Learning", Remote: "flathub"}) ||
@@ -119,6 +119,9 @@ esac`, "journalctl": "echo no space left", "dpkg-query": "printf 'installed\\tna
 	}
 	if err := pc.InstallApp(ctx, "geheim", App{Package: "nano"}); err != nil || !strings.Contains(log(), "--no-remove install nano\n") {
 		t.Errorf("%v %s", err, log())
+	}
+	if err := pc.InstallApp(ctx, "geheim", App{Package: "nano.+"}); err == nil || strings.Contains(log(), "install nano.+") {
+		t.Errorf("pattern accepted: %v", err)
 	}
 	if err := pc.RemoveApp(ctx, "geheim", App{Package: "g++"}); err != nil || !strings.Contains(log(), "Timeout=60 remove g++\n") {
 		t.Errorf("%v %s", err, log())

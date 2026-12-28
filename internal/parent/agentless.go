@@ -44,6 +44,7 @@ func (e *PasswordError) Error() string {
 func (h *Household) SetPassword(deviceID, password string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	delete(h.rootTried, deviceID)
 	if h.passwords == nil {
 		h.passwords = map[string]string{}
 	}
@@ -79,7 +80,14 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 	if d.SSH { // the ID of the others belongs to the service, which checks it itself
 		pc.ID = d.ID
 	}
-	err := fn(pc, password)
+	pc.Root = d.Root
+	err := h.openRoot(&pc, d, password)
+	if err == nil {
+		err = fn(pc, password)
+	}
+	if errors.Is(err, remote.ErrPassword) && d.Root {
+		h.setRoot(id, false) // the key was removed there; the next password sets it up again
+	}
 	wrong := errors.Is(err, remote.ErrWrongPassword)
 	if wrong {
 		h.mu.Lock()
@@ -264,6 +272,61 @@ func remoteApp(a catalog.App) remote.App {
 func (h *Household) InstallApp(ctx context.Context, id string, a catalog.App) error {
 	return h.on(id, func(pc remote.PC, pw string) error {
 		return pc.InstallApp(ctx, pw, remoteApp(a))
+	})
+}
+
+// PasswordNotice: what a password is used for besides the action itself; belongs to every
+// question for one.
+var PasswordNotice = i18n.T("With it, Hearthguard stores its SSH key for root there and does not ask again. If root cannot log in there, it allows installing updates and programs without a password instead.")
+
+// EndPasswords uses the password given with SetPassword to set the PC up so that it does not
+// ask for one again: for nothing, or, if root cannot log in there, for installing.
+func (h *Household) EndPasswords(ctx context.Context, id string) error {
+	return h.on(id, func(pc remote.PC, pw string) error {
+		if pc.Root {
+			return nil // on has done it
+		}
+		return pc.AllowUpdater(ctx, pw)
+	})
+}
+
+// openRoot stores this PC's key for root, once per password that was entered.
+func (h *Household) openRoot(pc *remote.PC, d Device, password string) error {
+	if d.Root || !d.SSH || password == "" || pc.Shell != nil && pc.RootShell == nil {
+		return nil
+	}
+	h.mu.Lock()
+	tried := h.rootTried[d.ID]
+	if h.rootTried == nil {
+		h.rootTried = map[string]bool{}
+	}
+	h.rootTried[d.ID] = true
+	h.mu.Unlock()
+	if tried {
+		return nil
+	}
+	key, err := PublicKey()
+	if err != nil {
+		return nil // the action itself reports what is wrong
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // several logins
+	defer cancel()
+	if err = pc.AllowRoot(ctx, password, key); err != nil {
+		if errors.Is(err, remote.ErrWrongPassword) || errors.Is(err, remote.ErrKeyLeft) {
+			return err
+		}
+		return nil // then sudo and the password remain
+	}
+	pc.Root = true
+	return h.setRoot(d.ID, true)
+}
+
+func (h *Household) setRoot(id string, on bool) error {
+	return h.change(func() error {
+		if d := h.device(id); d != nil {
+			d.Root = on
+		}
+		return nil
 	})
 }
 

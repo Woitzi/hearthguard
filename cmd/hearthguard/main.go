@@ -41,6 +41,9 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
+  hearthguard update-group GROUP          install updates on all PCs of a group
+  hearthguard install-group GROUP PROGRAM-ID  install a program where it is missing
+  hearthguard restart-group GROUP [MINUTES]   restart all PCs of a group (in 5 min)
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
@@ -52,7 +55,7 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard setup-command               show the command for a new managed PC
   hearthguard language auto|de|en         language of the app and the command line
 
-CHILD/DEVICE: name, ID or (for devices) address.
+CHILD/GROUP/DEVICE: name, ID or (for devices) address.
 `)
 
 func main() {
@@ -67,6 +70,7 @@ var german = map[string]string{
 	"kind-neu": "add-child", "kind-weg": "remove-child", "regeln": "rules", "zeit": "time",
 	"geraet-neu": "add-device", "geraet-weg": "remove-device", "sperren": "lock", "freigeben": "unlock",
 	"aus": "shutdown", "neustart": "restart", "aus-abbrechen": "cancel-shutdown", "konsole": "console", "einrichten": "setup-command",
+	"gruppe-aktualisieren": "update-group", "gruppe-installieren": "install-group", "gruppe-neustart": "restart-group",
 	"verbinden": "connect", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
@@ -168,7 +172,7 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs"}, cmd) {
+	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "update-group", "install-group"}, cmd) {
 		limit = parent.LongAction
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -316,7 +320,7 @@ func run(cmdline []string) error {
 			if err != nil {
 				return err
 			}
-			app, err := h.FindProgram(ctx, id, want)
+			app, err := h.FindProgram(ctx, id, want, "")
 			if err != nil {
 				return err
 			}
@@ -360,10 +364,33 @@ func run(cmdline []string) error {
 					fmt.Println(l)
 				}
 			})
-			if need := (*parent.PasswordError)(nil); errors.As(err, &need) && !need.Wrong {
-				fmt.Fprintln(os.Stderr, i18n.T("Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on."))
-			}
 			return err
+		})
+	case "update-group", "install-group", "restart-group":
+		return withChild(func(id string) error {
+			action := func(ctx context.Context, id string) (string, error) {
+				return i18n.T("updated"), h.Update(ctx, id, nil)
+			}
+			switch cmd {
+			case "install-group":
+				key, err := a.at(2)
+				if err != nil {
+					return err
+				}
+				action = func(ctx context.Context, id string) (string, error) { return h.EnsureProgram(ctx, id, key, "") }
+			case "restart-group":
+				m := 5
+				if len(a) > 2 {
+					var err error
+					if m, err = a.minutes(2); err != nil || m < 0 {
+						return cmpErr(err, i18n.T("minutes must be 0 or more"))
+					}
+				}
+				action = func(ctx context.Context, id string) (string, error) {
+					return fmt.Sprintf(i18n.T("restarts in %d minutes"), m), h.Restart(ctx, id, m)
+				}
+			}
+			return forGroup(h, id, action)
 		})
 	case "time":
 		return withChild(func(id string) error {
@@ -429,6 +456,55 @@ func run(cmdline []string) error {
 }
 
 // readPassword reads a password from the terminal without showing it.
+// forGroup runs an action on all PCs of a group, prints the results and asks for missing
+// passwords afterwards.
+func forGroup(h *parent.Household, groupID string, action func(ctx context.Context, id string) (string, error)) error {
+	var ids []string
+	for _, c := range h.Children() {
+		for _, d := range c.Devices {
+			if c.ID == groupID {
+				ids = append(ids, d.ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return errors.New(i18n.T("no PC in this group"))
+	}
+	failed := 0
+	print := func(r parent.Result) {
+		mark := "✓"
+		if r.Err != nil {
+			failed++
+			mark = "✗"
+		}
+		fmt.Printf("%s %s: %s\n", mark, r.Name, r.Text())
+	}
+	for len(ids) > 0 {
+		results := h.ForEach(context.Background(), ids, action, func(r parent.Result) {
+			if need := (*parent.PasswordError)(nil); !errors.As(r.Err, &need) {
+				print(r)
+			}
+		})
+		ids = nil
+		for _, r := range results {
+			need := (*parent.PasswordError)(nil)
+			if !errors.As(r.Err, &need) {
+				continue
+			}
+			if pw, err := readPassword(need); err != nil || pw == "" {
+				print(r)
+			} else {
+				h.SetPassword(need.DeviceID, pw)
+				ids = append(ids, r.DeviceID)
+			}
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf(i18n.T("%d PCs reported an error."), failed)
+	}
+	return nil
+}
+
 func readPassword(e *parent.PasswordError) (string, error) {
 	stty := func(arg string) error {
 		c := exec.Command("stty", arg)
@@ -454,6 +530,7 @@ func readPassword(e *parent.PasswordError) (string, error) {
 	if e.Wrong {
 		fmt.Fprintln(os.Stderr, i18n.T("That password was refused."))
 	}
+	fmt.Fprintln(os.Stderr, parent.PasswordNotice)
 	fmt.Fprintf(os.Stderr, i18n.T("Password of %s on %s: "), e.Admin, e.Device)
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	fmt.Fprintln(os.Stderr)

@@ -71,18 +71,19 @@ Hearthguard stores this PC's SSH key in that account; from then on it logs in wi
 ## Passwords and security
 
 - **Looking needs no password:** overview, load, the program list and the search for updates.
-- **Changes need the admin password** of that PC. Hearthguard asks once, keeps it in memory until it is closed and
-  never saves it.
-- **Updates** ask for it once at most, after that only "Are you sure?" ([how this works](#updates-without-a-password)).
+- **Neither does anything else**, once a PC was connected with its password: the SSH key is enough ([how this works](#no-password-just-the-ssh-key)).
 - **Your main PC is the key:** whoever can use your account there can log in to the managed PCs.
 
-## Updates without a password
+## No password, just the SSH key
 
-Looking for updates needs no password. Installing them asks for the admin account's password
-once at most; with it, Hearthguard stores a fixed update program there (`/etc/hearthguard-update`) and a sudo rule that
-allows exactly this program without a password. After that only "Are you sure?" is asked. Anyone who can log in to that
-admin account can then start updates, but nothing else. To undo it, run this on that PC:
-`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'`.
+The admin account's password is needed once per PC, normally when connecting it. With it, Hearthguard stores the SSH key of
+your main PC for `root` as well, so the rights belong to the key, not to the admin account. The password is never saved.
+**This also means:** whoever has your key has full rights on all managed PCs.
+
+If the SSH server of a PC does not let `root` log in with a key, Hearthguard uses a sudo rule there instead that allows exactly
+one helper program (`/etc/hearthguard-update`), which only installs updates and programs from the sources set up there.
+Everything else keeps asking for the password on that PC. To undo both, run this on that PC:
+`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*; sed -i /hearthguard-root/d /root/.ssh/authorized_keys'`.
 
 > [!WARNING]
 > **Do not use agent versions 0.5.0 and 0.6.0:** their program-start lock could freeze the managed PC
@@ -133,6 +134,10 @@ PC itself; only preview pictures and the icons of snaps are loaded from the inte
 Snap Store) by the main PC when you look at them. On Debian and Ubuntu the search also finds packages
 without a catalog entry, such as `htop` or `nginx` – even on a server without a software center. A package that others need is not removed, nor is anything the PC needs to
 start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`).
+
+**All PCs of a group:** the "⋯" menu of a group has "Update all" and "Restart all", the page of a program has "On all
+PCs". A window shows the result of each PC. Command line: `hearthguard update-group GROUP`,
+`install-group GROUP PROGRAM-ID`, `restart-group GROUP [MINUTES]`.
 
 **During an update** the page shows what is being updated, a progress bar, the current step and the log as it is
 written. You may leave the page; the update continues and the log is there when you come back.

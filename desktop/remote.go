@@ -17,6 +17,7 @@ import (
 // askPassword asks for the password of an admin account; false = cancelled.
 func (a *app) askPassword(e *parent.PasswordError) bool {
 	text := fmt.Sprintf(i18n.T("Password of %s on %s (kept until Hearthguard is closed, never saved):"), e.Admin, e.Device)
+	text += "\n\n" + parent.PasswordNotice
 	if e.Wrong {
 		text = i18n.T("That password was refused.") + "\n" + text
 	}
@@ -57,7 +58,7 @@ func (a *app) connectDialog() {
 		combo.AddItem(c.Name)
 	}
 	if !a.form(i18n.T("Connect PC (SSH)"), func(f *qt.QFormLayout) {
-		hint := qt.NewQLabel3(i18n.T("Nothing is installed on that PC. Hearthguard only stores this PC's key in the admin account there. SSH must be enabled – run this once in a terminal there:<br>") +
+		hint := qt.NewQLabel3(i18n.T("Hearthguard stores this PC's key in the admin account there and, with the password, for root as well: then nothing needs a password any more. No service is installed. SSH must be enabled – run this once in a terminal there:<br>") +
 			"<code>sudo systemctl enable --now sshd</code>")
 		hint.SetWordWrap(true)
 		f.AddRowWithWidget(hint.QWidget)
@@ -75,14 +76,18 @@ func (a *app) connectDialog() {
 	}
 	askpass, _ := os.Executable()
 	ho, ad, pw, group := host.Text(), admin.Text(), pass.Text(), children[max(combo.CurrentIndex(), 0)].ID
-	a.doHint(i18n.T("Connect PC (SSH)"), "", func(ctx context.Context) error {
-		if err := parent.EnsureAccess(ctx, ho, ad, pw, askpass); err != nil {
-			return err
-		}
-		id, err := a.h.AddSSHDevice(ctx, ho, ad, group)
-		if err == nil && pw != "" {
-			a.h.SetPassword(id, pw)
+	var id string
+	a.start(i18n.T("Connect PC (SSH)"), "", actionTime, func(ctx context.Context) (err error) {
+		if err = parent.EnsureAccess(ctx, ho, ad, pw, askpass); err == nil {
+			id, err = a.h.AddSSHDevice(ctx, ho, ad, group)
 		}
 		return err
-	}, nil)
+	}, func(err error) {
+		if err != nil || pw == "" { // without a password the first installation asks for it
+			return
+		}
+		// on its own: the PC is connected, whatever comes of this
+		a.h.SetPassword(id, pw)
+		a.doHint(i18n.T("Allow access without a password"), "", func(ctx context.Context) error { return a.h.EndPasswords(ctx, id) }, nil)
+	})
 }

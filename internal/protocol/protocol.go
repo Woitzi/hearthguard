@@ -211,12 +211,14 @@ type Load struct {
 	VRAMTotal uint64  `json:"vram_total,omitempty"`
 }
 
-// Updater is the program on the PC that installs the updates, UpdaterRule the start of the
-// files (one per administrator) that allow it without a password. It takes nothing from its
-// caller, so the permission is good for nothing else.
+// Updater is the program on the PC that installs updates and programs, UpdaterRule the start of the
+// files (one per administrator) that allow it without a password. From its
+// caller it only takes the name of a program and which of the PC's own sources has it.
 const (
 	Updater     = "/etc/hearthguard-update"
 	UpdaterRule = "/etc/sudoers.d/zz-hearthguard-update-"
-	// RemoveUpdater: command that takes the permission back
-	RemoveUpdater = "sudo sh -c 'rm -f " + Updater + " " + UpdaterRule + "*'"
+	// RootKeyMark ends the lines with Hearthguard's key in root's authorized_keys.
+	RootKeyMark = "hearthguard-root"
+	// RemoveUpdater: command that takes all these permissions back
+	RemoveUpdater = "sudo sh -c 'rm -f " + Updater + " " + UpdaterRule + "*; sed -i /" + RootKeyMark + "/d /root/.ssh/authorized_keys'"
 )

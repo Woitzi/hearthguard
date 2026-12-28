@@ -34,7 +34,7 @@ Feste Sicherheitsregeln für beide, eine Folge der blockierten PCs mit 0.5.0/0.6
 Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noch Zeitregeln brauchen ✔; Updates und Flatpak-Programme aus der Ferne ✔; Koppeln per Code; Programme über apt und Snaps ✔ (die Suche findet alle Pakete, auch ohne Katalog); Programme über dnf; Sperren und Abriegeln ohne Dienst.
 
 ### Büro verwalten **[fest, 28.12.]**, in dieser Reihenfolge
-1. **Gruppenaktionen:** Updates, Programme und Neustart für alle PCs einer Gruppe, mit einem Ergebnis je PC. Ein PC, der nicht antwortet, hält die anderen nicht auf.
+1. **Gruppenaktionen** ✔: Updates, Programme und Neustart für alle PCs einer Gruppe, mit einem Ergebnis je PC. Ein PC, der nicht antwortet, hält die anderen nicht auf.
 2. **Programmprofile:** eine benannte Programmliste je Gruppe (z. B. „Büro-Standard“); Hearthguard zeigt je PC, was fehlt, und installiert es. Es entfernt nichts von selbst.
 3. **Warnungen:** Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, PC lange nicht gesehen.
 4. **Benutzerkonten:** anlegen, sperren, Passwort zurücksetzen. Das Konto, mit dem Hearthguard sich anmeldet, und das letzte Admin-Konto lassen sich nicht sperren.

@@ -99,7 +99,7 @@ func TestAptUpdates(t *testing.T) {
 // The password is needed once; afterwards exactly this one program runs without it.
 func TestUpdateWithoutPassword(t *testing.T) {
 	ctx := context.Background()
-	pc, log := local(t, "secret", nil)
+	pc, log := local(t, "secret", map[string]string{"apt-cache": "echo nano"})
 	pc = on(pc, "dnf")
 	if err := pc.Update(ctx, ""); !errors.Is(err, ErrPassword) {
 		t.Fatal(err)
@@ -126,6 +126,21 @@ printf '#!/bin/sh\nif [ "$1 $2" = "-n %s" ]; then shift; exec "$@"; fi\nexec "%s
 	}
 	if err := pc.Update(ctx, ""); err != nil || strings.Count(log(), "dnf -y --refresh upgrade") < 2 {
 		t.Errorf("%v %s", err, log())
+	}
+	if err := pc.InstallApp(ctx, "", App{Package: "nano"}); err != nil || !strings.Contains(log(), "--no-remove install nano\n") {
+		t.Errorf("%v %s", err, log())
+	}
+	before := log()
+	for _, args := range []string{"apt -oX=y", "apt /tmp/x.deb", "apt 'a b'", "apt ''", "flatpak org.x.Y --from", "flatpak org.x.Y https://x", "snap --dangerous", "pip x"} {
+		if _, err := pc.run(ctx, "sudo -n "+Updater+" install "+args); err == nil {
+			t.Errorf("accepted %s", args)
+		}
+	}
+	if l := strings.TrimPrefix(log(), before); strings.Contains(l, "\napt-get") || strings.Contains(l, "\nflatpak") || strings.Contains(l, "\nsnap") {
+		t.Error(l)
+	}
+	if err := pc.RemoveApp(ctx, "", App{Package: "nano"}); !errors.Is(err, ErrPassword) {
+		t.Errorf("removing still needs it: %v", err)
 	}
 	if err := pc.CancelPower(ctx, ""); !errors.Is(err, ErrPassword) {
 		t.Errorf("everything else still needs it: %v", err)

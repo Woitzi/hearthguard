@@ -345,6 +345,14 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	if x.Installed {
 		label, symbol = i18n.T("Remove"), "edit-delete"
 	}
+	gone := false // the page may vanish while a question is open
+	working := func() {
+		if gone {
+			return
+		}
+		act.SetEnabled(false)
+		act.SetText(i18n.T("Working …"))
+	}
 	act = button(symbol, label, i18n.T("For all accounts of that PC"), func() {
 		q := fmt.Sprintf(i18n.T("Install %s on %s?"), x.Name, pcName)
 		if x.Classic {
@@ -356,8 +364,7 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 		if !a.confirm(q) {
 			return
 		}
-		act.SetEnabled(false)
-		act.SetText(i18n.T("Working …"))
+		working()
 		a.startJob(p.id, x.Key(), label+": "+x.Name, &job{}, func(ctx context.Context, _ func(string)) error {
 			if x.Installed {
 				return a.h.RemoveApp(ctx, p.id, x)
@@ -366,13 +373,16 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 		})
 	})
 	if a.jobs[jobKey(p.id, x.Key())] != nil {
-		act.SetEnabled(false)
-		act.SetText(i18n.T("Working …"))
+		working()
 	}
 	head := qt.NewQHBoxLayout2()
 	head.SetSpacing(14)
 	head.AddWidget(logo.QWidget)
 	head.AddLayout2(titles.QLayout, 1)
+	if _, c, ok := a.find(p.id); ok && len(c.Devices) > 1 && !x.Classic {
+		head.AddWidget(button("network-workgroup", i18n.T("On all PCs"), i18n.T("Install on all PCs of the group that do not have it yet"),
+			func() { a.installEverywhere(p.id, x, working) }).QWidget)
+	}
 	head.AddWidget(act.QWidget)
 	lay.AddLayout(head.QLayout)
 
@@ -391,7 +401,6 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	lay.AddStretch()
 	area := scrolled(w)
 
-	gone := false
 	area.OnDestroyed(func() { gone = true })
 	if x.Package != "" && x.Description == "" { // not from the catalog
 		go func() {

@@ -59,6 +59,8 @@ type Device struct {
 	// SSH: managed over plain SSH with the admin account, nothing is installed there (see
 	// agentless.go). Time rules need the agent and do not apply.
 	SSH bool `json:"ssh,omitempty"`
+	// Root: root there accepts this PC's key, so nothing needs a password.
+	Root bool `json:"root,omitempty"`
 }
 
 // live: last state and last error of a device (in memory only). The load comes separately
@@ -107,6 +109,7 @@ type Household struct {
 	passwords  map[string]string
 	chips      map[string]remote.Chips  // by device ID; what is built in
 	chipsTried map[string]bool          // PCs with the service that were asked for them
+	rootTried  map[string]bool          // PCs where AllowRoot was attempted
 	iconLocks  sync.Map                 // device ID → *sync.Mutex
 	pc         func(d Device) remote.PC // nil = real ssh; replaced in tests
 }
@@ -711,7 +714,9 @@ func (h *Household) setShutdown(ctx context.Context, deviceID string, at *time.T
 	if err != nil {
 		return err
 	}
-	return h.SyncChild(ctx, childID)
+	// only this PC: whether the others answer has nothing to do with it
+	_, err = h.syncOnce(ctx, childID, []string{deviceID})
+	return err
 }
 
 // ── Distribution ──

@@ -33,7 +33,7 @@ Fixed safety rules for both, a consequence of the frozen PCs with 0.5.0/0.6.0:
 Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only needed for time rules ✔; updates and Flatpak programs remotely ✔; pairing by code; apt programs and snaps ✔ (the search finds all packages, also without a catalog); dnf programs; lock and lockdown without the service.
 
 ### Managing an office **[fixed, 28 Dec]**, in this order
-1. **Group actions:** updates, programs and restart for all PCs of a group, with a result per PC. A PC that does not answer does not hold up the others.
+1. **Group actions** ✔: updates, programs and restart for all PCs of a group, with a result per PC. A PC that does not answer does not hold up the others.
 2. **Program profiles:** a named list of programs per group (e.g. "Office standard"); Hearthguard shows what is missing on each PC and installs it. It never removes anything by itself.
 3. **Warnings:** storage almost full, security updates waiting, restart overdue, service crashed, PC not seen for a long time.
 4. **User accounts:** create, lock, reset the password. The account Hearthguard logs in with and the last admin account cannot be locked.

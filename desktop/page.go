@@ -365,9 +365,6 @@ func (a *app) updatesTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	check = button("view-refresh", i18n.T("Check again"), "", look)
 	install = button("system-software-update", i18n.T("Install updates"), "", func() {
 		q := fmt.Sprintf(i18n.T("Are you sure you want to install the updates on %s now?"), pcName)
-		if !found.Allowed {
-			q += "\n\n" + i18n.T("Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on.")
-		}
 		if !a.confirm(q) {
 			return
 		}

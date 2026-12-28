@@ -63,6 +63,9 @@ var de = map[string]string{
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
+  hearthguard update-group GROUP          install updates on all PCs of a group
+  hearthguard install-group GROUP PROGRAM-ID  install a program where it is missing
+  hearthguard restart-group GROUP [MINUTES]   restart all PCs of a group (in 5 min)
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
@@ -74,7 +77,7 @@ var de = map[string]string{
   hearthguard setup-command               show the command for a new managed PC
   hearthguard language auto|de|en         language of the app and the command line
 
-CHILD/DEVICE: name, ID or (for devices) address.
+CHILD/GROUP/DEVICE: name, ID or (for devices) address.
 `: `Hearthguard – Programm für den Haupt-PC
 
   hearthguard status                      alle Geräte abgleichen und anzeigen
@@ -92,6 +95,9 @@ CHILD/DEVICE: name, ID or (for devices) address.
   hearthguard programme GERÄT [SUCHE]     Programme auflisten oder suchen (Flatpak, apt, Snap)
   hearthguard installieren GERÄT PROGRAMM-ID | programm-weg GERÄT PROGRAMM-ID
   hearthguard updates GERÄT | aktualisieren GERÄT  Updates anzeigen oder installieren
+  hearthguard gruppe-aktualisieren GRUPPE Updates auf allen PCs einer Gruppe installieren
+  hearthguard gruppe-installieren GRUPPE PROGRAMM-ID  Programm installieren, wo es fehlt
+  hearthguard gruppe-neustart GRUPPE [MINUTEN]  alle PCs einer Gruppe neu starten (in 5 Min)
   hearthguard not-aus GERÄT|alle          alle Sperren bis auf Weiteres aufheben
   hearthguard not-aus-ende GERÄT|alle     Regeln wieder einschalten
   hearthguard geraet-weg GERÄT [erzwingen]  Gerät freigeben und entfernen
@@ -103,7 +109,7 @@ CHILD/DEVICE: name, ID or (for devices) address.
   hearthguard einrichten                  Befehl für einen neuen Ziel-PC zeigen
   hearthguard sprache auto|de|en          Sprache von App und Kommandozeile
 
-KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
+KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 `,
 	"Error:": "Fehler:",
 	"too few arguments – run \"hearthguard\" without arguments for help":                          "zu wenige Angaben – siehe „hearthguard“ ohne Angaben",
@@ -429,8 +435,8 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Password of %s on %s: ":                                                                    "Passwort von %s auf %s: ",
 	"That password was refused.":                                                                "Dieses Passwort wurde abgelehnt.",
 	"Connect PC (SSH)":                                                                          "PC verbinden (SSH)",
-	"Nothing is installed on that PC. Hearthguard only stores this PC's key in the admin account there. SSH must be enabled – run this once in a terminal there:<br>": "Auf dem PC wird nichts installiert. Hearthguard hinterlegt dort nur den Schlüssel dieses PCs beim Admin-Konto. SSH muss eingeschaltet sein – dort einmal im Terminal ausführen:<br>",
-	"Screen time and warnings need the Hearthguard service instead: \"Set up PC\".":                                                                                   "Für Bildschirmzeit und Vorwarnungen braucht es stattdessen den Hearthguard-Dienst: „PC einrichten“.",
+	"Hearthguard stores this PC's key in the admin account there and, with the password, for root as well: then nothing needs a password any more. No service is installed. SSH must be enabled – run this once in a terminal there:<br>": "Hearthguard hinterlegt den Schlüssel dieses PCs im dortigen Admin-Konto und mit dem Passwort auch für root: Danach braucht nichts mehr ein Passwort. Ein Dienst wird nicht installiert. SSH muss eingeschaltet sein – dort einmal im Terminal ausführen:<br>",
+	"Screen time and warnings need the Hearthguard service instead: \"Set up PC\".": "Für Bildschirmzeit und Vorwarnungen braucht es stattdessen den Hearthguard-Dienst: „PC einrichten“.",
 	"Install":           "Installieren",
 	"Install %s on %s?": "%s auf %s installieren?",
 	"Remove %s from %s? It is closed there without saving if it is running.": "%s von %s entfernen? Läuft es dort gerade, wird es ohne Speichern beendet.",
@@ -509,7 +515,7 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"version ":                               "Version ",
 	"Working …":                              "Läuft …",
 
-	"Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If updates run without a password there: ": "%s aus der Liste entfernen?\n\nDer Schlüssel dieses PCs bleibt dort im Konto „%s“, die Anmeldung klappt also weiterhin. Soll auch das enden, dort seine Zeile in ~/.ssh/authorized_keys löschen. Falls Updates dort ohne Passwort laufen: ",
+	"Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If you gave Hearthguard the password there, the key also opens root's account. This command on that PC takes that back: ": "%s aus der Liste entfernen?\n\nDer Schlüssel dieses PCs bleibt dort im Konto „%s“, die Anmeldung klappt also weiterhin. Soll auch das enden, dort seine Zeile in ~/.ssh/authorized_keys löschen. Haben Sie Hearthguard dort das Passwort gegeben, öffnet der Schlüssel auch das Konto root. Dieser Befehl auf jenem PC nimmt das zurück: ",
 
 	// Overview of a PC, updates without a password
 	"PC":            "PC",
@@ -518,7 +524,6 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"%s memory":     "%s Arbeitsspeicher",
 	"%d GB storage": "%d GB Speicherplatz",
 	"Are you sure you want to install the updates on %s now?": "Sind Sie sicher, dass die Updates auf %s jetzt installiert werden sollen?",
-	"Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on.": "Nur dieses erste Mal kann das Passwort des Admin-Kontos dort nötig sein. Damit wird jener PC so eingestellt, dass er genau diese eine Aktion – Updates installieren – künftig ohne Passwort erlaubt.",
 
 	// Progress of updates
 	"Step %d of %d":          "Schritt %d von %d",
@@ -545,9 +550,31 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Available": "Verfügbar",
 	"This PC has no program catalog. It needs Flatpak with Flathub, or the software center of Debian or Ubuntu.": "Dieser PC hat keinen Programmkatalog. Nötig ist Flatpak mit Flathub oder das Softwarecenter von Debian oder Ubuntu.",
 	"This PC has no program catalog to browse, but the search finds all its packages.":                           "Dieser PC hat keinen Programmkatalog zum Stöbern, aber die Suche findet alle seine Pakete.",
-	"The Snap Store does not answer.": "Der Snap Store antwortet nicht.",
-	"was already installed":           "war schon installiert",
-	"installed":                       "installiert",
+	"The Snap Store does not answer.":  "Der Snap Store antwortet nicht.",
+	"Close":                            "Schließen",
+	"Result":                           "Ergebnis",
+	"What has been started continues.": "Was gestartet wurde, läuft weiter.",
+	"is already running":               "läuft bereits",
+	"%d PCs reported an error.":        "%d PCs haben einen Fehler gemeldet.",
+	"Update all":                       "Alle aktualisieren",
+	"Install the updates on all %d PCs of \"%s\"? They are not restarted.": "Updates auf allen %d PCs von „%s“ installieren? Neu gestartet wird dabei nicht.",
+	"updated":     "aktualisiert",
+	"Restart all": "Alle neu starten",
+	"Restart all %d PCs of \"%s\" in 5 minutes? The users are warned.": "Alle %d PCs von „%s“ in 5 Minuten neu starten? Die Benutzer werden vorgewarnt.",
+	"restarts in 5 minutes":               "startet in 5 Minuten neu",
+	"restarts in %d minutes":              "startet in %d Minuten neu",
+	"Install %s on all %d PCs of \"%s\"?": "%s auf allen %d PCs von „%s“ installieren?",
+	"On all PCs":                          "Auf allen PCs",
+	"Install on all PCs of the group that do not have it yet": "Auf allen PCs der Gruppe installieren, die es noch nicht haben",
+	"With it, Hearthguard stores its SSH key for root there and does not ask again. If root cannot log in there, it allows installing updates and programs without a password instead.": "Damit hinterlegt Hearthguard dort seinen SSH-Schlüssel für root und fragt danach nicht mehr. Kann root sich dort nicht anmelden, erlaubt es stattdessen das Installieren von Updates und Programmen ohne Passwort.",
+	"Allow access without a password":                               "Zugriff ohne Passwort erlauben",
+	"the SSH server there does not allow root to log in with a key": "der SSH-Server dort lässt root nicht mit Schlüssel anmelden",
+	"this PC's SSH key is not readable":                             "der SSH-Schlüssel dieses PCs ist nicht lesbar",
+	"This PC's key may have stayed in root's account there, although logging in with it did not work. To remove it, run this on that PC:": "Der Schlüssel dieses PCs ist dort vielleicht im Konto root geblieben, obwohl die Anmeldung damit nicht klappte. Zum Entfernen auf jenem PC ausführen:",
+	"no PC in this group": "kein PC in dieser Gruppe",
+	"left out: updates or programs are being installed there": "ausgelassen: Dort werden gerade Updates oder Programme installiert",
+	"was already installed":                                   "war schon installiert",
+	"installed":                                               "installiert",
 	"This snap runs without confinement. Please install it on the page of that PC.": "Dieser Snap läuft ohne Abschottung. Bitte auf der Seite dieses PCs installieren.",
 	"%s stays: without it this PC might no longer start or be reachable.":           "%s bleibt: Ohne dieses Paket startet dieser PC vielleicht nicht mehr oder ist nicht mehr erreichbar.",
 	"Saved":                          "Ersparnis",

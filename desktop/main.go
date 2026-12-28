@@ -572,6 +572,10 @@ func (a *app) newCard(c parent.ChildView) *qt.QWidget {
 			a.doHint(i18n.T("Rename group"), "", func(context.Context) error { return a.h.RenameChild(id, n) }, nil)
 		}
 	})
+	if len(c.Devices) > 0 { // the card is rebuilt when PCs come or go
+		a.groupMenu(more, id)
+		more.AddSeparator()
+	}
 	k.remove = more.AddAction2(qt.QIcon_FromTheme("list-remove"), i18n.T("Remove group"))
 	k.remove.OnTriggered(func() {
 		if a.confirm(i18n.T("Remove \"") + name + i18n.T("\"?")) {
@@ -723,7 +727,7 @@ func (a *app) uninstallAll() {
 func (a *app) removeDevice(id, name string) {
 	q := name + i18n.T(": remove this device? The managed PC is released (no more rules).")
 	if d, _, ok := a.find(id); ok && d.SSH {
-		q = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If updates run without a password there: "), name, d.Admin) + protocol.RemoveUpdater
+		q = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If you gave Hearthguard the password there, the key also opens root's account. This command on that PC takes that back: "), name, d.Admin) + protocol.RemoveUpdater
 	}
 	if !a.confirm(q) {
 		return

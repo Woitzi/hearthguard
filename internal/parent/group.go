@@ -22,6 +22,14 @@ type Result struct {
 	Err            error
 }
 
+// Text of the result, without the name of the PC, which errors usually start with.
+func (r Result) Text() string {
+	if r.Err != nil {
+		return strings.TrimPrefix(r.Err.Error(), r.Name+": ")
+	}
+	return r.Note
+}
+
 // maxParallel: updates of many PCs share one internet connection.
 const maxParallel = 4
 
@@ -65,10 +73,14 @@ func (h *Household) deviceName(id string) string {
 }
 
 // FindProgram looks for a program by its Key, first in the catalog of the PC, then in
-// everything else it can install.
-func (h *Household) FindProgram(ctx context.Context, id, key string) (catalog.App, error) {
+// everything else it can install. If several sources have it, the one called source is
+// preferred ("" = any).
+func (h *Household) FindProgram(ctx context.Context, id, key, source string) (catalog.App, error) {
 	wanted := func(p catalog.App) bool { return p.Key() == key }
 	apps, _, err := h.Programs(ctx, id, nil)
+	if i := slices.IndexFunc(apps, func(p catalog.App) bool { return wanted(p) && p.Remote == source }); i >= 0 {
+		return apps[i], nil
+	}
 	if i := slices.IndexFunc(apps, wanted); i >= 0 {
 		return apps[i], nil
 	}
@@ -83,8 +95,8 @@ func (h *Household) FindProgram(ctx context.Context, id, key string) (catalog.Ap
 }
 
 // EnsureProgram installs a program unless the PC has it already; made for ForEach.
-func (h *Household) EnsureProgram(ctx context.Context, id, key string) (string, error) {
-	a, err := h.FindProgram(ctx, id, key)
+func (h *Household) EnsureProgram(ctx context.Context, id, key, source string) (string, error) {
+	a, err := h.FindProgram(ctx, id, key, source)
 	switch {
 	case err != nil:
 		return "", err
