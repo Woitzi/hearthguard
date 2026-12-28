@@ -471,4 +471,10 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"<p>2. Then <b>Connect PC (SSH)</b> – overview, updates, programs and shutting down, without installing anything there.</p>": "<p>2. Dann <b>PC verbinden (SSH)</b> – Übersicht, Updates, Programme und Ausschalten, ohne dort etwas zu installieren.</p>",
 	"<p>For screen time: <b>Set up PC</b> – installs the Hearthguard service on the managed PC over SSH.</p>":                    "<p>Für Bildschirmzeit: <b>PC einrichten</b> – installiert den Hearthguard-Dienst über SSH auf dem Ziel-PC.</p>",
 	"%w\nStore the key there once: ssh-copy-id %s@%s":                                                                            "%w\nDen Schlüssel dort einmal hinterlegen: ssh-copy-id %s@%s",
+	"screen time is switched off in this version":                                                                                "die Bildschirmzeit ist in dieser Version ausgeschaltet",
+	"Is it switched off or disconnected?":                                                                                        "Ist er ausgeschaltet oder vom Netz getrennt?",
+	"Add group":                                                                                                                  "Gruppe hinzufügen",
+	"Name of the group, e.g. Family:":                                                                                            "Name der Gruppe, z. B. Familie:",
+	"Please add a group first.":                                                                                                  "Bitte zuerst eine Gruppe hinzufügen.",
+	"<h3>Welcome to Hearthguard</h3><p>1. <b>Add group</b> – e.g. family or office.</p><p>2. <b>Connect PC (SSH)</b> – overview, updates, programs and shutting down, without installing anything there.</p>": "<h3>Willkommen bei Hearthguard</h3><p>1. <b>Gruppe hinzufügen</b> – z. B. Familie oder Büro.</p><p>2. <b>PC verbinden (SSH)</b> – Übersicht, Updates, Programme und Ausschalten, ohne dort etwas zu installieren.</p>",
 }

@@ -44,6 +44,9 @@ type ChildState struct {
 }
 
 func Child(v parent.ChildView) ChildState {
+	if v.NoScreenTime {
+		return ChildState{} // just a group of PCs
+	}
 	if v.Rules.Office {
 		return ChildState{Headline: i18n.T("Office"), Detail: i18n.T("no time rules, usage times are not recorded")}
 	}
@@ -190,7 +193,7 @@ func Tooltip(children []parent.ChildView) string {
 	}
 	lines := []string{"Hearthguard"}
 	for _, c := range children {
-		lines = append(lines, c.Name+": "+Child(c).Headline)
+		lines = append(lines, strings.TrimSuffix(c.Name+": "+Child(c).Headline, ": "))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -231,10 +234,14 @@ func Notices(prev, cur []parent.ChildView) []Notice {
 		if ok && p.Remaining > 0 && c.Remaining == 0 && !c.Blocked && !c.OutsideWindow {
 			out = append(out, Notice{i18n.T("Time is up"), c.Name + i18n.T(" has used up today's screen time.")})
 		}
+		lost := i18n.T("The rules still apply there; is it switched off or disconnected?")
+		if c.NoScreenTime {
+			lost = i18n.T("Is it switched off or disconnected?")
+		}
 		for _, d := range c.Devices {
 			if p, ok := devBefore[d.ID]; ok && p.Err == "" && p.Status != nil && d.Err != "" {
 				out = append(out, Notice{i18n.T("Device not reachable"), d.Name + " (" + c.Name + i18n.T(") is not responding. ") +
-					i18n.T("The rules still apply there; is it switched off or disconnected?")})
+					lost})
 			}
 		}
 	}

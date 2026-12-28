@@ -122,3 +122,14 @@ func TestGerman(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// With the screen time switched off a group is just its name.
+func TestNoScreenTime(t *testing.T) {
+	c := parent.ChildView{Child: parent.Child{Name: "Mia"}, NoScreenTime: true, Blocked: true}
+	if s := Child(c); s != (ChildState{}) {
+		t.Errorf("%+v", s)
+	}
+	if got := Tooltip([]parent.ChildView{c}); got != "Hearthguard\nMia" {
+		t.Errorf("%q", got)
+	}
+}

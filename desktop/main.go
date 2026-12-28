@@ -40,23 +40,24 @@ const (
 // All fields are used only on the Qt main thread (background work reports back through
 // mainthread.Start).
 type app struct {
-	h        *parent.Household
-	win      *qt.QMainWindow
-	scroll   *qt.QScrollArea
-	tray     *qt.QSystemTrayIcon
-	retry    *qt.QTimer // catches up on a postponed rebuild
-	lockIcon *qt.QIcon
-	openIcon *qt.QIcon
-	cards    map[string]*card
-	layout   string // view.Layout of the content currently shown
-	prev     []parent.ChildView
-	syncing  bool
-	polling  bool            // load is being queried right now
-	expanded map[string]bool // devices whose load panel is expanded
-	running  int             // parent actions in the background
-	restart  bool            // start again after quitting (new language)
-	trayHint bool            // the "keeps running in the background" hint was already shown
-	shot     string          // for tests only: picture of the window after the first sync
+	h           *parent.Household
+	win         *qt.QMainWindow
+	scroll      *qt.QScrollArea
+	tray        *qt.QSystemTrayIcon
+	retry       *qt.QTimer // catches up on a postponed rebuild
+	lockIcon    *qt.QIcon
+	openIcon    *qt.QIcon
+	cards       map[string]*card
+	layout      string // view.Layout of the content currently shown
+	prev        []parent.ChildView
+	syncing     bool
+	polling     bool            // load is being queried right now
+	expanded    map[string]bool // devices whose load panel is expanded
+	running     int             // parent actions in the background
+	restart     bool            // start again after quitting (new language)
+	serviceActs []*qt.QAction   // toolbar entries that only concern the Hearthguard service
+	trayHint    bool            // the "keeps running in the background" hint was already shown
+	shot        string          // for tests only: picture of the window after the first sync
 }
 
 type card struct {
@@ -198,19 +199,29 @@ func (a *app) build() {
 	tb := a.win.AddToolBarWithTitle(i18n.T("Actions"))
 	tb.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
 	tb.SetMovable(false)
+	const always, screenTime, service = 0, 1, 2 // when an entry is shown
 	for _, t := range []struct {
 		text, icon string
 		fn         func()
+		show       int
 	}{
-		{i18n.T("EMERGENCY OFF (all)"), "process-stop", a.emergencyOffAll},
-		{i18n.T("Refresh"), "view-refresh", a.syncNow},
-		{i18n.T("Add child / office"), "list-add-user", func() { a.addGroupDialog(false) }},
-		{i18n.T("Connect PC (SSH)"), "network-connect", a.connectDialog},
-		{i18n.T("Add device"), "list-add", a.addDeviceDialog},
-		{i18n.T("Set up PC"), "preferences-system-time", a.installDialog},
-		{i18n.T("Uninstall all"), "edit-delete", a.uninstallAll},
+		{i18n.T("EMERGENCY OFF (all)"), "process-stop", a.emergencyOffAll, service},
+		{i18n.T("Refresh"), "view-refresh", a.syncNow, always},
+		{addGroupText(), "list-add-user", func() { a.addGroupDialog(false) }, always},
+		{i18n.T("Connect PC (SSH)"), "network-connect", a.connectDialog, always},
+		{i18n.T("Add device"), "list-add", a.addDeviceDialog, screenTime},
+		{i18n.T("Set up PC"), "preferences-system-time", a.installDialog, screenTime},
+		{i18n.T("Uninstall all"), "edit-delete", a.uninstallAll, service},
 	} {
-		tb.AddAction2(qt.QIcon_FromTheme(t.icon), t.text).OnTriggered(t.fn)
+		act := tb.AddAction2(qt.QIcon_FromTheme(t.icon), t.text)
+		act.OnTriggered(t.fn)
+		switch {
+		case t.show == service: // only while a PC has the service
+			act.SetVisible(false)
+			a.serviceActs = append(a.serviceActs, act)
+		case t.show == screenTime && !a.h.ScreenTime:
+			act.SetVisible(false)
+		}
 	}
 
 	a.scroll = qt.NewQScrollArea2()
@@ -412,6 +423,13 @@ func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context)
 
 func (a *app) render() {
 	children := a.h.Children()
+	hasService := false
+	for _, c := range children {
+		hasService = hasService || slices.ContainsFunc(c.Devices, func(d parent.DeviceView) bool { return !d.SSH })
+	}
+	for _, act := range a.serviceActs {
+		act.SetVisible(hasService)
+	}
 	if key := view.Layout(children); key != a.layout {
 		// Rebuilding deletes the old buttons. While a dialog or drop-down list is open,
 		// one of them may be "in use" (the dialog runs inside its click signal) – then
@@ -455,8 +473,13 @@ func (a *app) rebuild(children []parent.ChildView) {
 		hint.SetWordWrap(true)
 		list.AddWidget(hint.QWidget)
 		choice := qt.NewQHBoxLayout2()
-		choice.AddWidget(button("go-home", i18n.T("At home – screen time for children"), "", func() { a.addGroupDialog(false) }).QWidget)
-		choice.AddWidget(button("applications-office", i18n.T("In the office – no time limits"), "", func() { a.addGroupDialog(true) }).QWidget)
+		if !a.h.ScreenTime {
+			hint.SetText(i18n.T("<h3>Welcome to Hearthguard</h3><p>1. <b>Add group</b> – e.g. family or office.</p><p>2. <b>Connect PC (SSH)</b> – overview, updates, programs and shutting down, without installing anything there.</p>"))
+			choice.AddWidget(button("list-add", addGroupText(), "", func() { a.addGroupDialog(true) }).QWidget)
+		} else {
+			choice.AddWidget(button("go-home", i18n.T("At home – screen time for children"), "", func() { a.addGroupDialog(false) }).QWidget)
+			choice.AddWidget(button("applications-office", i18n.T("In the office – no time limits"), "", func() { a.addGroupDialog(true) }).QWidget)
+		}
 		choice.AddStretch()
 		list.AddLayout(choice.QLayout)
 	}
@@ -503,6 +526,10 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 
 	buttons := qt.NewQHBoxLayout2()
 	times := []int{15, 30, 60, -15}
+	if c.NoScreenTime { // just a group of PCs
+		k.headline.Hide()
+		k.detail.Hide()
+	}
 	office := c.Rules.Office
 	if office { // no time rules
 		times = nil
@@ -868,8 +895,23 @@ func minutesBox(val int) *qt.QSpinBox {
 	return sp
 }
 
+func addGroupText() string {
+	if parent.ScreenTimeEnabled {
+		return i18n.T("Add child / office")
+	}
+	return i18n.T("Add group")
+}
+
 // addGroupDialog asks: at home (a child with screen time) or in the office (no time rules)?
 func (a *app) addGroupDialog(office bool) {
+	if !a.h.ScreenTime { // only a name
+		var ok bool
+		name := qt.QInputDialog_GetText4(a.win.QWidget, title, i18n.T("Name of the group, e.g. Family:"), qt.QLineEdit__Normal, "", &ok)
+		if ok {
+			a.do(addGroupText(), func(context.Context) error { _, err := a.h.AddOffice(name); return err }, nil)
+		}
+		return
+	}
 	name := qt.NewQLineEdit2()
 	home, work := qt.NewQRadioButton3(i18n.T("At home – screen time for children")), qt.NewQRadioButton3(i18n.T("In the office – no time limits"))
 	limit := minutesBox(90)

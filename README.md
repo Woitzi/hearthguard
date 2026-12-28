@@ -64,6 +64,9 @@ account to manage. Hearthguard installs everything else itself.
 
 ## With or without the service
 
+> **Screen time is switched off at the moment** and does not appear in the app. The code is still there
+> (`ScreenTimeEnabled` in `internal/parent/defaults.go`).
+
 | | **Connect PC (SSH)** | **Set up PC** |
 |---|---|---|
 | On the managed PC | nothing is installed, only this PC's key in the admin account | the Hearthguard service |

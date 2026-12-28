@@ -26,6 +26,11 @@ func SystemZone() string {
 	return ""
 }
 
+// ScreenTimeEnabled is the one switch for the screen time: time limits, bedtime, "Lock
+// now", play times and setting up the service they need. It is off for now; the code stays
+// and is still tested. true brings everything back in the app and on the command line.
+const ScreenTimeEnabled = false
+
 // OpenDefault opens the household at ~/.config/hearthguard/household.json with this PC's
 // time zone (tz empty = automatic).
 func OpenDefault(tz string, t Transport) (*Household, error) {
@@ -43,7 +48,9 @@ func OpenDefault(tz string, t Transport) (*Household, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Open(filepath.Join(dir, "hearthguard", "household.json"), loc, t)
+	h, err := Open(filepath.Join(dir, "hearthguard", "household.json"), loc, t)
+	h.ScreenTime = ScreenTimeEnabled
+	return h, err
 }
 
 // FindChild finds a child by ID or name (case-insensitive). If several match, that is an

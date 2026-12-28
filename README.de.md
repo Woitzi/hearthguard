@@ -64,6 +64,9 @@ Zielkonto eintragen. Den Rest installiert Hearthguard selbst.
 
 ## Mit oder ohne Dienst
 
+> **Die Bildschirmzeit ist zurzeit ausgeschaltet** und in der App nicht zu sehen. Der Code ist noch da
+> (`ScreenTimeEnabled` in `internal/parent/defaults.go`).
+
 | | **PC verbinden (SSH)** | **PC einrichten** |
 |---|---|---|
 | Auf dem Ziel-PC | nichts installiert, nur der Schlüssel dieses PCs beim Admin-Konto | der Hearthguard-Dienst |

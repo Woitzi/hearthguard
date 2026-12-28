@@ -90,6 +90,10 @@ type Household struct {
 	T    Transport
 	Now  func() time.Time
 
+	// ScreenTime: false = time limits, bedtime, locking and play times are switched off
+	// everywhere (see ScreenTimeEnabled). The stored rules are kept.
+	ScreenTime bool
+
 	// GameLookup: game name for a Steam AppID (nil = ask the Steam store).
 	GameLookup func(appID string) (string, error)
 
@@ -105,7 +109,7 @@ type Household struct {
 }
 
 func Open(path string, loc *time.Location, t Transport) (*Household, error) {
-	h := &Household{Path: path, Loc: loc, T: t, Now: time.Now, live: map[string]live{}, lookedUp: map[string]time.Time{}}
+	h := &Household{Path: path, Loc: loc, T: t, Now: time.Now, ScreenTime: true, live: map[string]live{}, lookedUp: map[string]time.Time{}}
 	return h, h.load()
 }
 
@@ -127,6 +131,7 @@ type ChildView struct {
 	Blocked    bool
 	// OutsideWindow: currently outside the allowed time window
 	OutsideWindow bool
+	NoScreenTime  bool // switched off in the whole program
 	Devices       []DeviceView
 	Games         map[string]int // today: game name → seconds
 }
@@ -148,8 +153,10 @@ func (h *Household) Children() []ChildView {
 	now, day := h.today()
 	var out []ChildView
 	for _, c := range h.d.Children {
-		v := ChildView{Child: *c, Blocked: c.BlockedDay == day, Games: map[string]int{},
-			LimitToday: c.Rules.LimitSeconds + c.Bonus[day]}
+		rules := h.rules(c)
+		v := ChildView{Child: *c, Blocked: c.BlockedDay == day && !rules.Office, Games: map[string]int{},
+			LimitToday: rules.LimitSeconds + c.Bonus[day], NoScreenTime: !h.ScreenTime}
+		v.Rules = rules
 		v.Bonus = maps.Clone(c.Bonus)
 		v.Key = nil // secret – stays in the core
 		devs := h.devicesOf(c.ID)
@@ -158,7 +165,7 @@ func (h *Household) Children() []ChildView {
 			for app, sec := range d.Games[day] {
 				v.Games[h.gameName(app)] += sec
 			}
-			dv := DeviceView{Device: *d, Err: h.live[d.ID].err, NoTimeRules: d.SSH && !c.Rules.Office}
+			dv := DeviceView{Device: *d, Err: h.live[d.ID].err, NoTimeRules: d.SSH && !rules.Office}
 			dv.Totals = maps.Clone(d.Totals)
 			dv.Games = map[string]map[string]int{}
 			for day, g := range d.Games {
@@ -171,14 +178,14 @@ func (h *Household) Children() []ChildView {
 				if st.GameAppID != "" {
 					dv.Game = h.gameName(st.GameAppID)
 				}
-				if !c.Rules.Office {
+				if !rules.Office {
 					dv.PeerWarning = h.peerWarning(d, devs, now)
 				}
 			}
 			v.Devices = append(v.Devices, dv)
 		}
-		v.Remaining = protocol.Remaining(c.Rules, c.Bonus[day], v.Blocked, v.UsedToday, now)
-		v.OutsideWindow = protocol.WindowRemaining(c.Rules.From, c.Rules.Until, now) == 0
+		v.Remaining = protocol.Remaining(rules, c.Bonus[day], v.Blocked, v.UsedToday, now)
+		v.OutsideWindow = protocol.WindowRemaining(rules.From, rules.Until, now) == 0
 		out = append(out, v)
 	}
 	return out
@@ -209,6 +216,15 @@ func (h *Household) peerWarning(d *Device, devs []*Device, now time.Time) string
 		return ""
 	}
 	return i18n.T("receives nothing from ") + strings.Join(deaf, ", ") + i18n.T(" – check the firewall (UDP 47474) or network")
+}
+
+// rules: the rules that apply right now. With the screen time switched off, everything is
+// treated like an office group, so no PC keeps enforcing limits nobody can see any more.
+func (h *Household) rules(c *Child) protocol.ChildRules {
+	if !h.ScreenTime {
+		return protocol.ChildRules{Office: true, LimitSeconds: 24 * 60 * 60}
+	}
+	return c.Rules
 }
 
 func (h *Household) child(id string) *Child {
@@ -329,9 +345,15 @@ func (h *Household) withChild(ctx context.Context, id string, fn func(*Child) er
 	return h.SyncChild(ctx, id)
 }
 
+// ErrScreenTimeOff: the screen time is switched off in this version.
+var ErrScreenTimeOff = errors.New(i18n.T("screen time is switched off in this version"))
+
 // withTimeRules is withChild for time rules, which office groups do not have.
 func (h *Household) withTimeRules(ctx context.Context, id string, fn func(*Child)) error {
 	return h.withChild(ctx, id, func(c *Child) error {
+		if !h.ScreenTime {
+			return ErrScreenTimeOff
+		}
 		if c.Rules.Office {
 			return errors.New(i18n.T("office groups have no time rules"))
 		}
@@ -350,7 +372,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	h.mu.Lock()
 	h.refresh()
 	c := h.child(childID)
-	ok, office := c != nil, c != nil && c.Rules.Office
+	ok, office := c != nil, c != nil && h.rules(c).Office
 	h.mu.Unlock()
 	if !ok {
 		return ErrNotFound
@@ -716,7 +738,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 		}
 		now, day := h.today()
 		protocol.PruneDays(c.Bonus, now)
-		seq := h.nextSeq(now)
+		seq, rules := h.nextSeq(now), h.rules(c)
 		devs := slices.DeleteFunc(h.devicesOf(childID), func(d *Device) bool { return d.SSH })
 		if len(c.Key) == 0 {
 			c.Key = make([]byte, 32)
@@ -729,16 +751,16 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 			if d.ShutdownAt != nil && now.Sub(*d.ShutdownAt) > 10*time.Minute {
 				d.ShutdownAt = nil // expired, the device was off
 			}
-			want := protocol.Desired{ParentTime: now, TimeZone: h.Loc.String(), Rules: c.Rules,
+			want := protocol.Desired{ParentTime: now, TimeZone: h.Loc.String(), Rules: rules,
 				Bonus: maps.Clone(c.Bonus), BlockedDay: c.BlockedDay, ShutdownAt: d.ShutdownAt, Restart: d.Restart,
 				Peers: map[string]map[string]int{}, Own: map[string]int{day: d.Totals[day]},
 				GroupKey: c.Key, PeerHosts: map[string][]string{}}
-			if c.Rules.Office { // no usage times, so nothing to sync between the PCs
+			if rules.Office { // no usage times, so nothing to sync between the PCs
 				want.Own, want.GroupKey, want.PeerHosts = nil, nil, nil
 			}
 			peers := map[string]int{}
 			for _, o := range devs {
-				if o != d && !c.Rules.Office {
+				if o != d && !rules.Office {
 					peers[o.ID] = o.Totals[day]
 					want.Peers[o.ID] = map[string]int{day: o.Totals[day]}
 					want.PeerHosts[o.ID] = append([]string{o.Host}, o.Addrs...)
@@ -793,7 +815,7 @@ func (h *Household) syncOnce(ctx context.Context, childID string, only []string)
 			l.status, l.err = &st, ""
 			h.live[d.ID] = l
 			d.LastSeen, d.Version, d.Addrs = now, st.Version, st.Addrs
-			if c := h.child(childID); c != nil && c.Rules.Office {
+			if c := h.child(childID); c != nil && h.rules(c).Office {
 				st.Totals, st.GamesToday = nil, nil
 			}
 			for day, sec := range st.Totals { // totals never go down (lost state ≠ new time)

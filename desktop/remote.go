@@ -46,7 +46,7 @@ func (a *app) loggedIn(id string) string {
 func (a *app) connectDialog() {
 	children := a.prev
 	if len(children) == 0 {
-		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("Please add a child or an office first."))
+		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("Please add a group first."))
 		return
 	}
 	host, admin, pass := qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2()
@@ -68,9 +68,11 @@ func (a *app) connectDialog() {
 		f.AddRow3(i18n.T("Admin account:"), admin.QWidget)
 		f.AddRow3(i18n.T("Password:"), pass.QWidget)
 		f.AddRow3(i18n.T("Belongs to:"), combo.QWidget)
-		note := qt.NewQLabel3(i18n.T("Screen time and warnings need the Hearthguard service instead: \"Set up PC\"."))
-		note.SetWordWrap(true)
-		f.AddRowWithWidget(note.QWidget)
+		if a.h.ScreenTime {
+			note := qt.NewQLabel3(i18n.T("Screen time and warnings need the Hearthguard service instead: \"Set up PC\"."))
+			note.SetWordWrap(true)
+			f.AddRowWithWidget(note.QWidget)
+		}
 	}) {
 		return
 	}

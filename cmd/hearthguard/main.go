@@ -68,6 +68,27 @@ var german = map[string]string{
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
 
+// screenTimeCommands only exist while the screen time is switched on.
+var screenTimeCommands = []string{"add-child", "rules", "time", "lock", "unlock", "add-device", "setup-command"}
+
+// helpText leaves out the commands that are switched off.
+func helpText() string {
+	var b strings.Builder
+	for line := range strings.Lines(usage) {
+		if f := strings.Fields(line); !parent.ScreenTimeEnabled && len(f) > 1 && f[0] == "hearthguard" {
+			cmd := f[1]
+			if en, ok := german[cmd]; ok {
+				cmd = en
+			}
+			if slices.Contains(screenTimeCommands, cmd) {
+				continue
+			}
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
 // args reads the arguments of a command; missing ones are reported as an error.
 type args []string
 
@@ -92,12 +113,15 @@ func (a args) minutes(i int) (int, error) {
 
 func run(cmdline []string) error {
 	if len(cmdline) == 0 || slices.Contains([]string{"help", "-h", "--help"}, cmdline[0]) {
-		fmt.Print(usage)
+		fmt.Print(helpText())
 		return nil
 	}
 	cmd, a := cmdline[0], args(cmdline)
 	if en, ok := german[cmd]; ok {
 		cmd = en
+	}
+	if !parent.ScreenTimeEnabled && slices.Contains(screenTimeCommands, cmd) {
+		return parent.ErrScreenTimeOff
 	}
 	if cmd == "language" {
 		l, err := a.at(1)
@@ -387,7 +411,7 @@ func cmpErr(err error, msg string) error {
 func printStatus(h *parent.Household) {
 	for _, c := range h.Children() {
 		s := view.Child(c)
-		fmt.Printf("%s: %s\n", c.Name, strings.Trim(s.Headline+" – "+s.Detail, " –"))
+		fmt.Println(strings.TrimSuffix(c.Name+": "+strings.Trim(s.Headline+" – "+s.Detail, " –"), ": "))
 		if s.Games != "" {
 			fmt.Println("  " + s.Games)
 		}
