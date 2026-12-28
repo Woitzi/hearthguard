@@ -53,6 +53,7 @@ type app struct {
 	fresh    []func()        // refresh the values on it
 	layout   string          // view.Layout of the content currently shown
 	auto     *qt.QAction     // "Start at login" in the tray menu
+	span     int             // of the graphs on the page of a PC, index of parent.Spans
 	prev     []parent.ChildView
 	syncing  bool
 	polling  bool               // load is being queried right now
@@ -120,6 +121,7 @@ func main() {
 	poll.OnTimeout(func() { a.pollLoads(nil) })
 	poll.Start(int(loadPoll / time.Millisecond))
 	qt.QApplication_Exec()
+	a.h.SaveHistories()
 	if a.restart {
 		a.tray.Hide()
 		os.Setenv("LANGUAGE", sysLanguage) // "Automatic" needs the original value
@@ -271,6 +273,9 @@ func (a *app) syncNow() {
 				})
 			}
 		})
+		ctx, cancel = context.WithTimeout(context.Background(), syncInterval)
+		a.h.RecordAll(ctx)
+		cancel()
 		if a.h.LookupGameNames() {
 			mainthread.Start(a.render)
 		}

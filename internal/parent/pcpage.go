@@ -30,12 +30,15 @@ func (h *Household) Details(ctx context.Context, id string) (d remote.Details, e
 	return d, err
 }
 
-// Sample reads the current values for the graphs.
+// Sample reads the current values for the graphs and adds them to the history.
 func (h *Household) Sample(ctx context.Context, id string) (s remote.Sample, err error) {
 	err = h.on(id, func(pc remote.PC, _ string) (err error) {
 		s, err = pc.Sample(ctx)
 		return err
 	})
+	if err == nil {
+		h.record(id, s)
+	}
 	return s, err
 }
 

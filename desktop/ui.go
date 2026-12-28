@@ -101,17 +101,9 @@ func newSection(page *qt.QVBoxLayout, caption, note string) *section {
 
 type row struct {
 	frame            *qt.QFrame
-	line             *qt.QFrame // above it, nil for the first one
 	lay              *qt.QHBoxLayout
 	texts            *qt.QVBoxLayout
 	text, sub, value *qt.QLabel
-}
-
-func (r *row) setVisible(on bool) {
-	r.frame.SetVisible(on)
-	if r.line != nil {
-		r.line.SetVisible(on)
-	}
 }
 
 func (r *row) setSub(text string) {
@@ -123,10 +115,10 @@ func (r *row) setSub(text string) {
 func (s *section) add(icon, text, sub string) *row {
 	r := &row{frame: qt.NewQFrame2(), text: plainLabel(), sub: plainLabel(), value: plainLabel()}
 	if s.count > 0 {
-		r.line = qt.NewQFrame2()
-		r.line.SetStyleSheet(lineStyle)
-		r.line.SetFixedHeight(1)
-		s.rows.AddWidget(r.line.QWidget)
+		line := qt.NewQFrame2()
+		line.SetStyleSheet(lineStyle)
+		line.SetFixedHeight(1)
+		s.rows.AddWidget(line.QWidget)
 	}
 	s.count++
 	r.frame.SetStyleSheet(rowStyle)
@@ -208,6 +200,15 @@ func (s *section) toggle(icon, text, sub string, on bool, fn func(on bool) bool)
 	return r
 }
 
+// ink is the text color of a widget, more or less transparent. It has to be a copy: the
+// palette hands out the color all texts of the program use.
+func ink(w *qt.QWidget, alpha int) *qt.QColor {
+	c := qt.NewQColor10(w.Palette().ColorWithCr(qt.QPalette__Text))
+	c.GoGC()
+	c.SetAlpha(alpha)
+	return c
+}
+
 // newSwitch is a checkbox that looks like a switch.
 func newSwitch(on bool) *qt.QCheckBox {
 	const w, h = 42, 24
@@ -218,8 +219,7 @@ func newSwitch(on bool) *qt.QCheckBox {
 	sw.OnHitButton(func(func(*qt.QPoint) bool, *qt.QPoint) bool { return true })
 	sw.OnPaintEvent(func(func(*qt.QPaintEvent), *qt.QPaintEvent) {
 		pal := sw.Palette()
-		track, x := pal.ColorWithCr(qt.QPalette__Text), 3
-		track.SetAlpha(90)
+		track, x := ink(sw.QWidget, 90), 3
 		if sw.IsChecked() {
 			track, x = pal.ColorWithCr(qt.QPalette__Highlight), w-h+3
 		}

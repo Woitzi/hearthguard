@@ -115,6 +115,9 @@ type Household struct {
 	chips      map[string]remote.Chips  // by device ID; what is built in
 	chipsTried map[string]bool          // PCs with the service that were asked for them
 	rootTried  map[string]bool          // PCs where AllowRoot was attempted
+	histories  map[string]*history      // by device ID, see history.go
+	histPause  map[string]time.Time     // no attempt to record before
+	histFiles  sync.Mutex               // held while writing or deleting them; before mu
 	iconLocks  sync.Map                 // device ID → *sync.Mutex
 	pc         func(d Device) remote.PC // nil = real ssh; replaced in tests
 }
@@ -414,6 +417,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 		return fmt.Errorf(i18n.T("agent %s would record usage times – update it first with \"Set up PC\""), st.Version)
 	}
 	oldChild := ""
+	var replaced []string
 	err = h.change(func() error {
 		if h.child(childID) == nil {
 			return ErrNotFound
@@ -424,7 +428,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 			if !d.SSH || d.Host != host {
 				return false
 			}
-			admin = d.Admin
+			admin, replaced = d.Admin, append(replaced, d.ID)
 			return true
 		})
 		if d := h.device(st.DeviceID); d != nil {
@@ -447,6 +451,9 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	})
 	if err != nil {
 		return err
+	}
+	for _, old := range replaced {
+		h.moveHistory(old, st.DeviceID)
 	}
 	err = h.SyncChild(ctx, childID)
 	if oldChild != "" && oldChild != childID {
@@ -488,6 +495,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 		return err
 	}
 	if removed.SSH { // nothing of Hearthguard is there
+		h.dropHistory(id)
 		return nil
 	}
 	if _, err := h.call(ctx, removed.Host, protocol.Request{Seq: seq, DeviceID: id, Release: true}); err != nil && !force {
@@ -500,6 +508,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 		})
 		return fmt.Errorf(i18n.T("device not reachable, not removed (use force to remove it anyway): %w"), err)
 	}
+	h.dropHistory(id)
 	return h.SyncChild(ctx, removed.ChildID) // other devices forget its time
 }
 
@@ -578,6 +587,9 @@ func (h *Household) uninstall(ctx context.Context, id string) (childID string, e
 		h.d.Devices = slices.DeleteFunc(h.d.Devices, func(d *Device) bool { return d.ID == id })
 		return nil
 	})
+	if err == nil {
+		h.dropHistory(id)
+	}
 	return childID, err
 }
 

@@ -143,6 +143,10 @@ für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `su
 Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC. Kommandozeile: `hearthguard gruppe-aktualisieren GRUPPE`,
 `gruppe-installieren GRUPPE PROGRAMM-ID`, `gruppe-neustart GRUPPE [MINUTEN]`.
 
+**Auslastung im Verlauf:** Auf der Seite eines PCs zeigen kleine Kurven Prozessor, Arbeitsspeicher, Netzwerk, Grafikkarte und
+Speicherplatz über 10 Minuten, 24 Stunden, 7 oder 30 Tage. Die Werte speichert der Haupt-PC
+(`~/.config/hearthguard/history`), solange Hearthguard dort läuft; Lücken heißen, dass nicht gemessen wurde.
+
 **Programmprofile:** Ein Profil ist eine Liste von Programmen, die die PCs einer Gruppe haben sollen. „Büro-Standard“,
 „Homeoffice“, „Lernen“ und „Kreativ“ sind schon da und lassen sich ändern. Unter „Programmprofile“ werden sie
 zusammengestellt und per Schalter den Gruppen zugeordnet. Auf der Seite der Gruppe zeigt Hearthguard je PC, was fehlt, und installiert es; neue PCs der Gruppe bekommen

@@ -142,6 +142,10 @@ start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`
 PCs". A window shows the result of each PC. Command line: `hearthguard update-group GROUP`,
 `install-group GROUP PROGRAM-ID`, `restart-group GROUP [MINUTES]`.
 
+**Load over time:** on the page of a PC, small graphs show CPU, memory, network, graphics card and storage over 10 minutes,
+24 hours, 7 or 30 days. The main PC stores the values (`~/.config/hearthguard/history`) while Hearthguard runs there;
+a gap means that nothing was measured.
+
 **Program profiles:** a profile is a list of programs that the PCs of a group should have. "Office standard", "Working from
 home", "Learning" and "Creative" are there from the start and can be changed. Under "Program profiles" you put them
 together and switch them on for your groups. On the page of the group, Hearthguard shows what is missing on each PC and installs it; new PCs

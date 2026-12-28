@@ -38,7 +38,7 @@ type pcPage struct {
 	root                       *qt.QWidget
 	section                    int // the one that is shown
 	open                       func(section int)
-	rows                       [sections]*row // that lead to the sections
+	usage                      *usage
 	name                       *qt.QLabel
 	state, specs, warn, reason *qt.QLabel
 	planned, power             *section
@@ -52,9 +52,6 @@ type pcPage struct {
 	closed                     bool                                 // the page was left; late answers are ignored
 	problem                    string                               // why the PC does not answer
 }
-
-// value shows a value next to the name of a section.
-func (p *pcPage) value(section int, v string) { p.rows[section].value.SetText(v) }
 
 // fail shows why the values stay away (nil = they arrive again).
 func (p *pcPage) fail(err error) {
@@ -130,7 +127,7 @@ func (a *app) openPC(id string, section int) {
 		secUpdates:  titled(i18n.T("Updates"), updates),
 		secSettings: titled(i18n.T("Settings"), a.settingsTab(d, c)),
 		secInfo: p.mon.overviewPage(func(section int) {
-			if section != secGPU || !p.rows[secGPU].frame.IsHidden() { // graphics card without values
+			if section != secGPU || !p.usage.gpu.frame.IsHidden() { // graphics card without values
 				p.open(section)
 			}
 		}),
@@ -205,18 +202,12 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 	p.planned.action("dialog-cancel", i18n.T("Cancel"), "", func() { a.cancelShutdown(id) })
 
 	open := func(s *section, section int, icon, text, sub string) {
-		p.rows[section] = s.open(icon, text, sub, func() { p.open(section) })
+		s.open(icon, text, sub, func() { p.open(section) })
 	}
 	s := newSection(page, i18n.T("Manage"), "")
 	open(s, secPrograms, "system-software-install", i18n.T("Programs"), i18n.T("Search, install and remove programs on this PC"))
 	open(s, secUpdates, "system-software-update", i18n.T("Updates"), i18n.T("Check for updates and install them"))
-	s = newSection(page, i18n.T("Usage"), "")
-	open(s, secCPU, "cpu", i18n.T("CPU"), "")
-	open(s, secMemory, "memory", i18n.T("Memory"), "")
-	open(s, secGPU, "video-display", i18n.T("Graphics card"), "")
-	open(s, secStorage, "drive-harddisk", i18n.T("Storage"), "")
-	open(s, secNetwork, "network-wired", i18n.T("Network"), "")
-	p.rows[secGPU].setVisible(false) // until the PC reports one
+	p.usage = a.usageTiles(page, id, func(section int) { p.open(section) })
 
 	p.power = newSection(page, i18n.T("Power"), "")
 	for _, x := range []struct {
@@ -264,6 +255,11 @@ func (a *app) updatePage(p *pcPage, d parent.DeviceView) {
 	p.specs.SetVisible(ds.Specs != "" && ds.Online)
 	p.warn.SetText("⚠ " + ds.Warning)
 	p.warn.SetVisible(ds.Warning != "")
+	if d.Status != nil && ds.Online {
+		for _, b := range view.Storage(d.Status.Info) {
+			p.usage.disk.setNow(percent(float64(b.Percent)))
+		}
+	}
 	planned := ds.Shutdown != ""
 	p.off.text.SetText(ds.Shutdown)
 	p.planned.box.SetVisible(planned)

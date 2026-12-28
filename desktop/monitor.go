@@ -255,6 +255,10 @@ func (a *app) poll(p *pcPage) {
 				p.fail(err)
 				if err != nil {
 					m.next, m.last = time.Now().Add(sampleRetry), remote.Sample{}
+					for _, t := range p.usage.all() {
+						t.setNow("–")
+					}
+					p.usage.refresh() // the graphs move on, with a gap
 					return
 				}
 				m.show(p, s)
@@ -296,21 +300,26 @@ func (m *monitor) show(p *pcPage, s remote.Sample) {
 		total := float64(s.MemTotal)
 		m.memParts.set(float64(used)/total, float64(min(s.Cached, s.MemAvailable))/total)
 	}
-	p.rows[secGPU].setVisible(s.GPU >= 0)
+	u := p.usage
 	if s.GPU >= 0 {
+		u.gpu.frame.Show()
 		m.gpu.add(at, s.GPU)
 		m.vram.add(at, float64(s.VRAMUsed))
 		m.vram.box.SetVisible(s.VRAMTotal > 0)
-		p.value(secGPU, percent(s.GPU))
+		u.gpu.setNow(percent(s.GPU))
 	}
-	p.value(secMemory, view.Size(float64(used)))
+	if s.MemTotal > 0 {
+		u.memory.setNow(percent(100 * float64(used) / float64(s.MemTotal)))
+	}
 	if ok {
 		m.cpu.add(at, r.CPU)
 		m.disk.add(at, r.DiskRead, r.DiskWritten)
 		m.net.add(at, r.Received, r.Sent)
-		p.value(secCPU, percent(r.CPU))
-		p.value(secNetwork, "↓ "+rate(r.Received)+"  ↑ "+rate(r.Sent))
+		u.cpu.setNow(percent(r.CPU))
+		u.received.setNow(rate(r.Received))
+		u.sent.setNow(rate(r.Sent))
 	}
+	u.refresh()
 
 	size := func(b uint64) string { return view.Size(float64(b)) }
 	m.right[secMemory].SetText(size(s.MemTotal))
@@ -356,9 +365,6 @@ func (m *monitor) show(p *pcPage, s remote.Sample) {
 // showDetails: what does not come with every sample.
 func (m *monitor) showDetails(p *pcPage) {
 	d := m.info
-	if len(d.Disks) > 0 && d.Disks[0].Total > 0 {
-		p.value(secStorage, fmt.Sprintf(i18n.T("%d %% used"), d.Disks[0].Used*100/d.Disks[0].Total))
-	}
 	m.right[secCPU].SetText(d.CPU)
 	for i := range m.disks {
 		x := &m.disks[i] // it remembers its color
