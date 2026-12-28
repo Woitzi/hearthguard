@@ -51,43 +51,23 @@ type app struct {
 	layout      string // view.Layout of the content currently shown
 	prev        []parent.ChildView
 	syncing     bool
-	polling     bool            // load is being queried right now
-	expanded    map[string]bool // devices whose load panel is expanded
-	running     int             // parent actions in the background
-	restart     bool            // start again after quitting (new language)
-	serviceActs []*qt.QAction   // toolbar entries that only concern the Hearthguard service
-	trayHint    bool            // the "keeps running in the background" hint was already shown
-	shot        string          // for tests only: picture of the window after the first sync
+	polling     bool          // load is being queried right now
+	running     int           // parent actions in the background
+	restart     bool          // start again after quitting (new language)
+	serviceActs []*qt.QAction // toolbar entries that only concern the Hearthguard service
+	trayHint    bool          // the "keeps running in the background" hint was already shown
+	shot        string        // for tests only: picture of the window after the first sync
 }
 
 type card struct {
 	headline, detail, games *qt.QLabel
 	bar                     *qt.QProgressBar
-	block, remove           *qt.QPushButton
+	block                   *qt.QPushButton
+	remove                  *qt.QAction
 	devices                 map[string]*deviceRow
 }
 
-type deviceRow struct {
-	line, warn, off   *qt.QLabel
-	info              *qt.QLabel
-	emergency         *qt.QPushButton
-	isOff             bool // emergency off is active
-	combo             *qt.QComboBox
-	offBtn, cancelBtn *qt.QPushButton
-	restartBtn        *qt.QPushButton
-	loadBtn           *qt.QPushButton
-	loadPanel         *qt.QWidget
-	loadRows          []loadRow
-}
-
-// loadRow: one line of the load display (CPU, GPU, …).
-type loadRow struct {
-	box   *qt.QWidget
-	label *qt.QLabel
-	bar   *qt.QProgressBar
-}
-
-const loadPoll = 3 * time.Second // query interval while a load panel is expanded
+const loadPoll = 5 * time.Second // query interval for the load while the window is open
 
 func main() {
 	if parent.AskPassMain() { // started by ssh to ask for the password
@@ -128,8 +108,7 @@ func main() {
 		qt.QMessageBox_Critical(nil, title, i18n.T("Cannot open the household:\n")+err.Error())
 		os.Exit(1)
 	}
-	a := &app{h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT"),
-		expanded: map[string]bool{}}
+	a := &app{h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
 	a.build()
 	if !*hidden || !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 		a.win.Show()
@@ -226,6 +205,7 @@ func (a *app) build() {
 
 	a.scroll = qt.NewQScrollArea2()
 	a.scroll.SetWidgetResizable(true)
+	a.scroll.SetFrameShape(qt.QFrame__NoFrame)
 	a.win.SetCentralWidget(a.scroll.QWidget)
 
 	a.retry = qt.NewQTimer2(a.win.QObject)
@@ -320,14 +300,16 @@ func (a *app) syncNow() {
 	}()
 }
 
-// pollLoads queries the load of the expanded devices – never twice at once, not while
+// pollLoads queries the load of all PCs that can be reached – never twice at once, not while
 // the window is hidden. done (may be nil) then runs on the main thread, even if there was
 // nothing to query.
 func (a *app) pollLoads(done func()) {
 	var ids []string
-	for id, open := range a.expanded {
-		if open {
-			ids = append(ids, id)
+	for _, c := range a.prev {
+		for _, d := range c.Devices {
+			if d.Err == "" {
+				ids = append(ids, d.ID)
+			}
 		}
 	}
 	if a.polling || !a.win.IsVisible() || len(ids) == 0 {
@@ -463,6 +445,7 @@ func (a *app) child(id string) (parent.ChildView, bool) {
 func (a *app) rebuild(children []parent.ChildView) {
 	content := qt.NewQWidget2()
 	list := qt.NewQVBoxLayout(content)
+	list.SetContentsMargins(24, 16, 24, 16)
 	a.cards = map[string]*card{}
 	if len(children) == 0 {
 		hint := qt.NewQLabel3(i18n.T("<h3>Welcome to Hearthguard</h3>") +
@@ -484,7 +467,7 @@ func (a *app) rebuild(children []parent.ChildView) {
 		list.AddLayout(choice.QLayout)
 	}
 	for _, c := range children {
-		list.AddWidget(a.newCard(c).QWidget)
+		list.AddWidget(a.newCard(c))
 	}
 	list.AddStretch()
 	if old := a.scroll.TakeWidget(); old != nil {
@@ -512,14 +495,23 @@ func plainLabel() *qt.QLabel {
 	return l
 }
 
-func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
-	box := qt.NewQGroupBox3(c.Name)
-	box.SetStyleSheet("QGroupBox { font-weight: bold; }")
-	lay := qt.NewQVBoxLayout(box.QWidget)
+func (a *app) newCard(c parent.ChildView) *qt.QWidget {
+	box := qt.NewQWidget2()
+	lay := qt.NewQVBoxLayout(box)
+	lay.SetContentsMargins(0, 0, 0, 12)
+	lay.SetSpacing(10)
 	k := &card{devices: map[string]*deviceRow{}, headline: qt.NewQLabel3(""), detail: plainLabel(),
 		games: plainLabel(), bar: qt.NewQProgressBar2()}
 	a.cards[c.ID] = k
 	id, name := c.ID, c.Name
+	heading := plainLabel()
+	heading.SetText(c.Name)
+	heading.SetStyleSheet("font-size: 14pt; font-weight: 600;")
+	moreBtn, more := moreButton()
+	head := qt.NewQHBoxLayout2()
+	head.AddWidget2(heading.QWidget, 1)
+	head.AddWidget(moreBtn.QWidget)
+	lay.AddLayout(head.QLayout)
 	for _, w := range []*qt.QWidget{k.headline.QWidget, k.bar.QWidget, k.detail.QWidget, k.games.QWidget} {
 		lay.AddWidget(w)
 	}
@@ -534,11 +526,11 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 	if office { // no time rules
 		times = nil
 		k.bar.Hide()
-		buttons.AddWidget(button("system-shutdown", i18n.T("Shut down all"), i18n.T("Shut down all PCs of this group in 5 minutes"), func() {
+		more.AddAction2(qt.QIcon_FromTheme("system-shutdown"), i18n.T("Shut down all")).OnTriggered(func() {
 			if a.confirm(fmt.Sprintf(i18n.T("Shut down all PCs of \"%s\" in 5 minutes? The users are warned."), name)) {
 				a.do(i18n.T("Shut down all"), func(ctx context.Context) error { return a.h.ShutdownGroup(ctx, id, 5) }, nil)
 			}
-		}).QWidget)
+		})
 	}
 	for _, m := range times {
 		text, what := fmt.Sprintf(i18n.T("+%d min"), m), fmt.Sprintf(i18n.T("Give %d minutes"), m)
@@ -556,141 +548,22 @@ func (a *app) newCard(c parent.ChildView) *qt.QGroupBox {
 	} else {
 		buttons.AddWidget(button("configure", i18n.T("Rules …"), i18n.T("Daily limit and allowed hours"), func() { a.rulesDialog(id) }).QWidget)
 	}
-	k.remove = button("edit-delete", i18n.T("Remove"), i18n.T("Remove entry (remove all of its devices first)"), func() {
+	k.remove = more.AddAction2(qt.QIcon_FromTheme("list-remove"), i18n.T("Remove group"))
+	k.remove.OnTriggered(func() {
 		if a.confirm(i18n.T("Remove \"") + name + i18n.T("\"?")) {
 			a.do(i18n.T("Remove entry"), func(context.Context) error { return a.h.RemoveChild(id) }, nil)
 		}
 	})
 	buttons.AddStretch()
-	buttons.AddWidget(k.remove.QWidget)
 	lay.AddLayout(buttons.QLayout)
 
 	if len(c.Devices) == 0 {
-		lay.AddWidget(qt.NewQLabel3(i18n.T("<i>No device yet – assign one with \"Add device\".</i>")).QWidget)
+		lay.AddWidget(qt.NewQLabel3(i18n.T("<i>No PC here yet.</i>")).QWidget)
 	}
 	for _, d := range c.Devices {
 		lay.AddWidget(a.newDeviceRow(k, d).QWidget)
 	}
 	return box
-}
-
-func (a *app) newDeviceRow(k *card, d parent.DeviceView) *qt.QFrame {
-	frame := qt.NewQFrame2()
-	frame.SetFrameShape(qt.QFrame__StyledPanel)
-	lay := qt.NewQVBoxLayout(frame.QWidget)
-	top, tools := qt.NewQHBoxLayout2(), qt.NewQHBoxLayout2()
-	r := &deviceRow{line: qt.NewQLabel3(""), warn: plainLabel(), info: plainLabel(), off: qt.NewQLabel3(""), combo: qt.NewQComboBox2()}
-	k.devices[d.ID] = r
-	id, name := d.ID, d.Name
-	r.line.SetWordWrap(true)
-	r.warn.SetStyleSheet("color: #c62828;")
-	top.AddStretch()
-	tools.AddStretch()
-
-	r.combo.AddItems([]string{i18n.T("now"), i18n.T("in 5 min"), i18n.T("in 15 min"), i18n.T("in 30 min"), i18n.T("in 60 min")})
-	minutes := []int{0, 5, 15, 30, 60}
-	r.offBtn = button("system-shutdown", i18n.T("Shut down"), "", func() {
-		m := minutes[max(r.combo.CurrentIndex(), 0)]
-		q := fmt.Sprintf(i18n.T("Shut down %s in %d minutes?"), name, m)
-		if m == 0 {
-			q = name + i18n.T(": shut down now? Unsaved game progress will be lost.")
-		}
-		if a.confirm(q + a.loggedIn(id)) {
-			a.do(i18n.T("Schedule shutdown"), func(ctx context.Context) error { return a.h.Shutdown(ctx, id, m) }, nil)
-		}
-	})
-	r.restartBtn = button("system-reboot", i18n.T("Restart"), i18n.T("Restart, e.g. to finish an installed update"), func() {
-		m := minutes[max(r.combo.CurrentIndex(), 0)]
-		q := fmt.Sprintf(i18n.T("Restart %s in %d minutes?"), name, m)
-		if m == 0 {
-			q = name + i18n.T(": restart now? Unsaved game progress will be lost.")
-		}
-		if a.confirm(q + a.loggedIn(id)) {
-			a.do(i18n.T("Schedule restart"), func(ctx context.Context) error { return a.h.Restart(ctx, id, m) }, nil)
-		}
-	})
-	r.cancelBtn = button("", i18n.T("Cancel"), "", func() {
-		a.do(i18n.T("Cancel shutdown"), func(ctx context.Context) error { return a.h.CancelShutdown(ctx, id) }, nil)
-	})
-	rm := button("edit-delete", i18n.T("Remove"), i18n.T("Remove device (the managed PC is released)"),
-		func() { a.removeDevice(id, name) })
-	uninstall := button("edit-delete", i18n.T("Uninstall"), i18n.T("Remove Hearthguard from this PC completely"),
-		func() { a.uninstallDevice(id, name) })
-	console := button("utilities-terminal", i18n.T("Console"), i18n.T("Open a terminal with SSH to this PC's admin account ")+
-		i18n.T("(e.g. to install something there)"), func() { a.openConsole(id, name) })
-	r.info.SetStyleSheet("color: gray;")
-	r.emergency = button("process-stop", "", i18n.T("Lift all restrictions on this PC until you switch it on again"), func() {
-		on := !r.isOff
-		q := fmt.Sprintf(i18n.T("EMERGENCY OFF for %s? All restrictions there are lifted until you switch it on again."), name)
-		what := i18n.T("Emergency off")
-		if !on {
-			q, what = fmt.Sprintf(i18n.T("Switch the rules on %s on again?"), name), i18n.T("Switch on again")
-		}
-		if a.confirm(q) {
-			a.doHint(what, "", func(ctx context.Context) error { return a.h.EmergencyOff(ctx, id, on) }, nil)
-		}
-	})
-	programs := button("system-software-install", i18n.T("Programs …"), i18n.T("Search, install and remove programs on this PC"),
-		func() { a.programsDialog(id, name) })
-	updates := button("system-software-update", i18n.T("Updates …"), i18n.T("Check for updates and install them"),
-		func() { a.updatesDialog(id, name) })
-	if d.Admin == "" { // no login known
-		programs.Hide()
-		updates.Hide()
-	}
-	if d.SSH { // these belong to the service
-		r.emergency.Hide()
-		uninstall.Hide()
-	}
-	for _, w := range []*qt.QWidget{programs.QWidget, updates.QWidget} {
-		tools.AddWidget(w)
-	}
-	for _, w := range []*qt.QWidget{r.emergency.QWidget, r.off.QWidget, r.combo.QWidget, r.offBtn.QWidget, r.restartBtn.QWidget, r.cancelBtn.QWidget, console.QWidget, rm.QWidget, uninstall.QWidget} {
-		top.AddWidget(w)
-	}
-	lay.AddWidget(r.line.QWidget)
-	lay.AddWidget(r.info.QWidget)
-	lay.AddWidget(r.warn.QWidget)
-	lay.AddLayout(tools.QLayout)
-	lay.AddLayout(top.QLayout)
-
-	// expandable load panel
-	r.loadBtn = qt.NewQPushButton3("")
-	r.loadBtn.SetCheckable(true)
-	if a.shot != "" {
-		a.expanded[id] = true // the test picture shows the load
-	}
-	r.loadBtn.SetChecked(a.expanded[id])
-	r.loadBtn.SetToolTip(i18n.T("Show CPU, graphics card, memory and storage of this PC"))
-	r.loadPanel = qt.NewQWidget2()
-	panel := qt.NewQVBoxLayout(r.loadPanel)
-	panel.SetContentsMargins(0, 0, 0, 0)
-	for range 5 { // CPU, graphics card, memory, video memory, storage
-		lr := loadRow{box: qt.NewQWidget2(), label: qt.NewQLabel3(""), bar: qt.NewQProgressBar2()}
-		row := qt.NewQHBoxLayout(lr.box)
-		row.SetContentsMargins(0, 0, 0, 0)
-		lr.label.SetFixedWidth(130)
-		lr.bar.SetRange(0, 100)
-		row.AddWidget(lr.label.QWidget)
-		row.AddWidget(lr.bar.QWidget)
-		panel.AddWidget(lr.box)
-		r.loadRows = append(r.loadRows, lr)
-	}
-	show := func(on bool) {
-		r.loadPanel.SetVisible(on)
-		r.loadBtn.SetText(map[bool]string{true: i18n.T("Load ▾"), false: i18n.T("Load ▸")}[on])
-	}
-	show(a.expanded[id])
-	r.loadBtn.OnToggled(func(on bool) {
-		a.expanded[id] = on
-		show(on)
-		if on {
-			a.pollLoads(nil)
-		}
-	})
-	top.InsertWidget(0, r.loadBtn.QWidget) // on the left of the button row
-	lay.AddWidget(r.loadPanel)
-	return frame
 }
 
 func (a *app) update(k *card, c parent.ChildView) {
@@ -720,42 +593,7 @@ func (a *app) update(k *card, c parent.ChildView) {
 		if r == nil {
 			continue
 		}
-		ds := view.Device(d, a.h.Loc)
-		dot := "#9e9e9e"
-		if ds.Online {
-			dot = view.OK.Color()
-		}
-		r.line.SetText(fmt.Sprintf(`<span style="color:%s">●</span> <b>%s</b> <span style="color:gray">(%s)</span> – %s`,
-			dot, html.EscapeString(d.Name), html.EscapeString(d.Host), html.EscapeString(ds.Line)))
-		r.line.SetToolTip(plain(ds.Error)) // details on hover
-		r.warn.SetText("⚠ " + ds.Warning)
-		r.warn.SetVisible(ds.Warning != "")
-		r.info.SetText(ds.Info)
-		r.info.SetVisible(ds.Info != "")
-		r.isOff = d.Status != nil && d.Status.EmergencyOff
-		r.emergency.SetText(map[bool]string{true: i18n.T("Switch on again"), false: i18n.T("Emergency off")}[r.isOff])
-		planned := ds.Shutdown != ""
-		r.off.SetText(ds.Shutdown)
-		r.off.SetVisible(planned)
-		r.cancelBtn.SetVisible(planned)
-		r.combo.SetVisible(!planned)
-		r.offBtn.SetVisible(!planned)
-		r.restartBtn.SetVisible(!planned)
-		var bars []view.LoadBar
-		if d.Status != nil && d.Err == "" {
-			bars = append(view.Loads(d.Status.Load), view.Storage(d.Status.Info)...)
-		}
-		if len(bars) == 0 {
-			bars = []view.LoadBar{{Label: i18n.T("not available"), Text: i18n.T("PC not reachable or agent too old")}}
-		}
-		for i, lr := range r.loadRows {
-			lr.box.SetVisible(i < len(bars))
-			if i < len(bars) {
-				lr.label.SetText(bars[i].Label)
-				lr.bar.SetValue(bars[i].Percent)
-				lr.bar.SetFormat(bars[i].Text)
-			}
-		}
+		a.updateDevice(r, d)
 	}
 }
 
