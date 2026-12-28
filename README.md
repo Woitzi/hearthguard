@@ -21,7 +21,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/app-en-dark.png">
-    <img src="docs/app-en-light.png" alt="Hearthguard overview: three PCs in the groups Family and Office with hardware and load (sample data)" width="820">
+    <img src="docs/app-en-light.png" alt="Hearthguard overview: three PCs in the groups Family and Office with state and load (sample data)" width="820">
   </picture>
 </p>
 

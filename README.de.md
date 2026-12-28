@@ -21,7 +21,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/app-de-dark.png">
-    <img src="docs/app-de-light.png" alt="Übersicht von Hearthguard: drei PCs in den Gruppen Familie und Büro mit Ausstattung und Auslastung (Beispieldaten)" width="820">
+    <img src="docs/app-de-light.png" alt="Übersicht von Hearthguard: drei PCs in den Gruppen Familie und Büro mit Zustand und Auslastung (Beispieldaten)" width="820">
   </picture>
 </p>
 
