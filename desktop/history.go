@@ -60,7 +60,7 @@ func newSpark(caption string, kind int, top float64, format func(float64) string
 }
 
 func (s *spark) set(points []parent.Point, span parent.Span) {
-	s.points = s.points[:0]
+	s.points = nil
 	for _, p := range points {
 		if p.V[s.kind] >= 0 {
 			s.points = append(s.points, p)
@@ -175,7 +175,8 @@ func (s *spark) paint() {
 // usage: all tiles of a PC and the choice of the span.
 type usage struct {
 	cpu, memory, received, sent, disk, gpu *spark
-	refresh                                func() // reads the history again
+	refresh                                func()    // reads the history again
+	at                                     time.Time // of the last time
 }
 
 func (u *usage) all() []*spark {
@@ -193,6 +194,7 @@ func (a *app) usageTiles(page *qt.QVBoxLayout, id string, open func(section int)
 		gpu:      newSpark(i18n.T("Graphics card"), parent.HistGPU, 100, percent, to(secGPU)),
 	}
 	u.refresh = func() {
+		u.at = time.Now()
 		points := a.h.History(id, a.span)
 		for _, s := range u.all() {
 			s.set(points, parent.Spans[a.span])

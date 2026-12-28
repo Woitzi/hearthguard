@@ -126,7 +126,7 @@ desktop/install.sh --autostart   # also start in the background at login
 
 The app syncs every 30 seconds and keeps running in the system tray after you close the window.
 
-**Layout:** all PCs, the groups, the program profiles and the settings are on the left, the right side always shows exactly one
+**Layout:** all PCs, the warnings, the groups, the program profiles and the settings are on the left, the right side always shows exactly one
 page. A row with "›" opens another page, the button at the top left leads back.
 
 **Page of a PC:** click the PC. *Device information* shows what is built in; *CPU*, *Memory*, *Graphics card*, *Storage* and
@@ -145,6 +145,13 @@ PCs". A window shows the result of each PC. Command line: `hearthguard update-gr
 **Load over time:** on the page of a PC, small graphs show CPU, memory, network, graphics card and storage over 10 minutes,
 24 hours, 7 or 30 days. The main PC stores the values (`~/.config/hearthguard/history`) while Hearthguard runs there;
 a gap means that nothing was measured.
+
+**Warnings:** once an hour Hearthguard checks every PC and reports storage that is almost full (less than 10 % and 50 GB free),
+security updates that are waiting, a restart that has been due for three days, crashed services and PCs that have not answered for two
+weeks (and on five days on which Hearthguard was running). Atomic systems such as Bazzite do not say which updates concern security; there a warning appears if the system is over two weeks
+old and a newer one exists. Every warning is reported only once, security updates only after two days, because many PCs install
+them by themselves. "Ignore" hides a warning until the problem is solved. Checks only happen while Hearthguard is running. Command line:
+`hearthguard warnings`.
 
 **Program profiles:** a profile is a list of programs that the PCs of a group should have. "Office standard", "Working from
 home", "Learning" and "Creative" are there from the start and can be changed. Under "Program profiles" you put them

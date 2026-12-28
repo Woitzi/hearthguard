@@ -102,6 +102,14 @@ type DeviceState struct {
 	Info     string // "Bazzite 45 · 120 of 476 GB free · …" or ""
 }
 
+// Dot: color of the dot behind the name.
+func (s DeviceState) Dot() string {
+	if s.Online {
+		return OK.Color()
+	}
+	return "#9e9e9e"
+}
+
 // Device describes a device.
 func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	var s DeviceState
@@ -187,6 +195,59 @@ func info(i *protocol.SysInfo) string {
 		parts = append(parts, i18n.T("⟳ restart needed (update installed)"))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// Warning: what is wrong, and what helps.
+func Warning(w parent.Warning, loc *time.Location) (text, help string) {
+	day := w.Since.In(loc).Format(i18n.T("Jan 2"))
+	switch w.Kind {
+	case parent.WarnDisk:
+		return fmt.Sprintf(i18n.T("Storage almost full: %s (%d %%)"), w.Name, w.N), i18n.T("Delete files or remove programs that nobody needs any more.")
+	case parent.WarnSecurity:
+		text = fmt.Sprintf(i18n.T("%d security updates waiting"), w.N)
+		if w.N == 1 {
+			text = i18n.T("1 security update waiting")
+		}
+		return text, fmt.Sprintf(i18n.T("Since %s. Install them under Updates."), day)
+	case parent.WarnLists:
+		return i18n.T("No search for updates for over a week"), i18n.T("This PC's lists are old, so security updates may be missing. Installing updates refreshes them.")
+	case parent.WarnSystem:
+		return i18n.T("System is over two weeks old"), i18n.T("A newer version is available. Install it under Updates, then restart.")
+	case parent.WarnRestart:
+		return i18n.T("Restart overdue"), fmt.Sprintf(i18n.T("An installed update has been waiting for it since %s."), day)
+	case parent.WarnService:
+		return fmt.Sprintf(i18n.T("Service crashed: %s"), w.Name), fmt.Sprintf(i18n.T("Noticed on %s. The reason, in the console of the PC: systemctl status %s"), day, w.Name)
+	case parent.WarnUnchecked:
+		return i18n.T("Could not be checked completely"), fmt.Sprintf(i18n.T("Since %s, so warnings may be missing. The reason: hearthguard warnings"), day)
+	case parent.WarnUnseen:
+		return fmt.Sprintf(i18n.T("Not seen since %s"), day), i18n.T("Is it switched off for good? Then remove it in its settings.")
+	}
+	return w.Kind, "" // from a newer version
+}
+
+// Warnings returns the texts of what should be taken care of on a PC.
+func Warnings(d parent.DeviceView, loc *time.Location, now time.Time) (out []string) {
+	active, _ := d.DueWarnings(now)
+	for _, w := range active {
+		text, _ := Warning(w, loc)
+		out = append(out, text)
+	}
+	return out
+}
+
+// WarningNotice: notification about new warnings.
+func WarningNotice(news []parent.NewWarning, loc *time.Location) (Notice, bool) {
+	const most = 5 // a notification does not show more
+	var texts []string
+	for i, n := range news {
+		if i == most {
+			texts = append(texts, fmt.Sprintf(i18n.T("and %d more"), len(news)-most))
+			break
+		}
+		text, _ := Warning(n.Warning, loc)
+		texts = append(texts, n.Device+": "+text)
+	}
+	return Notice{i18n.T("Warnings"), strings.Join(texts, "\n")}, len(news) > 0
 }
 
 // Layout: identifies the children and devices. If it changes, the display is rebuilt;
@@ -311,6 +372,17 @@ func Storage(i *protocol.SysInfo) []LoadBar {
 	}
 	used := i.DiskTotal - min(i.DiskFree, i.DiskTotal)
 	return []LoadBar{DiskBar(i18n.T("Storage"), used, i.DiskTotal)}
+}
+
+// Summary: the bars for a list of PCs: CPU, memory and storage.
+func Summary(st *protocol.Status) []LoadBar {
+	var bars []LoadBar
+	if st.Load != nil {
+		l := *st.Load
+		l.GPU, l.VRAMTotal = -1, 0
+		bars = Loads(&l)
+	}
+	return append(bars, Storage(st.Info)...)
 }
 
 // DiskBar: how full a drive is.

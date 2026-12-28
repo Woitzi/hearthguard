@@ -30,6 +30,7 @@ type Details struct {
 type Disk struct {
 	Mount       string
 	Used, Total uint64
+	Free        uint64 // for users; the system keeps a part for itself
 }
 
 type Process struct {
@@ -46,6 +47,9 @@ const chipScript = `echo @@cpu; sed -n 's/^model name[^:]*: //p' /proc/cpuinfo |
 echo @@gpu; command -v lspci >/dev/null && lspci 2>/dev/null | grep -E 'VGA|3D|Display' | sed 's/^[^ ]* [^:]*: //; s/ (rev .*)$//'
 `
 
+// only drives that can fill up: a CD is always full
+const dfScript = `timeout 5 df -lPB1 -x tmpfs -x devtmpfs -x efivarfs -x overlay -x composefs -x squashfs -x iso9660 -x udf 2>/dev/null | tail -n +2`
+
 const detailsScript = `echo @@os; . /etc/os-release; echo "$PRETTY_NAME"
 echo @@model; d=/sys/class/dmi/id; cat $d/sys_vendor $d/product_name $d/board_vendor $d/board_name 2>/dev/null
 echo @@memory; sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo
@@ -59,7 +63,7 @@ for b in /sys/class/power_supply/*; do
 done
 echo @@load; cut -d' ' -f1-3 /proc/loadavg
 echo @@ostree; [ -e /run/ostree-booted ] && echo yes
-echo @@disks; timeout 5 df -lPB1 -x tmpfs -x devtmpfs -x efivarfs -x overlay -x composefs -x squashfs 2>/dev/null | tail -n +2
+echo @@disks; ` + dfScript + `
 echo @@procs; ps -eo rss,comm --sort=-rss --no-headers | head -n 8
 echo @@accounts; getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $1 }'
 echo @@end`
@@ -145,19 +149,7 @@ func parseDetails(s map[string]string) Details {
 			d.Battery, d.Charging = n, state == "Charging" || state == "Full"
 		}
 	}
-	seen := map[string]bool{} // one drive is often mounted in several places
-	for _, l := range lines("disks") {
-		f := strings.Fields(l)
-		if len(f) < 6 || seen[f[0]] || strings.HasPrefix(f[5], "/boot") {
-			continue
-		}
-		seen[f[0]] = true
-		mount := strings.Join(f[5:], " ")
-		if first("ostree") != "" && slices.Contains([]string{"/etc", "/var", "/var/home", "/sysroot"}, mount) { // atomic systems
-			mount = "/"
-		}
-		d.Disks = append(d.Disks, Disk{mount, number(f[2]), number(f[1])})
-	}
+	d.Disks = parseDisks(s)
 	for _, l := range lines("procs") {
 		f := strings.Fields(l)
 		if len(f) < 2 {
@@ -166,6 +158,24 @@ func parseDetails(s map[string]string) Details {
 		d.Processes = append(d.Processes, Process{strings.Join(f[1:], " "), number(f[0]) * 1024})
 	}
 	return d
+}
+
+func parseDisks(s map[string]string) (out []Disk) {
+	seen := map[string]bool{} // one drive is often mounted in several places
+	root := false
+	for l := range strings.Lines(s["disks"]) {
+		f := strings.Fields(l)
+		if len(f) < 6 || seen[f[0]] || strings.HasPrefix(f[5], "/boot") {
+			continue
+		}
+		mount := strings.Join(f[5:], " ")
+		if firstLine(s["ostree"]) != "" && slices.Contains([]string{"/etc", "/var", "/var/home", "/sysroot"}, mount) && !root { // atomic systems
+			mount, root = "/", true // another drive there keeps its name
+		}
+		seen[f[0]] = true
+		out = append(out, Disk{mount, number(f[2]), number(f[1]), number(f[3])})
+	}
+	return out
 }
 
 // ── Program catalog ──

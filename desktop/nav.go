@@ -27,6 +27,7 @@ const (
 	atProfiles      // all program profiles
 	atProfile       // id = profile
 	atSettings
+	atWarnings
 )
 
 type place struct {
@@ -99,6 +100,7 @@ func (a *app) fillSidebar() {
 	}
 	add("computer", i18n.T("All PCs"), place{area: atPCs})
 	if len(a.prev) > 0 {
+		add("dialog-warning", a.warningsText(), place{area: atWarnings})
 		caption(i18n.T("Groups"))
 	}
 	for _, c := range a.prev {
@@ -132,7 +134,7 @@ func (a *app) rebuild() {
 			a.place = place{}
 		}
 	}
-	a.fresh = nil
+	a.fresh, a.pageKey = nil, nil
 	w, page := newPage()
 	switch a.place.area {
 	case atGroup:
@@ -145,6 +147,8 @@ func (a *app) rebuild() {
 		a.profilePage(page, a.place.id)
 	case atSettings:
 		a.settingsPage(page)
+	case atWarnings:
+		a.warningsPage(page)
 	default:
 		a.pcsPage(page)
 	}
@@ -164,10 +168,13 @@ func (a *app) rebuild() {
 		bar.SetValue(at)
 	}
 	a.markSidebar()
+	if a.pageKey != nil {
+		a.pageWas = a.pageKey()
+	}
 }
 
 func (a *app) pcsPage(page *qt.QVBoxLayout) {
-	refresh := button("view-refresh", "", i18n.T("Refresh"), a.syncNow)
+	refresh := button("view-refresh", "", i18n.T("Refresh"), a.refresh)
 	refresh.SetFlat(true)
 	heading(page, i18n.T("All PCs"), refresh)
 	if len(a.prev) == 0 {
@@ -224,31 +231,33 @@ func (a *app) pcRow(s *section, d parent.DeviceView) {
 			return
 		}
 		ds := view.Device(d, a.h.Loc)
-		dot := "#9e9e9e"
-		if ds.Online {
-			dot = view.OK.Color()
-		}
-		r.text.SetText(fmt.Sprintf(`<b>%s</b>&nbsp; <span style="color:%s">●</span>`, html.EscapeString(d.Name), dot))
+		r.text.SetText(fmt.Sprintf(`<b>%s</b>&nbsp; <span style="color:%s">●</span>`, html.EscapeString(d.Name), ds.Dot()))
 		r.setSub(ds.Line)
 		r.frame.SetToolTip(plain(strings.TrimSpace(d.Host + "\n" + ds.Error)))
 		var notes []string
 		if ds.Shutdown != "" {
 			notes = append(notes, "⏻ "+ds.Shutdown)
 		}
-		if ds.Online && d.Status.Info != nil && d.Status.Info.RebootNeeded {
+		active, _ := d.DueWarnings(time.Now())
+		overdue := slices.ContainsFunc(active, func(w parent.Warning) bool { return w.Kind == parent.WarnRestart })
+		if ds.Online && d.Status.Info != nil && d.Status.Info.RebootNeeded && !overdue {
 			notes = append(notes, i18n.T("⟳ restart needed (update installed)"))
 		}
 		if ds.Warning != "" {
 			notes = append(notes, "⚠ "+ds.Warning)
 		}
+		if texts := view.Warnings(d, a.h.Loc, time.Now()); len(texts) > 2 {
+			notes = append(notes, fmt.Sprintf(i18n.T("⚠ %d warnings"), len(texts)))
+		} else {
+			for _, t := range texts {
+				notes = append(notes, "⚠ "+t)
+			}
+		}
 		warn.SetText(strings.Join(notes, "\n"))
 		warn.SetVisible(len(notes) > 0)
 		var bars []view.LoadBar
 		if d.Status != nil && ds.Online {
-			bars = append(view.Loads(d.Status.Load), view.Storage(d.Status.Info)...)
-			bars = slices.DeleteFunc(bars, func(b view.LoadBar) bool {
-				return b.Label == i18n.T("Graphics card") || b.Label == i18n.T("Video memory")
-			})
+			bars = view.Summary(d.Status)
 		}
 		for i := range meters {
 			meters[i].box.SetVisible(i < len(bars))
@@ -262,7 +271,8 @@ func (a *app) pcRow(s *section, d parent.DeviceView) {
 
 func (a *app) groupPage(page *qt.QVBoxLayout, id string) {
 	c, _ := a.child(id)
-	heading(page, c.Name)
+	name := c.Name // for the closures: Qt keeps them for good, so they should not hold everything
+	heading(page, name)
 	if !c.NoScreenTime && !c.Rules.Office {
 		a.timeSection(page, id)
 	}
@@ -274,12 +284,12 @@ func (a *app) groupPage(page *qt.QVBoxLayout, id string) {
 
 	p, chosen := a.h.GroupProfile(id)
 	s = newSection(page, i18n.T("Programs"), "")
-	name := i18n.T("none")
+	current := i18n.T("none")
 	if chosen {
-		name = p.Name
+		current = p.Name
 	}
 	s.open("view-list-details", i18n.T("Program profile"), i18n.T("The programs that all PCs of this group should have"),
-		func() { a.goTo(place{atChoose, id}) }).value.SetText(name)
+		func() { a.goTo(place{atChoose, id}) }).value.SetText(current)
 	if chosen && len(c.Devices) > 0 {
 		s.action("view-refresh", i18n.T("Check what is missing"), "", func() { a.runProfile(id, false) })
 		s.action("download", i18n.T("Install what is missing"), "", func() { a.runProfile(id, true) })
@@ -290,7 +300,7 @@ func (a *app) groupPage(page *qt.QVBoxLayout, id string) {
 
 	s = newSection(page, i18n.T("Group"), "")
 	s.action("edit-rename", i18n.T("Rename group"), "", func() {
-		if n, ok := askName(i18n.T("New name:"), c.Name); ok {
+		if n, ok := askName(i18n.T("New name:"), name); ok {
 			a.doHint(i18n.T("Rename group"), "", func(context.Context) error { return a.h.RenameChild(id, n) }, nil)
 		}
 	})
@@ -299,7 +309,7 @@ func (a *app) groupPage(page *qt.QVBoxLayout, id string) {
 		return
 	}
 	s.danger("list-remove", i18n.T("Remove group"), "", func() {
-		if a.confirm(i18n.T("Remove \"") + c.Name + i18n.T("\"?")) {
+		if a.confirm(i18n.T("Remove \"") + name + i18n.T("\"?")) {
 			a.do(i18n.T("Remove entry"), func(context.Context) error { return a.h.RemoveChild(id) }, nil)
 		}
 	})

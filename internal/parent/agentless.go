@@ -270,6 +270,7 @@ func remoteApp(a catalog.App) remote.App {
 }
 
 func (h *Household) InstallApp(ctx context.Context, id string, a catalog.App) error {
+	defer h.CheckSoon(id)
 	return h.on(id, func(pc remote.PC, pw string) error {
 		return pc.InstallApp(ctx, pw, remoteApp(a))
 	})
@@ -331,6 +332,7 @@ func (h *Household) setRoot(id string, on bool) error {
 }
 
 func (h *Household) RemoveApp(ctx context.Context, id string, a catalog.App) error {
+	defer h.CheckSoon(id)
 	return h.on(id, func(pc remote.PC, pw string) error {
 		return pc.RemoveApp(ctx, pw, remoteApp(a))
 	})
@@ -346,6 +348,7 @@ func (h *Household) Updates(ctx context.Context, id string) (u remote.Updates, e
 
 // Update installs all updates; live receives the output while it runs (may be nil).
 func (h *Household) Update(ctx context.Context, id string, live func(line string)) error {
+	defer h.CheckSoon(id)
 	return h.on(id, func(pc remote.PC, pw string) error {
 		pc.Live = live
 		return pc.Update(ctx, pw)

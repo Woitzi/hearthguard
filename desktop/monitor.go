@@ -23,6 +23,7 @@ const (
 	samplePoll  = 2 * time.Second
 	sampleRetry = 10 * time.Second // while the PC does not answer
 	detailsPoll = 15 * time.Second // these values change more slowly
+	historyPoll = 10 * time.Second // a new point does not come more often
 )
 
 type monitor struct {
@@ -319,7 +320,9 @@ func (m *monitor) show(p *pcPage, s remote.Sample) {
 		u.received.setNow(rate(r.Received))
 		u.sent.setNow(rate(r.Sent))
 	}
-	u.refresh()
+	if p.section == secHome && time.Since(u.at) >= historyPoll {
+		u.refresh()
+	}
 
 	size := func(b uint64) string { return view.Size(float64(b)) }
 	m.right[secMemory].SetText(size(s.MemTotal))

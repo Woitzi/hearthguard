@@ -126,7 +126,7 @@ desktop/install.sh --autostart   # zusätzlich bei der Anmeldung im Hintergrund 
 
 Die App gleicht alle 30 Sekunden ab und läuft nach dem Schließen des Fensters in der Kontrollleiste weiter.
 
-**Aufbau:** Links stehen alle PCs, die Gruppen, die Programmprofile und die Einstellungen, rechts ist immer genau eine Seite.
+**Aufbau:** Links stehen alle PCs, die Warnungen, die Gruppen, die Programmprofile und die Einstellungen, rechts ist immer genau eine Seite.
 Eine Zeile mit „›“ öffnet eine weitere Seite, oben links geht es zurück.
 
 **Seite eines PCs:** auf den PC klicken. *Geräteinformationen* zeigt, was eingebaut ist; *Prozessor*, *Arbeitsspeicher*,
@@ -146,6 +146,13 @@ Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC. Kommandozei
 **Auslastung im Verlauf:** Auf der Seite eines PCs zeigen kleine Kurven Prozessor, Arbeitsspeicher, Netzwerk, Grafikkarte und
 Speicherplatz über 10 Minuten, 24 Stunden, 7 oder 30 Tage. Die Werte speichert der Haupt-PC
 (`~/.config/hearthguard/history`), solange Hearthguard dort läuft; Lücken heißen, dass nicht gemessen wurde.
+
+**Warnungen:** Einmal pro Stunde prüft Hearthguard jeden PC und meldet: Speicherplatz fast voll (weniger als 10 % und 50 GB frei),
+offene Sicherheitsupdates, einen Neustart, der seit drei Tagen aussteht, abgestürzte Dienste und PCs, die seit zwei Wochen nicht
+geantwortet haben (und an fünf Tagen, an denen Hearthguard lief). Atomare Systeme wie Bazzite sagen nicht, welche Updates die Sicherheit betreffen; dort kommt eine Warnung, wenn das
+System über zwei Wochen alt ist und es ein neueres gibt. Jede Warnung wird nur einmal gemeldet, Sicherheitsupdates erst nach zwei Tagen,
+weil viele PCs sie selbst installieren. „Ignorieren“ blendet eine Warnung aus, bis das Problem behoben ist. Geprüft wird nur, solange
+Hearthguard läuft. Kommandozeile: `hearthguard warnungen`.
 
 **Programmprofile:** Ein Profil ist eine Liste von Programmen, die die PCs einer Gruppe haben sollen. „Büro-Standard“,
 „Homeoffice“, „Lernen“ und „Kreativ“ sind schon da und lassen sich ändern. Unter „Programmprofile“ werden sie

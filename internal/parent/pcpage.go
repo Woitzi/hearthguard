@@ -297,6 +297,7 @@ func (h *Household) EditDevice(id, name, host, admin, childID string) error {
 		}
 		if d.Host != host || d.Admin != admin {
 			delete(h.passwords, id)
+			h.forgetChecks(id)
 		}
 		d.Name, d.Host, d.Admin, d.ChildID = cmp.Or(name, d.Name), host, admin, childID
 		return nil

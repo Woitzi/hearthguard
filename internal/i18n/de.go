@@ -49,6 +49,7 @@ var de = map[string]string{
 	`Hearthguard – main program
 
   hearthguard status                      sync and show all devices
+  hearthguard warnings                    check all PCs: storage, security updates, restarts, services
   hearthguard add-child NAME MINUTES      add a child with a daily limit
   hearthguard add-office NAME             add an office group (no time rules, no usage times)
   hearthguard rules CHILD MINUTES [FROM UNTIL]   limit and time window (HH:MM)
@@ -87,6 +88,7 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
 `: `Hearthguard – Programm für den Haupt-PC
 
   hearthguard status                      alle Geräte abgleichen und anzeigen
+  hearthguard warnungen                   alle PCs prüfen: Speicherplatz, Sicherheitsupdates, Neustarts, Dienste
   hearthguard kind-neu NAME MINUTEN       Kind mit Tageslimit anlegen
   hearthguard buero-neu NAME              Büro-Gruppe anlegen (keine Zeitregeln, keine Nutzungszeiten)
   hearthguard regeln KIND MINUTEN [VON BIS]   Limit und Zeitfenster (HH:MM)
@@ -638,12 +640,43 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"PCs":                      "PCs",
 	"Screen time":              "Bildschirmzeit",
 	"Then connect a PC in the group: overview, updates, programs and shutting down, without installing anything there.": "Danach verbinden Sie in der Gruppe einen PC: Übersicht, Updates, Programme und Herunterfahren, ohne dort etwas zu installieren.",
-	"%d programs":         "%d Programme",
-	"10 minutes":          "10 Minuten",
-	"24 hours":            "24 Stunden",
-	"7 days":              "7 Tage",
-	"30 days":             "30 Tage",
-	"%d:%02d min ago":     "vor %d:%02d Min.",
+	"%d programs":                     "%d Programme",
+	"10 minutes":                      "10 Minuten",
+	"24 hours":                        "24 Stunden",
+	"7 days":                          "7 Tage",
+	"30 days":                         "30 Tage",
+	"%d:%02d min ago":                 "vor %d:%02d Min.",
+	"Jan 2":                           "02.01.",
+	"Storage almost full: %s (%d %%)": "Speicherplatz fast voll: %s (%d %%)",
+	"Delete files or remove programs that nobody needs any more.": "Dateien löschen oder Programme entfernen, die niemand mehr braucht.",
+	"%d security updates waiting":                                 "%d Sicherheitsupdates offen",
+	"1 security update waiting":                                   "1 Sicherheitsupdate offen",
+	"Since %s. Install them under Updates.":                       "Offen seit %s – unter „Updates“ installieren.",
+	"No search for updates for over a week":                       "Seit über einer Woche nicht nach Updates gesucht",
+	"This PC's lists are old, so security updates may be missing. Installing updates refreshes them.": "Die Listen dieses PCs sind alt, Sicherheitsupdates können also fehlen. „Updates installieren“ frischt sie auf.",
+	"System is over two weeks old":                                          "Das System ist über zwei Wochen alt",
+	"A newer version is available. Install it under Updates, then restart.": "Es gibt eine neuere Version. Unter „Updates“ installieren, dann neu starten.",
+	"Restart overdue": "Neustart überfällig",
+	"An installed update has been waiting for it since %s.": "Ein installiertes Update wartet seit %s darauf.",
+	"Service crashed: %s": "Dienst abgestürzt: %s",
+	"Noticed on %s. The reason, in the console of the PC: systemctl status %s": "Bemerkt am %s – den Grund zeigt in der Konsole des PCs: systemctl status %s",
+	"Not seen since %s": "Seit %s nicht gesehen",
+	"Is it switched off for good? Then remove it in its settings.": "Ist er dauerhaft aus? Dann in seinen Einstellungen entfernen.",
+	"and %d more":        "und %d weitere",
+	"Warnings":           "Warnungen",
+	"⚠ %d warnings":      "⚠ %d Warnungen",
+	"No warnings":        "Keine Warnungen",
+	"Check all PCs now":  "Alle PCs jetzt prüfen",
+	"Checking all PCs …": "Prüfe alle PCs …",
+	"Hearthguard checks every PC once an hour while it is running: storage, security updates, overdue restarts, crashed services and PCs that have not answered for two weeks.": "Hearthguard prüft jeden PC einmal pro Stunde, solange es läuft: Speicherplatz, Sicherheitsupdates, überfällige Neustarts, abgestürzte Dienste und PCs, die seit zwei Wochen nicht geantwortet haben.",
+	"Ignored": "Ignoriert",
+	"They come back if the problem was solved and appears again.": "Sie kommen wieder, wenn das Problem behoben war und erneut auftritt.",
+	"Ignore":                                "Ignorieren",
+	"Hide this until the problem is solved": "Ausblenden, bis das Problem behoben ist",
+	"Show again":                            "Wieder anzeigen",
+	"%s: could not be checked: %s":          "%s: konnte nicht geprüft werden: %s",
+	"Could not be checked completely":       "Konnte nicht vollständig geprüft werden",
+	"Since %s, so warnings may be missing. The reason: hearthguard warnings": "Seit %s – es können also Warnungen fehlen. Den Grund nennt: hearthguard warnungen",
 	"no PC in this group": "kein PC in dieser Gruppe",
 	"left out: updates or programs are being installed there": "ausgelassen: Dort werden gerade Updates oder Programme installiert",
 	"was already installed":                                   "war schon installiert",

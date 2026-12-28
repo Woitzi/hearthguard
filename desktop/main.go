@@ -49,6 +49,8 @@ type app struct {
 	places   []*place        // what the rows of side lead to, nil = caption
 	place    place           // the current page
 	shown    place           // the one that was built last
+	pageKey  func() string   // if the page has to be built again when this changes
+	pageWas  string          // pageKey of the page currently shown
 	stale    bool            // it has to be built again
 	fresh    []func()        // refresh the values on it
 	layout   string          // view.Layout of the content currently shown
@@ -107,7 +109,7 @@ func main() {
 		qt.QMessageBox_Critical(nil, title, i18n.T("Cannot open the household:\n")+err.Error())
 		os.Exit(1)
 	}
-	a := &app{jobs: map[string]*job{}, h: h, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
+	a := &app{jobs: map[string]*job{}, h: h, shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
 	a.build()
 	if !*hidden || !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 		a.win.Show()
@@ -207,7 +209,7 @@ func (a *app) build() {
 
 	menu := qt.NewQMenu(a.win.QWidget)
 	menu.AddActionWithText(i18n.T("Open")).OnTriggered(a.showWindow)
-	menu.AddActionWithText(i18n.T("Refresh")).OnTriggered(a.syncNow)
+	menu.AddActionWithText(i18n.T("Refresh")).OnTriggered(a.refresh)
 	a.auto = menu.AddActionWithText(i18n.T("Start at login"))
 	a.auto.SetCheckable(true)
 	a.auto.SetChecked(parent.Autostart())
@@ -241,6 +243,25 @@ func (a *app) showWindow() {
 func (a *app) status(msg string, ms int) { a.win.StatusBar().ShowMessage2(msg, ms) }
 
 // ── Background work ──
+
+// refresh: somebody wants to know it now, including the warnings.
+func (a *app) refresh() {
+	a.h.CheckSoon("")
+	a.syncNow()
+}
+
+// checkWarnings must not run on the main thread.
+func (a *app) checkWarnings() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	news, _ := a.h.CheckWarnings(ctx) // if it keeps failing, that is a warning, too
+	mainthread.Start(func() {
+		a.render()
+		if n, ok := view.WarningNotice(news, a.h.Loc); ok {
+			a.tray.ShowMessage4(n.Title, n.Text, qt.QSystemTrayIcon__Warning)
+		}
+	})
+}
 
 // syncNow syncs all devices in the background (never twice at once). Game names are
 // looked up afterwards without holding up the display.
@@ -279,6 +300,7 @@ func (a *app) syncNow() {
 		if a.h.LookupGameNames() {
 			mainthread.Start(a.render)
 		}
+		a.checkWarnings()
 	}()
 }
 
@@ -393,7 +415,7 @@ func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context)
 func (a *app) render() {
 	children, prev := a.h.Children(), a.prev
 	a.prev = children
-	if key := view.Layout(children) + fmt.Sprint(parent.HasService(children)); key != a.layout || a.stale {
+	if key := view.Layout(children) + fmt.Sprint(parent.HasService(children)); key != a.layout || a.stale || a.pageKey != nil && a.pageKey() != a.pageWas {
 		// Rebuilding deletes the old buttons. While a dialog or drop-down list is open,
 		// one of them may be "in use" (the dialog runs inside its click signal) – then
 		// try again shortly; until then only the texts are refreshed.
@@ -407,6 +429,7 @@ func (a *app) render() {
 			a.rebuild()
 		}
 	}
+	a.markWarnings()
 	for _, f := range a.fresh {
 		f()
 	}

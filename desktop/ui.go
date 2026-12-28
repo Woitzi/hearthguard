@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync"
 	"time"
 
 	qt "github.com/mappu/miqt/qt6"
@@ -27,10 +28,12 @@ const (
 // lies there.
 var turned time.Time
 
+var hand = sync.OnceValue(func() *qt.QCursor { return qt.NewQCursor2(qt.PointingHandCursor) })
+
 // onClick makes a frame react to the mouse and the keyboard. Both act when they are let go
 // where they were pressed: a key that is held would also answer the question that follows.
 func onClick(frame *qt.QFrame, name string, fn func()) {
-	frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
+	frame.SetCursor(hand())
 	frame.SetFocusPolicy(qt.TabFocus)
 	frame.SetAccessibleName(name)
 	mouse, key := false, false
@@ -68,14 +71,13 @@ func onClick(frame *qt.QFrame, name string, fn func()) {
 
 // section: a card with rows, with a caption above and a note below.
 type section struct {
-	box           *qt.QWidget
-	rows          *qt.QVBoxLayout
-	count         int
-	caption, note *qt.QLabel
+	box   *qt.QWidget
+	rows  *qt.QVBoxLayout
+	count int
 }
 
 func newSection(page *qt.QVBoxLayout, caption, note string) *section {
-	s := &section{box: qt.NewQWidget2(), caption: plainLabel(), note: plainLabel()}
+	s, above, below := &section{box: qt.NewQWidget2()}, plainLabel(), plainLabel()
 	lay := qt.NewQVBoxLayout(s.box)
 	lay.SetContentsMargins(0, 0, 0, 14)
 	lay.SetSpacing(5)
@@ -84,18 +86,18 @@ func newSection(page *qt.QVBoxLayout, caption, note string) *section {
 	s.rows = qt.NewQVBoxLayout(card.QWidget)
 	s.rows.SetContentsMargins(4, 4, 4, 4)
 	s.rows.SetSpacing(2)
-	for _, l := range []*qt.QLabel{s.caption, s.note} {
+	for _, l := range []*qt.QLabel{above, below} {
 		l.SetStyleSheet(gray)
 		l.SetContentsMargins(14, 0, 14, 0)
 	}
-	s.caption.SetText(caption)
-	s.note.SetText(note)
-	for _, w := range []*qt.QWidget{s.caption.QWidget, card.QWidget, s.note.QWidget} {
+	above.SetText(caption)
+	below.SetText(note)
+	for _, w := range []*qt.QWidget{above.QWidget, card.QWidget, below.QWidget} {
 		lay.AddWidget(w)
 	}
 	page.AddWidget(s.box)
-	s.caption.SetVisible(caption != "") // only now: without a parent it would be a window
-	s.note.SetVisible(note != "")
+	above.SetVisible(caption != "") // only now: without a parent it would be a window
+	below.SetVisible(note != "")
 	return s
 }
 
@@ -146,23 +148,26 @@ func (s *section) add(icon, text, sub string) *row {
 	return r
 }
 
-// open appends a row that leads to another page.
-func (s *section) open(icon, text, sub string, fn func()) *row {
+func (s *section) clickable(icon, text, sub string, fn func()) *row {
 	r := s.add(icon, text, sub)
 	r.frame.SetStyleSheet(clickStyle)
+	onClick(r.frame, text, fn)
+	return r
+}
+
+// open appends a row that leads to another page.
+func (s *section) open(icon, text, sub string, fn func()) *row {
+	r := s.clickable(icon, text, sub, fn)
 	arrow := qt.NewQLabel3("›")
 	arrow.SetStyleSheet("color: gray; font-size: 15pt;")
 	r.lay.AddWidget(arrow.QWidget)
-	onClick(r.frame, text, fn)
 	return r
 }
 
 // action appends a row that does something.
 func (s *section) action(icon, text, sub string, fn func()) *row {
-	r := s.add(icon, text, sub)
-	r.frame.SetStyleSheet(clickStyle)
+	r := s.clickable(icon, text, sub, fn)
 	r.text.SetStyleSheet("color: palette(link);")
-	onClick(r.frame, text, fn)
 	return r
 }
 
@@ -175,13 +180,11 @@ func (s *section) danger(icon, text, sub string, fn func()) *row {
 
 // choice appends a row of a list from which one is chosen.
 func (s *section) choice(text, sub string, chosen bool, fn func()) *row {
-	r := s.add("", text, sub)
-	r.frame.SetStyleSheet(clickStyle)
+	r := s.clickable("", text, sub, fn)
 	if chosen {
 		r.value.SetText("✓")
 		r.value.SetStyleSheet("color: palette(link); font-weight: 700;")
 	}
-	onClick(r.frame, text, fn)
 	return r
 }
 
@@ -214,7 +217,7 @@ func newSwitch(on bool) *qt.QCheckBox {
 	const w, h = 42, 24
 	sw := qt.NewQCheckBox2()
 	sw.SetFixedSize2(w, h)
-	sw.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
+	sw.SetCursor(hand())
 	sw.SetChecked(on)
 	sw.OnHitButton(func(func(*qt.QPoint) bool, *qt.QPoint) bool { return true })
 	sw.OnPaintEvent(func(func(*qt.QPaintEvent), *qt.QPaintEvent) {
@@ -226,9 +229,12 @@ func newSwitch(on bool) *qt.QCheckBox {
 		p := qt.NewQPainter2(sw.QPaintDevice)
 		p.SetRenderHint(qt.QPainter__Antialiasing)
 		p.SetPenWithStyle(qt.NoPen)
-		p.SetBrush(qt.NewQBrush3(track))
+		back, knob := qt.NewQBrush3(track), qt.NewQBrush4(qt.White)
+		defer back.Delete()
+		defer knob.Delete()
+		p.SetBrush(back)
 		p.DrawRoundedRect2(0, 0, w, h, h/2, h/2)
-		p.SetBrush(qt.NewQBrush3(qt.NewQColor3(255, 255, 255)))
+		p.SetBrush(knob)
 		p.DrawEllipse2(x, 3, h-6, h-6)
 		if sw.HasFocus() {
 			p.SetBrushWithStyle(qt.NoBrush)

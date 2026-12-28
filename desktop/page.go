@@ -39,6 +39,8 @@ type pcPage struct {
 	section                    int // the one that is shown
 	open                       func(section int)
 	usage                      *usage
+	alerts                     *section // leads to the warnings
+	alert                      *row
 	name                       *qt.QLabel
 	state, specs, warn, reason *qt.QLabel
 	planned, power             *section
@@ -99,6 +101,9 @@ func (a *app) closePC() {
 	for _, c := range p.mon.charts() {
 		c.lines = [2][]point{}
 	}
+	for _, s := range p.usage.all() {
+		s.points = nil
+	}
 	a.pages.SetCurrentIndex(0)
 	a.pages.RemoveWidget(p.root)
 	p.root.DeleteLater()
@@ -143,7 +148,7 @@ func (a *app) openPC(id string, section int) {
 	if g, ok := a.child(a.place.id); ok && a.place.area == atGroup {
 		up = g.Name
 	}
-	back := topBar(bar, strings.ReplaceAll(up, "&", "&&"), func() {
+	back := topBar(bar, "", func() {
 		if p.section == secHome {
 			a.closePC()
 		} else {
@@ -163,6 +168,8 @@ func (a *app) openPC(id string, section int) {
 		back.SetText(strings.ReplaceAll(text, "&", "&&"))
 		content.SetCurrentIndex(section)
 		switch section {
+		case secHome:
+			p.usage.refresh()
 		case secPrograms:
 			loadPrograms()
 		case secUpdates:
@@ -197,6 +204,8 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 	p.warn.SetStyleSheet("color: " + view.Blocked.Color() + ";")
 	page.AddLayout(head.QLayout)
 
+	p.alerts = newSection(page, "", "")
+	p.alert = p.alerts.open("dialog-warning", i18n.T("Warnings"), "", func() { a.goTo(place{area: atWarnings}) })
 	p.planned = newSection(page, "", "")
 	p.off = p.planned.add("system-shutdown", "", "")
 	p.planned.action("dialog-cancel", i18n.T("Cancel"), "", func() { a.cancelShutdown(id) })
@@ -240,11 +249,7 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 // updatePage refreshes what comes with every sync.
 func (a *app) updatePage(p *pcPage, d parent.DeviceView) {
 	ds := view.Device(d, a.h.Loc)
-	dot := "#9e9e9e"
-	if ds.Online {
-		dot = view.OK.Color()
-	}
-	p.name.SetText(fmt.Sprintf(`%s&nbsp;<span style="font-size:13pt; color:%s">●</span>`, html.EscapeString(d.Name), dot))
+	p.name.SetText(fmt.Sprintf(`%s&nbsp;<span style="font-size:13pt; color:%s">●</span>`, html.EscapeString(d.Name), ds.Dot()))
 	text := ds.Line
 	if ds.Info != "" && ds.Online {
 		text += " · " + ds.Info
@@ -260,6 +265,9 @@ func (a *app) updatePage(p *pcPage, d parent.DeviceView) {
 			p.usage.disk.setNow(percent(float64(b.Percent)))
 		}
 	}
+	texts := view.Warnings(d, a.h.Loc, time.Now())
+	p.alert.setSub(strings.Join(texts, "\n"))
+	p.alerts.box.SetVisible(len(texts) > 0)
 	planned := ds.Shutdown != ""
 	p.off.text.SetText(ds.Shutdown)
 	p.planned.box.SetVisible(planned)

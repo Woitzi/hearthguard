@@ -37,6 +37,11 @@ var ErrSystemUpdates = errors.New(i18n.T("The system itself cannot be updated fr
 // ErrOtherPC: the address belongs to a different PC now.
 var ErrOtherPC = errors.New(i18n.T("a different device answers at this address – please add it again"))
 
+// ConnectError: ssh could not connect or log in.
+type ConnectError string
+
+func (e ConnectError) Error() string { return string(e) }
+
 // exit codes of the scripts, far away from those of the usual programs
 const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates, exitNotAllowed = 91, 92, 93, 94, 95
 
@@ -103,9 +108,12 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", errors.New(i18n.T("the PC took too long to answer"))
 	}
+	text := cmp.Or(strings.TrimSpace(errOut), err.Error())
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		switch ee.ExitCode() {
+		case 255: // of ssh itself
+			return "", ConnectError(text)
 		case exitNeedPassword:
 			return "", ErrPassword
 		case exitWrongPassword:
@@ -118,7 +126,7 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 			return "", errNotAllowed
 		}
 	}
-	return "", errors.New(cmp.Or(strings.TrimSpace(errOut), err.Error()))
+	return "", errors.New(text)
 }
 
 func (p PC) root(ctx context.Context, password, body string) (string, error) {
@@ -545,30 +553,39 @@ elif command -v apt-get >/dev/null; then pm=apt
 else pm=none; fi
 `
 
-// updatesScript needs no root, so looking never asks for a password.
-const updatesScript = detect + `failed=
-fail() { failed="${failed:+$failed, }$1"; }
-echo @@system
-case $pm in
-ostree) # rpm-ostree itself only lets administrators look; the digest of the image tells the same
-  field() { rpm-ostree status --jsonpath "\$.deployments[0].$1" 2>/dev/null | tr -d '][" \n'; }
+// ostreeNewer: rpm-ostree itself only lets administrators look for updates; the digest of
+// the image tells the same.
+const ostreeNewer = `field() { rpm-ostree status --jsonpath "\$.deployments[0].$1" 2>/dev/null | tr -d '][" \n'; }
+newer() { # prints the newer image; fails if nobody could tell
   img=$(field container-image-reference)
   case $img in
   *docker://*) img=${img##*docker://} ;;
   ostree-unverified-registry:*) img=${img#*:} ;;
   ostree-remote-registry:*) img=${img#*:}; img=${img#*:} ;;
-  *) img= ;;
+  *) return 1 ;;
   esac
-  new=
-  [ -z "$img" ] || new=$(timeout 60 skopeo inspect --no-tags --format '{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}' "docker://$img" 2>/dev/null)
-  if [ -z "$new" ]; then fail rpm-ostree
-  elif [ "${new%% *}" != "$(field container-image-reference-digest)" ]; then echo "${img##*/} ${new#* }"; fi ;;
+  new=$(timeout 60 skopeo inspect --no-tags --format '{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}' "docker://$img" 2>/dev/null)
+  [ -n "$new" ] || return 1
+  [ "${new%% *}" = "$(field container-image-reference-digest)" ] || echo "${img##*/} ${new#* }"
+}
+`
+
+// aptFresh DAYS: were the package lists refreshed since then?
+const aptFresh = `fresh() { [ -n "$(find /var/lib/apt/lists /var/lib/apt/periodic/update-success-stamp -maxdepth 0 -mtime -$1 2>/dev/null)" ]; }
+`
+
+// updatesScript needs no root, so looking never asks for a password.
+const updatesScript = detect + ostreeNewer + aptFresh + `failed=
+fail() { failed="${failed:+$failed, }$1"; }
+echo @@system
+case $pm in
+ostree) newer || fail rpm-ostree ;;
 dnf)
   out=$(dnf -q --refresh check-upgrade 2>/dev/null); rc=$?
   if [ $rc = 0 ] || [ $rc = 100 ]; then printf '%s\n' "$out"; else fail dnf; fi ;;
 apt)
   # The system refreshes its lists daily; Update does so as well. A failed check is one of old lists, too.
-  [ -n "$(find /var/lib/apt/lists /var/lib/apt/periodic/update-success-stamp -maxdepth 0 -mtime -2 2>/dev/null)" ] || fail apt
+  fresh 2 || fail apt
   # what Update would really install, without held back and phased packages
   if sim=$(apt-get -s upgrade --with-new-pkgs 2>/dev/null); then
     printf '%s\n' "$sim" | sed -n 's/^Inst \([^ ]*\) \(\[[^]]*\] \)\{0,1\}(\([^ ]*\).*/\1 \3/p'

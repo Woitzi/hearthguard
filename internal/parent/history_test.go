@@ -1,9 +1,13 @@
 package parent
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 func TestAddPoint(t *testing.T) {
@@ -120,19 +124,23 @@ func TestMoveHistory(t *testing.T) {
 	}
 }
 
-func TestPauseHistory(t *testing.T) {
+func TestPauseLogin(t *testing.T) {
 	h, id, _ := debianServer(t)
 	h.mu.Lock()
 	h.device(id).SSH = false
 	h.mu.Unlock()
-	h.pauseHistory(id)
-	if !h.histPause[id].After(h.Now()) {
+	h.pauseLogin(id, errors.New("too slow"))
+	if len(h.loginPause) > 0 {
+		t.Error("paused although the login worked")
+	}
+	h.pauseLogin(id, fmt.Errorf("pc: %w", remote.ConnectError("Permission denied")))
+	if !h.loginPause[id].After(h.Now()) {
 		t.Error("the login is tried again at once")
 	}
 	if _, err := h.Sample(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := h.histPause[id]; ok {
+	if _, ok := h.loginPause[id]; ok {
 		t.Error("paused although the login works")
 	}
 }

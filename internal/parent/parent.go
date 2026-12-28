@@ -62,7 +62,9 @@ type Device struct {
 	// agentless.go). Time rules need the agent and do not apply.
 	SSH bool `json:"ssh,omitempty"`
 	// Root: root there accepts this PC's key, so nothing needs a password.
-	Root bool `json:"root,omitempty"`
+	Root     bool      `json:"root,omitempty"`
+	Warnings []Warning `json:"warnings,omitempty"` // see warning.go
+	Missed   Missed    `json:"missed,omitzero"`
 }
 
 // live: last state and last error of a device (in memory only). The load comes separately
@@ -116,14 +118,17 @@ type Household struct {
 	chipsTried map[string]bool          // PCs with the service that were asked for them
 	rootTried  map[string]bool          // PCs where AllowRoot was attempted
 	histories  map[string]*history      // by device ID, see history.go
-	histPause  map[string]time.Time     // no attempt to record before
+	loginPause map[string]time.Time     // no attempt to record before
+	checks     map[string]nextCheck     // see CheckWarnings
+	checking   sync.Mutex               // one check at a time
 	histFiles  sync.Mutex               // held while writing or deleting them; before mu
 	iconLocks  sync.Map                 // device ID → *sync.Mutex
 	pc         func(d Device) remote.PC // nil = real ssh; replaced in tests
 }
 
 func Open(path string, loc *time.Location, t Transport) (*Household, error) {
-	h := &Household{Path: path, Loc: loc, T: t, Now: time.Now, ScreenTime: true, live: map[string]live{}, lookedUp: map[string]time.Time{}}
+	h := &Household{Path: path, Loc: loc, T: t, Now: time.Now, ScreenTime: true, live: map[string]live{}, lookedUp: map[string]time.Time{},
+		histories: map[string]*history{}, loginPause: map[string]time.Time{}, checks: map[string]nextCheck{}}
 	return h, h.load()
 }
 
@@ -159,6 +164,11 @@ type DeviceView struct {
 	Game        string // name of the game running right now ("" = none)
 	NoTimeRules bool   // the child has time rules, but this PC lacks the service for them
 }
+
+// Online: it answered last time.
+func (d DeviceView) Online() bool { return d.Err == "" && d.Status != nil }
+
+func (l live) online() bool { return l.err == "" && l.status != nil }
 
 func (h *Household) Children() []ChildView {
 	h.mu.Lock()
@@ -495,7 +505,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 		return err
 	}
 	if removed.SSH { // nothing of Hearthguard is there
-		h.dropHistory(id)
+		h.forget(id)
 		return nil
 	}
 	if _, err := h.call(ctx, removed.Host, protocol.Request{Seq: seq, DeviceID: id, Release: true}); err != nil && !force {
@@ -508,7 +518,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 		})
 		return fmt.Errorf(i18n.T("device not reachable, not removed (use force to remove it anyway): %w"), err)
 	}
-	h.dropHistory(id)
+	h.forget(id)
 	return h.SyncChild(ctx, removed.ChildID) // other devices forget its time
 }
 
@@ -588,7 +598,7 @@ func (h *Household) uninstall(ctx context.Context, id string) (childID string, e
 		return nil
 	})
 	if err == nil {
-		h.dropHistory(id)
+		h.forget(id)
 	}
 	return childID, err
 }

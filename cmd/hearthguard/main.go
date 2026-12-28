@@ -27,6 +27,7 @@ import (
 var usage = i18n.T(`Hearthguard – main program
 
   hearthguard status                      sync and show all devices
+  hearthguard warnings                    check all PCs: storage, security updates, restarts, services
   hearthguard add-child NAME MINUTES      add a child with a daily limit
   hearthguard add-office NAME             add an office group (no time rules, no usage times)
   hearthguard rules CHILD MINUTES [FROM UNTIL]   limit and time window (HH:MM)
@@ -73,7 +74,7 @@ func main() {
 
 // German names of the commands (both work, whatever the language).
 var german = map[string]string{
-	"kind-neu": "add-child", "kind-weg": "remove-child", "regeln": "rules", "zeit": "time",
+	"warnungen": "warnings", "kind-neu": "add-child", "kind-weg": "remove-child", "regeln": "rules", "zeit": "time",
 	"geraet-neu": "add-device", "geraet-weg": "remove-device", "sperren": "lock", "freigeben": "unlock",
 	"aus": "shutdown", "neustart": "restart", "aus-abbrechen": "cancel-shutdown", "konsole": "console", "einrichten": "setup-command",
 	"gruppe-aktualisieren": "update-group", "gruppe-installieren": "install-group", "gruppe-neustart": "restart-group",
@@ -180,7 +181,7 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs"}, cmd) {
+	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings"}, cmd) {
 		limit = parent.LongAction
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -238,6 +239,11 @@ func run(cmdline []string) error {
 			fmt.Println(i18n.T("\nNot reachable (the rules still apply there):\n "), strings.ReplaceAll(syncErr.Error(), "\n", "\n  "))
 		}
 		return nil
+	case "warnings":
+		syncErr := h.SyncAll(ctx)
+		_, err := h.CheckWarnings(ctx)
+		printWarnings(h, syncErr == nil && err == nil)
+		return errors.Join(syncErr, err)
 	case "add-child":
 		name, err := a.at(1)
 		if err != nil {
@@ -616,6 +622,23 @@ func cmpErr(err error, msg string) error {
 		return err
 	}
 	return errors.New(msg)
+}
+
+func printWarnings(h *parent.Household, complete bool) {
+	none := complete // otherwise the error follows
+	for _, c := range h.Children() {
+		for _, d := range c.Devices {
+			active, _ := d.DueWarnings(time.Now())
+			for _, w := range active {
+				text, help := view.Warning(w, h.Loc)
+				fmt.Printf("%s: %s\n  %s\n", d.Name, text, help)
+				none = false
+			}
+		}
+	}
+	if none {
+		fmt.Println(i18n.T("No warnings"))
+	}
 }
 
 func printStatus(h *parent.Household) {

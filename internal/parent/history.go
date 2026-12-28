@@ -3,6 +3,7 @@ package parent
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -53,7 +54,7 @@ func (s Span) Gap() time.Duration { return max(s.Step*3/2, 75*time.Second) }
 const (
 	histEvery = 9 * time.Second // between two recorded samples
 	histStale = 2 * time.Minute // rates over a longer pause say nothing
-	histSave  = 5 * time.Minute
+	histSave  = 15 * time.Minute
 	histOdd   = 10 * time.Minute // so long an implausible time has to last
 	histRetry = time.Hour        // after a failed login
 )
@@ -80,19 +81,17 @@ func (h *Household) historyOf(id string) *history {
 	if err := fsutil.ReadJSON(h.historyFile(id), x); err != nil || len(x.Spans) != len(Spans) {
 		x.Spans = make([][]Point, len(Spans)) // missing or damaged: starts again
 	}
-	if h.histories == nil {
-		h.histories = map[string]*history{}
-	}
 	h.histories[id] = x
 	return x
 }
 
-// dropHistory forgets a PC that was removed.
-func (h *Household) dropHistory(id string) {
+// forget a PC that was removed.
+func (h *Household) forget(id string) {
 	h.histFiles.Lock()
 	defer h.histFiles.Unlock()
 	h.mu.Lock()
 	delete(h.histories, id)
+	h.forgetChecks(id)
 	h.mu.Unlock()
 	os.Remove(h.historyFile(id))
 }
@@ -106,7 +105,7 @@ func (h *Household) moveHistory(from, to string) {
 	}
 	h.mu.Unlock()
 	h.saveHistory(to)
-	h.dropHistory(from)
+	h.forget(from)
 }
 
 // History returns the points of one of the Spans, oldest first.
@@ -137,7 +136,7 @@ func (h *Household) add(id string, s remote.Sample) bool {
 		return false
 	}
 	x := h.historyOf(id)
-	delete(h.histPause, id)
+	delete(h.loginPause, id)
 	now := h.Now().Round(0) // the clock on the wall; the other one stands still while this PC sleeps
 	if now.Sub(x.at) < histEvery && !now.Before(x.at) || !x.plausible(now) {
 		return false
@@ -191,7 +190,13 @@ func (h *Household) saveHistory(id string) {
 	x.saved = h.Now().Round(0)
 	var file history
 	for _, l := range x.Spans {
-		file.Spans = append(file.Spans, slices.Clone(l))
+		l = slices.Clone(l)
+		for i := range l { // the exact averages would make the file several times as large
+			for k, v := range l[i].V {
+				l[i].V[k] = math.Round(v*10) / 10
+			}
+		}
+		file.Spans = append(file.Spans, l)
 	}
 	h.mu.Unlock()
 	if err := fsutil.WriteJSON(h.historyFile(id), &file); err != nil {
@@ -242,12 +247,18 @@ func addPoint(l []Point, span Span, now time.Time, v [histValues]float64) []Poin
 	return slices.DeleteFunc(l, func(p Point) bool { return p.At < from })
 }
 
+// sampled: the open page of a PC has just taken a sample. Call with h.mu held.
+func (h *Household) sampled(id string) bool {
+	x := h.histories[id]
+	return x != nil && h.Now().Round(0).Sub(x.at).Abs() < histEvery
+}
+
 // RecordAll takes a sample of every PC that answered last time.
 func (h *Household) RecordAll(ctx context.Context) {
 	h.mu.Lock()
 	var ids []string
 	for _, d := range h.d.Devices {
-		if l := h.live[d.ID]; l.err == "" && l.status != nil && d.Admin != "" && !h.Now().Before(h.histPause[d.ID]) {
+		if l := h.live[d.ID]; l.online() && d.Admin != "" && !h.Now().Before(h.loginPause[d.ID]) && !h.sampled(d.ID) {
 			ids = append(ids, d.ID)
 		}
 	}
@@ -258,23 +269,23 @@ func (h *Household) RecordAll(ctx context.Context) {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			if _, err := h.Sample(ctx, id); err != nil { // otherwise it is recorded
-				h.pauseHistory(id)
+				h.pauseLogin(id, err)
 			}
 		})
 	}
 	wg.Wait()
 }
 
-// pauseHistory: the service of a PC may answer while its administrator does not accept our
+// pauseLogin: the service of a PC may answer while its administrator does not accept our
 // key. Failed logins every 30 seconds could get this PC banned there.
-func (h *Household) pauseHistory(id string) {
+func (h *Household) pauseLogin(id string, err error) {
+	if ce := remote.ConnectError(""); !errors.As(err, &ce) { // the login worked
+		return
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if d := h.device(id); d == nil || d.SSH { // without the service the sync notices it itself
 		return
 	}
-	if h.histPause == nil {
-		h.histPause = map[string]time.Time{}
-	}
-	h.histPause[id] = h.Now().Add(histRetry)
+	h.loginPause[id] = h.Now().Add(histRetry)
 }
