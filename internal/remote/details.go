@@ -13,20 +13,18 @@ import (
 
 // Details: exact values of a PC for its own page.
 type Details struct {
-	Model, OS   string
-	Memory      uint64
-	CPU         string
-	Cores       int
-	Temperature float64 // °C of the processor, 0 = unknown
-	Kernel      string
-	Graphics    []string
-	Addresses   []string
-	Battery     int // percent, -1 = none
-	Charging    bool
-	Load        string // average of 1, 5 and 15 minutes
-	Disks       []Disk
-	Processes   []Process // the largest ones by memory
-	Accounts    []string
+	Model, OS string
+	Memory    uint64
+	Chips     // filled in by the caller
+	Cores     int
+	Kernel    string
+	Addresses []string
+	Battery   int // percent, -1 = none
+	Charging  bool
+	Load      string // average of 1, 5 and 15 minutes
+	Disks     []Disk
+	Processes []Process // the largest ones by memory
+	Accounts  []string
 }
 
 type Disk struct {
@@ -48,13 +46,12 @@ const chipScript = `echo @@cpu; sed -n 's/^model name[^:]*: //p' /proc/cpuinfo |
 echo @@gpu; command -v lspci >/dev/null && lspci 2>/dev/null | grep -E 'VGA|3D|Display' | sed 's/^[^ ]* [^:]*: //; s/ (rev .*)$//'
 `
 
-const detailsScript = chipScript + `echo @@os; . /etc/os-release; echo "$PRETTY_NAME"
+const detailsScript = `echo @@os; . /etc/os-release; echo "$PRETTY_NAME"
 echo @@model; d=/sys/class/dmi/id; cat $d/sys_vendor $d/product_name $d/board_vendor $d/board_name 2>/dev/null
 echo @@memory; sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo
 echo @@cores; nproc
 echo @@kernel; uname -r
-echo @@temp
-` + tempScript + `echo @@addr; ip -o -4 addr show scope global 2>/dev/null | awk '{ sub("/.*", "", $4); print $4 " (" $2 ")" }'
+echo @@addr; ip -o -4 addr show scope global 2>/dev/null | awk '{ sub("/.*", "", $4); print $4 " (" $2 ")" }'
 echo @@battery
 for b in /sys/class/power_supply/*; do
   [ "$(cat "$b/type" 2>/dev/null)" = Battery ] && [ "$(cat "$b/scope" 2>/dev/null)" != Device ] && [ -r "$b/capacity" ] &&
@@ -69,22 +66,26 @@ echo @@end`
 
 // Details reads the exact values; it needs no root.
 func (p PC) Details(ctx context.Context) (Details, error) {
-	s, err := p.read(ctx, p.withoutChips(detailsScript))
+	s, err := p.read(ctx, detailsScript)
 	if err != nil {
 		return Details{}, err
 	}
-	d := parseDetails(s)
-	if p.CPU != "" {
-		d.CPU, d.Graphics = p.CPU, p.Graphics
-	}
-	return d, nil
+	return parseDetails(s), nil
 }
 
-func (p PC) withoutChips(script string) string {
-	if p.CPU == "" {
-		return script
+// Chips: names of the processor and the graphics cards. A query of its own, because lspci
+// wakes a sleeping graphics card; once is enough.
+type Chips struct {
+	CPU      string
+	Graphics []string
+}
+
+func (p PC) Chips(ctx context.Context) (Chips, error) {
+	s, err := p.read(ctx, chipScript+"echo @@end")
+	if err != nil {
+		return Chips{}, err
 	}
-	return strings.Replace(script, chipScript, "", 1)
+	return Chips{ChipName(firstLine(s["cpu"])), chipNames(s["gpu"])}, nil
 }
 
 var (
@@ -134,19 +135,11 @@ func parseDetails(s map[string]string) Details {
 		}
 		return out
 	}
-	first := func(k string) string {
-		if l := lines(k); len(l) > 0 {
-			return l[0]
-		}
-		return ""
-	}
+	first := func(k string) string { return firstLine(s[k]) }
 	d := Details{Model: model(lines("model")), OS: first("os"), Memory: number(first("memory")) * 1024,
-		CPU: ChipName(first("cpu")), Kernel: first("kernel"), Graphics: chipNames(s["gpu"]), Addresses: lines("addr"),
+		Kernel: first("kernel"), Addresses: lines("addr"),
 		Load: first("load"), Accounts: lines("accounts"), Battery: -1}
 	d.Cores, _ = strconv.Atoi(first("cores"))
-	if t, err := strconv.ParseFloat(first("temp"), 64); err == nil {
-		d.Temperature = t / 1000
-	}
 	if level, state, ok := strings.Cut(first("battery"), " "); ok {
 		if n, err := strconv.Atoi(level); err == nil {
 			d.Battery, d.Charging = n, state == "Charging" || state == "Full"
@@ -159,21 +152,18 @@ func parseDetails(s map[string]string) Details {
 			continue
 		}
 		seen[f[0]] = true
-		total, _ := strconv.ParseUint(f[1], 10, 64)
-		used, _ := strconv.ParseUint(f[2], 10, 64)
 		mount := strings.Join(f[5:], " ")
 		if first("ostree") != "" && slices.Contains([]string{"/etc", "/var", "/var/home", "/sysroot"}, mount) { // atomic systems
 			mount = "/"
 		}
-		d.Disks = append(d.Disks, Disk{mount, used, total})
+		d.Disks = append(d.Disks, Disk{mount, number(f[2]), number(f[1])})
 	}
 	for _, l := range lines("procs") {
 		f := strings.Fields(l)
 		if len(f) < 2 {
 			continue
 		}
-		rss, _ := strconv.ParseUint(f[0], 10, 64)
-		d.Processes = append(d.Processes, Process{strings.Join(f[1:], " "), rss * 1024})
+		d.Processes = append(d.Processes, Process{strings.Join(f[1:], " "), number(f[0]) * 1024})
 	}
 	return d
 }

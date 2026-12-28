@@ -217,4 +217,6 @@ type Load struct {
 const (
 	Updater     = "/etc/hearthguard-update"
 	UpdaterRule = "/etc/sudoers.d/zz-hearthguard-update-"
+	// RemoveUpdater: command that takes the permission back
+	RemoveUpdater = "sudo sh -c 'rm -f " + Updater + " " + UpdaterRule + "*'"
 )

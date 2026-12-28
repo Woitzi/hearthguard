@@ -153,6 +153,18 @@ func (h *Household) probeChild(ctx context.Context, childID string) error {
 	for _, d := range h.devicesOf(childID) {
 		if d.SSH {
 			ids = append(ids, d.ID)
+		} else if d.Admin != "" && h.live[d.ID].err == "" && !h.chipsTried[d.ID] {
+			// the service does not report them; one attempt, nobody has to wait for it
+			if h.chipsTried == nil {
+				h.chipsTried = map[string]bool{}
+			}
+			h.chipsTried[d.ID] = true
+			go h.on(d.ID, func(pc remote.PC, _ string) error {
+				ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+				defer cancel()
+				h.chipsOf(ctx, pc, d.ID)
+				return nil
+			})
 		}
 	}
 	h.mu.Unlock()
@@ -165,13 +177,24 @@ func (h *Household) probeChild(ctx context.Context, childID string) error {
 	return errors.Join(errs...)
 }
 
-// knownChips: what is built in is read once while the program runs.
-func (h *Household) knownChips(pc *remote.PC, id string) {
+// chipsOf: what is built in is read once while the program runs.
+func (h *Household) chipsOf(ctx context.Context, pc remote.PC, id string) remote.Chips {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if st := h.live[id].status; st != nil && st.Info != nil {
-		pc.CPU, pc.Graphics = st.Info.CPU, st.Info.Graphics
+	c, ok := h.chips[id]
+	h.mu.Unlock()
+	if ok {
+		return c
 	}
+	c, err := pc.Chips(ctx)
+	if err == nil {
+		h.mu.Lock()
+		if h.chips == nil {
+			h.chips = map[string]remote.Chips{}
+		}
+		h.chips[id] = c
+		h.mu.Unlock()
+	}
+	return c
 }
 
 // probe queries a PC; save = also record the contact in the file (not for the load, which
@@ -181,8 +204,9 @@ func (h *Household) probe(ctx context.Context, id string, save bool) error {
 	defer cancel()
 	var st protocol.Status
 	err := h.on(id, func(pc remote.PC, _ string) (err error) {
-		h.knownChips(&pc, id)
-		st, _, err = pc.Probe(ctx)
+		if st, _, err = pc.Probe(ctx); err == nil {
+			h.chipsOf(ctx, pc, id) // Children shows them
+		}
 		return err
 	})
 	if err != nil {
@@ -193,20 +217,7 @@ func (h *Household) probe(ctx context.Context, id string, save bool) error {
 			l.err = err.Error()
 		}
 		h.live[id] = l
-		over := func() bool { // it did shut down
-			d := h.device(id)
-			return d != nil && d.ShutdownAt != nil && h.Now().Sub(*d.ShutdownAt) > time.Minute
-		}
-		expired := save && over()
 		h.mu.Unlock()
-		if expired {
-			h.change(func() error {
-				if over() {
-					h.device(id).ShutdownAt = nil
-				}
-				return nil
-			})
-		}
 		return err
 	}
 	if !save {
@@ -270,8 +281,12 @@ func (h *Household) Updates(ctx context.Context, id string) (u remote.Updates, e
 	return u, err
 }
 
-func (h *Household) Update(ctx context.Context, id string) error {
-	return h.on(id, func(pc remote.PC, pw string) error { return pc.Update(ctx, pw) })
+// Update installs all updates; live receives the output while it runs (may be nil).
+func (h *Household) Update(ctx context.Context, id string, live func(line string)) error {
+	return h.on(id, func(pc remote.PC, pw string) error {
+		pc.Live = live
+		return pc.Update(ctx, pw)
+	})
 }
 
 // ── Access ──

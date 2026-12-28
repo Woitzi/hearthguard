@@ -29,7 +29,7 @@ func TestDisks(t *testing.T) {
 	if got := names(); got != "/|/var/mnt/my games" {
 		t.Error(got)
 	}
-	if d := parseDetails(s); d.Battery != 63 || d.Charging || d.Temperature != 41.5 {
+	if d := parseDetails(s); d.Battery != 63 || d.Charging {
 		t.Errorf("%+v", d)
 	}
 }
@@ -107,6 +107,8 @@ func TestUpdateWithoutPassword(t *testing.T) {
 	if err := pc.Update(ctx, "wrong"); !errors.Is(err, ErrWrongPassword) || strings.Contains(log(), "dnf -y") {
 		t.Fatal(err)
 	}
+	var live []string
+	pc.Live = func(l string) { live = append(live, l) }
 	if err := pc.Update(ctx, "secret"); err != nil || !strings.Contains(log(), "dnf -y --refresh upgrade") {
 		t.Fatalf("%v %s", err, log())
 	}
@@ -216,18 +218,12 @@ func TestParseSnaps(t *testing.T) {
 	}
 }
 
-// lspci wakes a sleeping graphics card, so known names are not read again.
-func TestKnownChips(t *testing.T) {
+func TestChips(t *testing.T) {
 	pc, _ := local(t, "", nil)
-	inner, sent := pc.Shell, ""
-	pc.Shell = func(ctx context.Context, script string) (string, string, error) {
-		sent += script
-		return inner(ctx, script)
+	if strings.Contains(probeScript+detailsScript+sampleScript, "lspci") {
+		t.Error("lspci wakes a sleeping graphics card, so it must not run regularly")
 	}
-	pc.CPU, pc.Graphics = "Chip", []string{"Card"}
-	st, _, err := pc.Probe(context.Background())
-	d, err2 := pc.Details(context.Background())
-	if err != nil || err2 != nil || st.Info.CPU != "Chip" || d.Graphics[0] != "Card" || strings.Contains(sent, "lspci") {
-		t.Errorf("%+v %+v %v %v", st.Info, d, err, err2)
+	if _, err := pc.Chips(context.Background()); err != nil {
+		t.Error(err)
 	}
 }

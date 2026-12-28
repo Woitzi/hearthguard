@@ -58,7 +58,7 @@ type app struct {
 	pages       *qt.QStackedWidget // overview, page of a PC
 	toolbar     *qt.QToolBar       // hidden on the page of a PC
 	page        *pcPage            // nil = overview
-	jobs        map[string]bool    // programs and updates being installed, by jobKey
+	jobs        map[string]*job    // programs and updates being installed, by jobKey
 	trayHint    bool               // the "keeps running in the background" hint was already shown
 	shot        string             // for tests only: picture of the window after the first sync
 }
@@ -112,7 +112,7 @@ func main() {
 		qt.QMessageBox_Critical(nil, title, i18n.T("Cannot open the household:\n")+err.Error())
 		os.Exit(1)
 	}
-	a := &app{jobs: map[string]bool{}, h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
+	a := &app{jobs: map[string]*job{}, h: h, cards: map[string]*card{}, layout: "\x00", shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
 	a.build()
 	if !*hidden || !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 		a.win.Show()
@@ -545,12 +545,7 @@ func (a *app) newCard(c parent.ChildView) *qt.QWidget {
 		k.bar.Hide()
 		more.AddAction2(qt.QIcon_FromTheme("system-shutdown"), i18n.T("Shut down all")).OnTriggered(func() {
 			if a.confirm(fmt.Sprintf(i18n.T("Shut down all PCs of \"%s\" in 5 minutes? The users are warned."), name)) {
-				do := func(ctx context.Context) error { return a.h.ShutdownGroup(ctx, id, 5) }
-				if parent.HasService([]parent.ChildView{c}) {
-					a.do(i18n.T("Shut down all"), do, nil)
-				} else { // nothing is delivered later
-					a.doHint(i18n.T("Shut down all"), "", do, nil)
-				}
+				a.doPower(parent.HasService([]parent.ChildView{c}), i18n.T("Shut down all"), func(ctx context.Context) error { return a.h.ShutdownGroup(ctx, id, 5) })
 			}
 		})
 	}
@@ -637,8 +632,11 @@ func plain(s string) string {
 	if s == "" {
 		return ""
 	}
-	return "<qt>" + strings.ReplaceAll(html.EscapeString(s), "\n", "<br>") + "</qt>"
+	return "<qt>" + lines(s) + "</qt>"
 }
+
+// lines: text as HTML
+func lines(s string) string { return strings.ReplaceAll(html.EscapeString(s), "\n", "<br>") }
 
 // confirm asks a yes/no question.
 func (a *app) confirm(question string) bool {
@@ -690,7 +688,7 @@ var uninstallNote = i18n.T("\n\nAll locks, the service and this app's access wil
 	i18n.T("SSH stays on, and admin rights taken from the managed account are not given back. ") +
 	i18n.T("A boot menu password set before version 0.6.0 stays as well.") +
 	i18n.T("\n\nIf the service there is older than this app and updates run without a password, end that there yourself: ") +
-	"sudo sh -c 'rm -f " + protocol.Updater + " " + protocol.UpdaterRule + "*'"
+	protocol.RemoveUpdater
 
 func (a *app) uninstallDevice(id, name string) {
 	if a.confirm(i18n.T("Uninstall Hearthguard from ") + name + i18n.T("?") + uninstallNote) {
@@ -725,7 +723,7 @@ func (a *app) uninstallAll() {
 func (a *app) removeDevice(id, name string) {
 	q := name + i18n.T(": remove this device? The managed PC is released (no more rules).")
 	if d, _, ok := a.find(id); ok && d.SSH {
-		q = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If updates run without a password there: sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'"), name, d.Admin)
+		q = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If updates run without a password there: "), name, d.Admin) + protocol.RemoveUpdater
 	}
 	if !a.confirm(q) {
 		return

@@ -168,6 +168,9 @@ Distribution und Snaps. *Updates* sucht und installiert Updates, *Einstellungen*
 Der Programmkatalog kommt vom verwalteten PC selbst; nur Vorschaubilder und die Symbole der Snaps lädt der
 Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie ansieht. Ein Paket, das andere brauchen, wird nicht entfernt.
 
+**Während eines Updates** zeigt die Seite, was aktualisiert wird, einen Fortschrittsbalken, den aktuellen Schritt und das
+laufende Protokoll. Sie können die Seite verlassen; das Update läuft weiter, und das Protokoll ist bei der Rückkehr da.
+
 **Updates ohne Passwort:** Die Suche nach Updates braucht keines. Das Installieren fragt höchstens einmal nach dem Passwort
 des Admin-Kontos; damit legt Hearthguard dort ein festes Update-Programm ab (`/etc/hearthguard-update`) und eine sudo-Regel,
 die genau dieses Programm ohne Passwort erlaubt. Danach kommt nur noch „Sind Sie sicher?“. Wer sich an diesem Admin-Konto

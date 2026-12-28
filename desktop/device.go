@@ -38,6 +38,22 @@ type meter struct {
 // exactly this class: labels are frames, too, and must not get a border.
 const cardStyle = `.QFrame { background: palette(base); border: 1px solid palette(midlight); border-radius: 10px; }`
 
+// cardFrame: frame that may be clicked (onClick nil = not).
+func cardFrame(onClick func()) *qt.QFrame {
+	frame := qt.NewQFrame2()
+	frame.SetStyleSheet(cardStyle)
+	if onClick != nil {
+		frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
+		frame.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
+			super(ev)
+			if ev.Button() == qt.LeftButton {
+				onClick()
+			}
+		})
+	}
+	return frame
+}
+
 func meterStyle(color string) string {
 	return `QProgressBar { border: none; border-radius: 3px; background: palette(midlight); }
 QProgressBar::chunk { border-radius: 3px; background: ` + color + `; }`
@@ -93,21 +109,13 @@ func moreButton() (*qt.QToolButton, *qt.QMenu) {
 
 // deviceCard builds the card of a PC; a click opens its page.
 func (a *app) deviceCard(d parent.DeviceView) (*deviceRow, *qt.QFrame) {
-	frame := qt.NewQFrame2()
-	frame.SetStyleSheet(cardStyle)
+	id, name := d.ID, d.Name
+	frame := cardFrame(func() { a.openPC(id, secOverview) })
 	lay := qt.NewQVBoxLayout(frame.QWidget)
 	lay.SetContentsMargins(18, 14, 18, 14)
 	lay.SetSpacing(6)
 	r := &deviceRow{line: qt.NewQLabel3(""), warn: plainLabel(), info: plainLabel(), specs: plainLabel(), off: qt.NewQLabel3(""), loadPanel: qt.NewQWidget2()}
-	id, name := d.ID, d.Name
 	frame.SetToolTip(i18n.T("Click for details and settings"))
-	frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
-	frame.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
-		super(ev)
-		if ev.Button() == qt.LeftButton {
-			a.openPC(id, secOverview)
-		}
-	})
 	r.line.SetWordWrap(true)
 	r.warn.SetStyleSheet("color: " + view.Blocked.Color() + ";")
 	r.info.SetStyleSheet("color: gray;")
@@ -174,20 +182,25 @@ func (a *app) deviceCard(d parent.DeviceView) (*deviceRow, *qt.QFrame) {
 	return r, frame
 }
 
-// powerMenu adds the submenu "Shut down" or "Restart" with the times to choose from.
 func (a *app) cancelShutdown(id string) {
-	a.doPower(id, i18n.T("Cancel shutdown"), func(ctx context.Context) error { return a.h.CancelShutdown(ctx, id) })
+	a.doPower(a.hasService(id), i18n.T("Cancel shutdown"), func(ctx context.Context) error { return a.h.CancelShutdown(ctx, id) })
+}
+
+func (a *app) hasService(id string) bool {
+	d, _, ok := a.find(id)
+	return ok && !d.SSH
 }
 
 // doPower: only PCs with the service get a missed command later.
-func (a *app) doPower(id, what string, fn func(ctx context.Context) error) {
-	if d, _, ok := a.find(id); ok && d.SSH {
+func (a *app) doPower(service bool, what string, fn func(ctx context.Context) error) {
+	if service {
+		a.do(what, fn, nil)
+	} else {
 		a.doHint(what, "", fn, nil)
-		return
 	}
-	a.do(what, fn, nil)
 }
 
+// powerMenu adds the submenu "Shut down" or "Restart" with the times to choose from.
 func (a *app) powerMenu(menu *qt.QMenu, id, name string, restart bool) {
 	icon, text, what := "system-shutdown", i18n.T("Shut down"), i18n.T("Schedule shutdown")
 	ask, askNow, fn := i18n.T("Shut down %s in %d minutes?"), i18n.T(": shut down now? Unsaved game progress will be lost."), a.h.Shutdown
@@ -206,7 +219,7 @@ func (a *app) powerMenu(menu *qt.QMenu, id, name string, restart bool) {
 				q = fmt.Sprintf(ask, name, t.min)
 			}
 			if a.confirm(q + a.loggedIn(id)) {
-				a.doPower(id, what, func(ctx context.Context) error { return fn(ctx, id, t.min) })
+				a.doPower(a.hasService(id), what, func(ctx context.Context) error { return fn(ctx, id, t.min) })
 			}
 		})
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/remote"
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
@@ -296,6 +297,9 @@ func run(cmdline []string) error {
 				more, _ := h.SearchSnaps(ctx, id, term) // the catalog only has a part of them
 				apps = catalog.Add(apps, more)
 			}
+			if term == "" && len(apps) > 0 && errors.Is(err, parent.ErrNoCatalog) {
+				err = nil // the installed ones need no catalog
+			}
 			for _, p := range catalog.Search(apps, term) {
 				if term != "" || p.Installed {
 					fmt.Printf("%s %s  %s – %s\n", map[bool]string{true: "✓", false: " "}[p.Installed], p.Key(), p.Name, p.Summary)
@@ -352,7 +356,12 @@ func run(cmdline []string) error {
 		})
 	case "update":
 		return withDevice(func(id string) error {
-			err := h.Update(ctx, id)
+			progress := remote.NewProgress(0)
+			err := h.Update(ctx, id, func(l string) {
+				if progress.Line(l) {
+					fmt.Println(l)
+				}
+			})
 			if need := (*parent.PasswordError)(nil); errors.As(err, &need) && !need.Wrong {
 				fmt.Fprintln(os.Stderr, i18n.T("Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on."))
 			}

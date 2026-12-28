@@ -104,8 +104,11 @@ type Household struct {
 	lookedUp  map[string]time.Time // AppID → last attempt
 
 	// passwords of the admin accounts (device ID → password): in memory only
-	passwords map[string]string
-	pc        func(d Device) remote.PC // nil = real ssh; replaced in tests
+	passwords  map[string]string
+	chips      map[string]remote.Chips  // by device ID; what is built in
+	chipsTried map[string]bool          // PCs with the service that were asked for them
+	iconLocks  sync.Map                 // device ID → *sync.Mutex
+	pc         func(d Device) remote.PC // nil = real ssh; replaced in tests
 }
 
 func Open(path string, loc *time.Location, t Transport) (*Household, error) {
@@ -166,6 +169,9 @@ func (h *Household) Children() []ChildView {
 				v.Games[h.gameName(app)] += sec
 			}
 			dv := DeviceView{Device: *d, Err: h.live[d.ID].err, NoTimeRules: d.SSH && !rules.Office}
+			if d.SSH && d.ShutdownAt != nil && now.Sub(*d.ShutdownAt) > time.Minute {
+				dv.ShutdownAt = nil // it did shut down; the next contact updates the entry
+			}
 			dv.Totals = maps.Clone(d.Totals)
 			dv.Games = map[string]map[string]int{}
 			for day, g := range d.Games {
@@ -174,6 +180,11 @@ func (h *Household) Children() []ChildView {
 			if st := h.live[d.ID].status; st != nil {
 				cp := *st
 				cp.Load = h.live[d.ID].load
+				if c, ok := h.chips[d.ID]; ok && st.Info != nil {
+					info := *st.Info
+					info.CPU, info.Graphics = c.CPU, c.Graphics
+					cp.Info = &info
+				}
 				dv.Status = &cp
 				if st.GameAppID != "" {
 					dv.Game = h.gameName(st.GameAppID)

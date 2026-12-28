@@ -99,11 +99,11 @@ func parseSample(s map[string]string) Sample {
 	return v
 }
 
-// Since calculates the rates since an earlier sample. ok = false: not comparable, e.g.
-// because the PC was restarted in between.
+// Since calculates the rates since an earlier sample. ok = false: not comparable, because
+// there is none yet (Sample{}) or because the PC was restarted in between.
 func (v Sample) Since(old Sample) (r Rates, ok bool) {
 	t := v.Uptime - old.Uptime
-	if t <= 0 || v.total <= old.total || v.busy < old.busy {
+	if old.total == 0 || t <= 0 || v.total <= old.total || v.busy < old.busy {
 		return r, false
 	}
 	rate := func(now, before uint64) float64 {

@@ -310,8 +310,12 @@ func Storage(i *protocol.SysInfo) []LoadBar {
 		return nil
 	}
 	used := i.DiskTotal - min(i.DiskFree, i.DiskTotal)
-	return []LoadBar{{i18n.T("Storage"), int(used * 100 / i.DiskTotal),
-		fmt.Sprintf(i18n.T("%d of %d GB used"), used/1e9, i.DiskTotal/1e9)}}
+	return []LoadBar{DiskBar(i18n.T("Storage"), used, i.DiskTotal)}
+}
+
+// DiskBar: how full a drive is.
+func DiskBar(label string, used, total uint64) LoadBar {
+	return LoadBar{label, int(used * 100 / max(total, 1)), fmt.Sprintf(i18n.T("%d of %d GB used"), used/1e9, total/1e9)}
 }
 
 func gb(used, total uint64) string {

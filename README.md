@@ -167,6 +167,9 @@ updates, *Settings* changes the name, address, admin account and group. The prog
 PC itself; only preview pictures and the icons of snaps are loaded from the internet (Flathub, Ubuntu, Debian,
 Snap Store) by the main PC when you look at them. A package that others need is not removed.
 
+**During an update** the page shows what is being updated, a progress bar, the current step and the log as it is
+written. You may leave the page; the update continues and the log is there when you come back.
+
 **Updates without a password:** looking for updates needs none. Installing them asks for the admin account's password
 once at most; with it, Hearthguard stores a fixed update program there (`/etc/hearthguard-update`) and a sudo rule that
 allows exactly this program without a password. After that only "Are you sure?" is asked. Anyone who can log in to that

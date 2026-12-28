@@ -509,7 +509,7 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"version ":                               "Version ",
 	"Working …":                              "Läuft …",
 
-	"Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If updates run without a password there: sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'": "%s aus der Liste entfernen?\n\nDer Schlüssel dieses PCs bleibt dort im Konto „%s“, die Anmeldung klappt also weiterhin. Soll auch das enden, dort seine Zeile in ~/.ssh/authorized_keys löschen. Falls Updates dort ohne Passwort laufen: sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'",
+	"Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If updates run without a password there: ": "%s aus der Liste entfernen?\n\nDer Schlüssel dieses PCs bleibt dort im Konto „%s“, die Anmeldung klappt also weiterhin. Soll auch das enden, dort seine Zeile in ~/.ssh/authorized_keys löschen. Falls Updates dort ohne Passwort laufen: ",
 
 	// Overview of a PC, updates without a password
 	"PC":            "PC",
@@ -519,6 +519,11 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"%d GB storage": "%d GB Speicherplatz",
 	"Are you sure you want to install the updates on %s now?": "Sind Sie sicher, dass die Updates auf %s jetzt installiert werden sollen?",
 	"Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on.": "Nur dieses erste Mal kann das Passwort des Admin-Kontos dort nötig sein. Damit wird jener PC so eingestellt, dass er genau diese eine Aktion – Updates installieren – künftig ohne Passwort erlaubt.",
+
+	// Progress of updates
+	"Step %d of %d":          "Schritt %d von %d",
+	"What is being updated:": "Das wird aktualisiert:",
+	"Log:":                   "Protokoll:",
 
 	// Snaps
 	"Could not be checked: %s. \"Install updates\" looks there again and installs what it finds.":                   "Ließ sich nicht prüfen: %s. „Updates installieren“ sucht dort noch einmal und installiert, was es findet.",

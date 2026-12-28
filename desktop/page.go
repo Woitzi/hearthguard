@@ -40,10 +40,11 @@ type pcPage struct {
 	power, cancel    *qt.QPushButton
 	mon              *monitor
 	programDone      func(key string) // a program was installed or removed, or it failed
-	updatesDone      func(error)
-	release          func() // drops the program catalog: the bindings never free the slots that use it
-	closed           bool   // the page was left; late answers are ignored
-	problem          string // why the PC does not answer
+	updatesDone      func(j *job)
+	updateLine       func(j *job, line string, show bool) // news from a running update
+	release          func()                               // drops the program catalog: the bindings never free the slots that use it
+	closed           bool                                 // the page was left; late answers are ignored
+	problem          string                               // why the PC does not answer
 }
 
 // value shows a value below the name of a section.
@@ -249,25 +250,70 @@ func (a *app) updatesTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	w := qt.NewQWidget2()
 	lay := qt.NewQVBoxLayout(w)
 	lay.SetContentsMargins(0, 10, 0, 0)
-	state := plainLabel()
-	list := qt.NewQPlainTextEdit2()
-	list.SetReadOnly(true)
-	list.Hide()
-	var check, install *qt.QPushButton
-	busy := func(text string) {
-		state.SetText(text)
-		check.SetEnabled(false)
-		install.SetEnabled(false)
+	state, step, planned, logTitle := plainLabel(), plainLabel(), plainLabel(), plainLabel()
+	step.SetStyleSheet("color: gray;")
+	planned.SetText(i18n.T("What is being updated:"))
+	logTitle.SetText(i18n.T("Log:"))
+	bar := qt.NewQProgressBar2()
+	text := func() *qt.QPlainTextEdit {
+		t := qt.NewQPlainTextEdit2()
+		t.SetReadOnly(true)
+		t.SetMaximumBlockCount(5000)
+		return t
 	}
-	job := jobKey(p.id, "updates")
-	allowed := false // no password needed
+	list, log := text(), text()
+	var check, install *qt.QPushButton
+	key := jobKey(p.id, updatesJob)
+	var found remote.Updates
+	plan := ""
+	// what is visible: the list alone, or an update with its log
+	layout := func(j *job) {
+		running := j != nil && !j.done
+		list.SetVisible(plan != "")
+		planned.SetVisible(j != nil && plan != "")
+		log.SetVisible(j != nil)
+		logTitle.SetVisible(j != nil)
+		bar.SetVisible(running)
+		step.SetVisible(running)
+		check.SetEnabled(!running)
+		install.SetEnabled(!running)
+	}
+	progress := func(j *job) {
+		if v := j.progress.Percent; v < 0 {
+			bar.SetRange(0, 0) // moves without a number
+		} else {
+			bar.SetRange(0, 100)
+			bar.SetValue(v)
+		}
+		if n, of := j.progress.Step(); of > 0 {
+			step.SetText(strings.TrimSuffix(fmt.Sprintf(i18n.T("Step %d of %d"), n, of)+" · "+j.progress.Item, " · "))
+		}
+	}
+	p.updateLine = func(j *job, line string, show bool) {
+		if show {
+			log.AppendPlainText(line)
+		}
+		progress(j)
+	}
+	p.updatesDone = func(j *job) {
+		layout(j)
+		install.SetEnabled(j.err != nil) // done: first look what is new
+		if j.err != nil {
+			state.SetText(j.err.Error())
+		} else {
+			state.SetText(i18n.T("The updates are installed."))
+		}
+	}
 	look := func() {
-		if a.jobs[job] {
-			busy(i18n.T("Installing updates … This can take a while."))
+		if j := a.jobs[key]; j != nil && !j.done {
 			return
 		}
-		busy(i18n.T("Checking for updates …"))
-		list.Hide()
+		delete(a.jobs, key)
+		plan = ""
+		layout(nil)
+		state.SetText(i18n.T("Checking for updates …"))
+		check.SetEnabled(false)
+		install.SetEnabled(false)
 		var u remote.Updates
 		a.start(i18n.T("Check for updates"), "", 5*time.Minute, func(ctx context.Context) (err error) {
 			u, err = a.h.Updates(ctx, p.id)
@@ -276,15 +322,14 @@ func (a *app) updatesTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 			if p.closed {
 				return
 			}
-			check.SetEnabled(true)
-			allowed = u.Allowed
-			install.SetEnabled(err == nil) // always: it looks again, with fresh lists
+			found = u
+			none := u.System == "" && len(u.Apps) == 0
 			switch {
 			case err != nil:
 				state.SetText(err.Error())
-			case u.System == "" && len(u.Apps) == 0 && u.Note() != "":
+			case none && u.Note() != "":
 				state.SetText(u.Note())
-			case u.System == "" && len(u.Apps) == 0:
+			case none:
 				state.SetText(i18n.T("Everything is up to date."))
 			default:
 				state.SetText(i18n.T("Updates are available. The PC is not restarted; if that is needed, it says so on the left."))
@@ -298,50 +343,60 @@ func (a *app) updatesTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 				if len(u.Apps) > 0 {
 					parts = append(parts, i18n.T("Programs:")+"\n"+strings.Join(u.Apps, "\n"))
 				}
-				list.SetPlainText(strings.Join(parts, "\n\n"))
-				list.Show()
-				install.SetEnabled(true)
+				plan = strings.Join(parts, "\n\n")
+				list.SetPlainText(plan)
 			}
+			layout(nil)
+			install.SetEnabled(err == nil) // always: it looks again, with fresh lists
 		})
+	}
+	show := func(j *job) {
+		plan, found = j.planned, j.found
+		list.SetPlainText(plan)
+		log.SetPlainText(strings.Join(j.log, "\n"))
+		if j.done {
+			p.updatesDone(j)
+			return
+		}
+		state.SetText(i18n.T("Installing updates … This can take a while."))
+		layout(j)
+		progress(j)
 	}
 	check = button("view-refresh", i18n.T("Check again"), "", look)
 	install = button("system-software-update", i18n.T("Install updates"), "", func() {
 		q := fmt.Sprintf(i18n.T("Are you sure you want to install the updates on %s now?"), pcName)
-		if !allowed {
+		if !found.Allowed {
 			q += "\n\n" + i18n.T("Only this first time the password of the admin account there may be needed. With it, that PC is told to allow this one action – installing updates – without a password from now on.")
 		}
 		if !a.confirm(q) {
 			return
 		}
-		busy(i18n.T("Installing updates … This can take a while."))
-		a.jobs[job] = true
-		a.start(i18n.T("Install updates"), "", parent.LongAction, func(ctx context.Context) error { return a.h.Update(ctx, p.id) }, func(err error) {
-			delete(a.jobs, job)
-			if a.page != nil && a.page.id == p.id { // maybe opened anew in the meantime
-				a.page.updatesDone(err)
-			}
-			a.syncNow()
-		})
+		j := &job{planned: plan, found: found, progress: remote.NewProgress(found.Flatpaks())}
+		a.startJob(p.id, updatesJob, i18n.T("Install updates"), j, func(ctx context.Context, live func(string)) error { return a.h.Update(ctx, p.id, live) })
+		show(j)
 	})
-	p.updatesDone = func(err error) {
-		check.SetEnabled(true)
-		if err != nil {
-			state.SetText(err.Error())
-			return
-		}
-		list.Hide()
-		state.SetText(i18n.T("The updates are installed."))
-	}
 	install.SetEnabled(false)
 	row := qt.NewQHBoxLayout2()
 	row.AddWidget(install.QWidget)
 	row.AddWidget(check.QWidget)
 	row.AddStretch()
-	lay.AddWidget(state.QWidget)
+	for _, x := range []*qt.QWidget{state.QWidget, bar.QWidget, step.QWidget, planned.QWidget} {
+		lay.AddWidget(x)
+	}
 	lay.AddWidget2(list.QWidget, 1)
+	lay.AddWidget(logTitle.QWidget)
+	lay.AddWidget2(log.QWidget, 1)
 	lay.AddLayout(row.QLayout)
 	lay.AddStretch()
-	return w, look
+	layout(nil)
+	install.SetEnabled(false)
+	return w, func() {
+		if j := a.jobs[key]; j != nil {
+			show(j)
+			return
+		}
+		look()
+	}
 }
 
 // ── Settings ──

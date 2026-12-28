@@ -164,8 +164,9 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	}
 	areas.SetCurrentRow(0)
 
-	loading := false
-	load := func() {
+	loading, again := false, false // again: something changed while loading
+	var load func()
+	load = func() {
 		loading = true
 		state.SetText(i18n.T("Loading the program catalog of this PC … (longer the first time)"))
 		go func() {
@@ -183,7 +184,11 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 				if p.closed {
 					return
 				}
-				loading = false
+				if loading = false; again {
+					again = false
+					load()
+					return
+				}
 				if err != nil && len(apps) == 0 {
 					state.SetText(err.Error())
 					return
@@ -215,7 +220,9 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 		if programKey == key { // not if another one is being read by now
 			back()
 		}
-		if loaded {
+		if loading {
+			again = true
+		} else if loaded {
 			load()
 		}
 	}
@@ -288,9 +295,6 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	}
 }
 
-// jobKey names something that is being installed on a PC. It outlives the page of the PC.
-func jobKey(device, what string) string { return device + "/" + what }
-
 // programPage: everything about one program, with the button to install or remove it.
 func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIcon, back func()) *qt.QWidget {
 	w := qt.NewQWidget2()
@@ -319,7 +323,6 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	titles.SetSpacing(2)
 	titles.AddWidget(name.QWidget)
 	titles.AddWidget(by.QWidget)
-	job := jobKey(p.id, x.Key())
 	var act *qt.QPushButton
 	label, symbol := i18n.T("Install"), "download"
 	if x.Installed {
@@ -338,20 +341,14 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 		}
 		act.SetEnabled(false)
 		act.SetText(i18n.T("Working …"))
-		a.jobs[job] = true
-		a.start(label+": "+x.Name, "", parent.LongAction, func(ctx context.Context) error {
+		a.startJob(p.id, x.Key(), label+": "+x.Name, &job{}, func(ctx context.Context, _ func(string)) error {
 			if x.Installed {
 				return a.h.RemoveApp(ctx, p.id, x)
 			}
 			return a.h.InstallApp(ctx, p.id, x)
-		}, func(err error) {
-			delete(a.jobs, job)
-			if a.page != nil && a.page.id == p.id { // maybe opened anew in the meantime
-				a.page.programDone(x.Key())
-			}
 		})
 	})
-	if a.jobs[job] {
+	if a.jobs[jobKey(p.id, x.Key())] != nil {
 		act.SetEnabled(false)
 		act.SetText(i18n.T("Working …"))
 	}

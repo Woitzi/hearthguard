@@ -8,7 +8,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
@@ -19,8 +21,9 @@ import (
 
 func (h *Household) Details(ctx context.Context, id string) (d remote.Details, err error) {
 	err = h.on(id, func(pc remote.PC, _ string) (err error) {
-		h.knownChips(&pc, id)
-		d, err = pc.Details(ctx)
+		if d, err = pc.Details(ctx); err == nil {
+			d.Chips = h.chipsOf(ctx, pc, id)
+		}
 		return err
 	})
 	return d, err
@@ -64,6 +67,10 @@ func (h *Household) Programs(ctx context.Context, id string, icons func()) ([]ca
 	var parts [][]catalog.App
 	err = h.on(id, func(pc remote.PC, _ string) error {
 		var errs []error
+		var snaps []catalog.App
+		var snapErr error
+		var wg sync.WaitGroup
+		wg.Go(func() { snaps, snapErr = readSnaps(ctx, pc, cache, iconKey(id, snapSource)) })
 		found, err := pc.Catalogs(ctx)
 		errs = append(errs, err)
 		for _, f := range found {
@@ -74,14 +81,14 @@ func (h *Household) Programs(ctx context.Context, id string, icons func()) ([]ca
 			}
 			files, parts = append(files, f), append(parts, part)
 		}
-		snaps, err := readSnaps(ctx, pc, cache, iconKey(id, snapSource))
+		wg.Wait()
 		if len(snaps) > 0 {
 			parts = append(parts, snaps)
 		}
-		if in.NoSnaps && err == nil {
-			err = errors.New(i18n.T("The Snap service of this PC does not answer; installed snaps are missing here."))
+		if in.NoSnaps && snapErr == nil {
+			snapErr = errors.New(i18n.T("The Snap service of this PC does not answer; installed snaps are missing here."))
 		}
-		return errors.Join(append(errs, err)...)
+		return errors.Join(append(errs, snapErr)...)
 	})
 	if err == nil && len(parts) == 0 {
 		err = ErrNoCatalog
@@ -99,7 +106,7 @@ func markInstalled(apps []catalog.App, in remote.Installed) []catalog.App {
 		missing[a.ID] = catalog.App{ID: a.ID, Name: a.Name, Summary: a.Description, Remote: a.Remote, Age: -1, Installed: true}
 	}
 	for _, a := range catalog.FromSnaps(in.Snaps) {
-		a.Installed, a.Remote = true, snapSource
+		a.Installed = true
 		missing[a.Key()] = a
 	}
 	seen := map[string]bool{}
@@ -117,7 +124,7 @@ func markInstalled(apps []catalog.App, in remote.Installed) []catalog.App {
 	return catalog.Merge(apps, rest)
 }
 
-const snapSource = "snap" // Remote of snaps, only for their icons
+const snapSource = "snap" // instead of a Remote, for the icons of snaps
 
 func readSnaps(ctx context.Context, pc remote.PC, cache catalog.Cache, key string) ([]catalog.App, error) {
 	apps, fresh := cache.LoadSnaps(key)
@@ -130,9 +137,6 @@ func readSnaps(ctx context.Context, pc remote.PC, cache catalog.Cache, key strin
 			}
 		} // otherwise the old list is better than none
 	}
-	for i := range apps {
-		apps[i].Remote = snapSource
-	}
 	return apps, err
 }
 
@@ -143,9 +147,6 @@ func (h *Household) SearchSnaps(ctx context.Context, id, term string) (apps []ca
 		apps = catalog.FromSnaps(snaps)
 		return err
 	})
-	for i := range apps {
-		apps[i].Remote = snapSource
-	}
 	return apps, err
 }
 
@@ -155,7 +156,7 @@ func StoreIcon(id string, a catalog.App, b []byte) error {
 	if err != nil {
 		return err
 	}
-	return cache.StoreIcon(iconKey(id, a.Remote), a.Icon, b)
+	return cache.StoreIcon(iconFolder(id, a), a.Icon, b)
 }
 
 func readCatalog(ctx context.Context, pc remote.PC, cache catalog.Cache, f remote.CatalogFile) ([]catalog.App, error) {
@@ -180,7 +181,16 @@ func readCatalog(ctx context.Context, pc remote.PC, cache catalog.Cache, f remot
 }
 
 func (h *Household) fetchIcons(id string, cache catalog.Cache, files []remote.CatalogFile, done func()) {
-	fetched := false
+	missing := func() bool {
+		return slices.ContainsFunc(files, func(f remote.CatalogFile) bool { return !cache.HasIcons(iconKey(id, f.Remote), f.Sum) })
+	}
+	if !missing() {
+		return
+	}
+	// one after the other: two would write the same files. The second one only waits then.
+	lock, _ := h.iconLocks.LoadOrStore(id, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	h.on(id, func(pc remote.PC, _ string) error {
 		for _, f := range files {
 			key := iconKey(id, f.Remote)
@@ -191,15 +201,13 @@ func (h *Household) fetchIcons(id string, cache catalog.Cache, files []remote.Ca
 			tar, err := pc.Icons(ctx, f)
 			cancel()
 			// without icons the store still works
-			if err == nil && cache.StoreIcons(strings.NewReader(tar), key, f.Sum) == nil {
-				fetched = true
+			if err == nil {
+				cache.StoreIcons(strings.NewReader(tar), key, f.Sum)
 			}
 		}
 		return nil
 	})
-	if fetched {
-		done()
-	}
+	done()
 }
 
 // iconKey: icons have no checksum, so every PC only gets to see its own.
@@ -208,13 +216,20 @@ func iconKey(id, remote string) string {
 	return hex.EncodeToString(sum[:12])
 }
 
+func iconFolder(id string, a catalog.App) string {
+	if a.Snap != "" {
+		return iconKey(id, snapSource)
+	}
+	return iconKey(id, a.Remote)
+}
+
 // IconFile: path of a program's icon for a PC ("" = none).
 func IconFile(id string, a catalog.App) string {
 	cache, err := catalogCache()
 	if err != nil || a.Icon == "" {
 		return ""
 	}
-	return filepath.Join(cache.IconDir(iconKey(id, a.Remote)), a.Icon)
+	return filepath.Join(cache.IconDir(iconFolder(id, a)), a.Icon)
 }
 
 // EditDevice changes the name, address, admin account and group of a PC.

@@ -45,10 +45,7 @@ type PC struct {
 	Host, Admin string
 	ID          string // expected DeviceID ("" = not checked)
 	Shell       func(ctx context.Context, script string) (stdout, stderr string, err error)
-	// Names of the chips if they are known already: lspci wakes a sleeping graphics card, so
-	// it must not run with every query.
-	CPU      string
-	Graphics []string
+	Live        func(line string) // receives the output of an update while it runs (may be nil)
 }
 
 // asRoot defines as_root for the scripts. The password is a shell variable that is not
@@ -92,6 +89,11 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 		shell = p.ssh
 	}
 	out, errOut, err := shell(ctx, script)
+	if p.Live != nil && p.Shell != nil {
+		for l := range strings.Lines(out) {
+			p.Live(strings.TrimRight(l, "\n"))
+		}
+	}
 	if err == nil {
 		return out, nil
 	}
@@ -140,6 +142,9 @@ func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 	cmd.Stdin = strings.NewReader(script)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	if p.Live != nil {
+		cmd.Stdout = &lineWriter{line: p.Live}
+	}
 	// the shared connection in the background keeps stderr open
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
@@ -147,6 +152,24 @@ func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 		err = nil
 	}
 	return out.String(), errb.String(), err
+}
+
+// lineWriter passes on complete lines.
+type lineWriter struct {
+	rest []byte
+	line func(string)
+}
+
+func (w *lineWriter) Write(b []byte) (int, error) {
+	w.rest = append(w.rest, b...)
+	for {
+		i := bytes.IndexByte(w.rest, '\n')
+		if i < 0 {
+			return len(b), nil
+		}
+		w.line(strings.TrimRight(string(w.rest[:i]), "\r"))
+		w.rest = w.rest[i+1:]
+	}
 }
 
 // sections splits the output at lines "@@name".
@@ -182,14 +205,21 @@ for f in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do
   [ -r "$f" ] && echo "$(cat "$f") $(cat "${f%/*}/mem_info_vram_used") $(cat "${f%/*}/mem_info_vram_total")"
 done
 echo @@nvidia
-[ -e /proc/driver/nvidia ] && command -v nvidia-smi >/dev/null &&
-  timeout 2 nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits
+if [ -e /proc/driver/nvidia ] && command -v nvidia-smi >/dev/null; then
+  awake= asleep=
+  for d in /sys/bus/pci/devices/*; do # nvidia-smi would wake a sleeping card
+    read -r v < "$d/vendor" && [ "$v" = 0x10de ] && read -r v < "$d/class" || continue
+    case $v in 0x03*) read -r v < "$d/power/runtime_status"; [ "$v" = suspended ] && asleep=1 || awake=1 ;; esac
+  done
+  if [ -n "$asleep" ] && [ -z "$awake" ]; then echo 0, 0, 0
+  else timeout 2 nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits; fi
+fi
 `
 
 const probeScript = `echo @@machine; cat /etc/machine-id
 echo @@host; cat /proc/sys/kernel/hostname
 echo @@os; . /etc/os-release; echo "$PRETTY_NAME"
-` + chipScript + `echo @@uptime; cat /proc/uptime
+echo @@uptime; cat /proc/uptime
 echo @@disk; df -PB1 /var | tail -n 1
 echo @@reboot
 [ -e /run/ostree/staged-deployment ] || [ -e /run/reboot-required ] && echo yes
@@ -218,20 +248,16 @@ echo @@end`
 
 // Probe reads the overview and the load; it needs no root. MachineID identifies the PC.
 func (p PC) Probe(ctx context.Context) (st protocol.Status, machineID string, err error) {
-	s, err := p.read(ctx, p.withoutChips(probeScript))
+	s, err := p.read(ctx, probeScript)
 	if err != nil {
 		return st, "", err
 	}
-	st = parseProbe(s)
-	if p.CPU != "" {
-		st.Info.CPU, st.Info.Graphics = p.CPU, p.Graphics
-	}
-	return st, strings.TrimSpace(s["machine"]), nil
+	return parseProbe(s), strings.TrimSpace(s["machine"]), nil
 }
 
 func parseProbe(s map[string]string) protocol.Status {
 	line, num := func(k string) string { return firstLine(s[k]) }, number
-	info := &protocol.SysInfo{OS: line("os"), CPU: ChipName(line("cpu")), Graphics: chipNames(s["gpu"]), RebootNeeded: strings.Contains(s["reboot"], "yes")}
+	info := &protocol.SysInfo{OS: line("os"), RebootNeeded: strings.Contains(s["reboot"], "yes")}
 	up, _, _ := strings.Cut(line("uptime"), ".")
 	info.UptimeSeconds = int64(num(up))
 	if f := strings.Fields(line("disk")); len(f) >= 4 {
@@ -340,7 +366,7 @@ func (p PC) CancelPower(ctx context.Context, password string) error {
 // job runs a long command as a unit of its own: if the connection breaks, it still
 // finishes instead of stopping halfway. If it fails, the end of its log is the error.
 func job(cmd string) string {
-	return `unit=hearthguard-job-$$
+	return `unit=hearthguard-job-$(date +%s)-$$
 if as_root systemd-run --quiet --wait --collect --unit="$unit" ` + cmd + ` >/dev/null 2>&1; then exit 0; fi
 as_root journalctl -u "$unit" -o cat --no-pager -n 15 >&2
 exit 1`
@@ -409,10 +435,10 @@ const apt = "apt-get -y -o DPkg::Lock::Timeout=60 "
 func (p PC) InstallApp(ctx context.Context, password string, a App) error {
 	var cmd string
 	switch {
-	case a.Package != "" && PackageName.MatchString(a.Package):
+	case PackageName.MatchString(a.Package):
 		// --no-remove: never in exchange for something else
 		cmd = "sh -c 'export DEBIAN_FRONTEND=noninteractive; " + apt + "update; exec " + apt + "--no-remove install " + a.Package + "'"
-	case a.Snap != "" && SnapName.MatchString(a.Snap):
+	case SnapName.MatchString(a.Snap):
 		cmd = "snap install " + a.Snap
 		if a.Classic {
 			cmd += " --classic"
@@ -427,22 +453,23 @@ func (p PC) InstallApp(ctx context.Context, password string, a App) error {
 }
 
 func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
+	var script string
 	switch {
-	case a.Package != "" && PackageName.MatchString(a.Package):
+	case PackageName.MatchString(a.Package):
 		// if other packages need it, they would vanish as well – up to the whole desktop
-		_, err := p.root(ctx, password, `sim=$(apt-get -s remove `+a.Package+`) || exit 1
-others=$(printf '%s\n' "$sim" | sed -n 's/^Remv \([^ ]*\).*/\1/p' | grep -vxF `+a.Package+` | head -n 10 | tr '\n' ' ')
-if [ -n "$others" ]; then echo `+Quote(i18n.T("Not removed, because these packages need it and would be removed as well:"))+` "$others" >&2; exit 1; fi
-`+job("env DEBIAN_FRONTEND=noninteractive "+apt+"remove "+a.Package))
-		return err
-	case a.Snap != "" && SnapName.MatchString(a.Snap):
-		_, err := p.root(ctx, password, job("snap remove "+a.Snap))
-		return err
+		script = `sim=$(apt-get -s remove ` + a.Package + `) || exit 1
+others=$(printf '%s\n' "$sim" | sed -n 's/^Remv \([^ ]*\).*/\1/p' | grep -vxF ` + a.Package + ` | head -n 10 | tr '\n' ' ')
+if [ -n "$others" ]; then echo ` + Quote(i18n.T("Not removed, because these packages need it and would be removed as well:")) + ` "$others" >&2; exit 1; fi
+` + job("env DEBIAN_FRONTEND=noninteractive "+apt+"remove "+a.Package)
+	case SnapName.MatchString(a.Snap):
+		script = job("snap remove " + a.Snap)
 	case a.Package+a.Snap == "" && SafeName.MatchString(a.ID):
-		_, err := p.root(ctx, password, job("flatpak uninstall -y --system --noninteractive "+a.ID))
-		return err
+		script = job("flatpak uninstall -y --system --noninteractive " + a.ID)
+	default:
+		return errors.New(i18n.T("invalid program name"))
 	}
-	return errors.New(i18n.T("invalid program name"))
+	_, err := p.root(ctx, password, script)
+	return err
 }
 
 // ── Updates ──
@@ -469,6 +496,18 @@ func (u Updates) Note() string {
 	}
 	return strings.Join(notes, "\n")
 }
+
+// Flatpaks: how many of the programs are Flatpaks.
+func (u Updates) Flatpaks() (n int) {
+	for _, a := range u.Apps {
+		if !strings.HasSuffix(a, snapMark) {
+			n++
+		}
+	}
+	return n
+}
+
+const snapMark = " (Snap)"
 
 // snapReady: the command alone is not enough, snapd may be switched off.
 const snapReady = `[ -S /run/snapd.socket ] && command -v snap >/dev/null`
@@ -515,7 +554,7 @@ if command -v flatpak >/dev/null; then # with the runtimes, which Update install
   if out=$(timeout 90 flatpak remote-ls --updates --system --columns=name); then printf '%s\n' "$out"; else fail Flatpak; fi
 fi
 if ` + snapReady + `; then # the first line is a heading or "up to date"
-  if out=$(timeout 90 snap refresh --list 2>&1); then printf '%s\n' "$out" | awk 'NR > 1 { print $1 " (Snap)" }'
+  if out=$(timeout 90 snap refresh --list 2>&1); then printf '%s\n' "$out" | awk 'NR > 1 { print $1 "` + snapMark + `" }'
   else fail Snap; fi
 fi
 echo @@failed; echo "$failed"
@@ -542,27 +581,48 @@ const (
 	UpdaterRule = protocol.UpdaterRule
 )
 
-const updaterScript = `#!/bin/sh
+// The updater starts itself as a unit of its own, so that it finishes even if the
+// connection breaks, and passes on the log of that unit.
+var updaterScript = `#!/bin/sh
 # Hearthguard: installs all updates. Administrators may run it without a password, see
 # ` + UpdaterRule + `*; delete those files to end that.
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
-[ "$1" = check ] && exit 0
-unit=hearthguard-job-$$
-systemd-run --quiet --wait --collect --unit="$unit" sh -c 'set -e
-` + detect + `case $pm in
-ostree) rpm-ostree upgrade ;;
-dnf) dnf -y --refresh upgrade ;;
-apt)
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get -o DPkg::Lock::Timeout=60 update
-  apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs ;;
+` + detect + `
+flatpaks() { command -v flatpak >/dev/null; }
+snaps() { ` + snapReady + `; }
+n=0 steps=0
+step() { n=$((n+1)); echo "@@step $n $steps $1"; }
+case $1 in
+check) exit 0 ;;
+run)
+  set -e
+  LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive; export LC_ALL DEBIAN_FRONTEND
+  if [ $pm != none ]; then steps=1; fi
+  if flatpaks; then steps=$((steps+1)); fi
+  if snaps; then steps=$((steps+1)); fi
+  if [ $pm != none ]; then step system; fi
+  case $pm in
+  ostree) rpm-ostree upgrade ;;
+  dnf) dnf -y --refresh upgrade ;;
+  apt)
+    ` + apt + `update
+    ` + apt + `-o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs ;;
+  esac
+  if flatpaks; then step flatpak; flatpak update -y --system --noninteractive; fi
+  if snaps; then step snap; snap refresh; fi
+  exit 0 ;;
 esac
-if command -v flatpak >/dev/null; then flatpak update -y --system --noninteractive; fi
-if ` + snapReady + `; then snap refresh; fi' >/dev/null 2>&1 || {
-  journalctl -u "$unit" -o cat --no-pager -n 15 >&2
+unit=hearthguard-job-$(date +%s)-$$
+journalctl -f --no-tail -o cat "_SYSTEMD_UNIT=$unit.service" 2>/dev/null &
+log=$!
+systemd-run --quiet --wait --collect --unit="$unit" /bin/sh ` + Updater + ` run >/dev/null 2>&1; rc=$?
+sleep 1 # the last lines
+kill $log 2>/dev/null
+if [ $rc != 0 ]; then
+  journalctl -u "$unit" -o cat --no-pager -n 30 | grep -v -e ^@@ -e '^[dp][lm]status:' | tail -n 15 >&2
   exit 1
-}
-` + detect + `[ $pm != none ] || exit 94
+fi
+[ $pm != none ] || exit ` + strconv.Itoa(exitNoSystemUpdates) + `
 `
 
 // allowed defines the functions updater and allowed (= the updater is there, current and

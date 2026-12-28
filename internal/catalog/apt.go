@@ -3,6 +3,7 @@ package catalog
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"errors"
 	"io"
 	"strings"
@@ -107,11 +108,8 @@ func splitDocuments(data []byte, atEOF bool) (int, []byte, error) {
 
 func (c yamlComponent) app(media, lang string) (App, bool) {
 	a := App{ID: strings.TrimSuffix(c.ID, ".desktop"), Package: c.Package, Name: c.Name.pick(lang), Summary: c.Summary.pick(lang),
-		Description: plainText(c.Description.pick(lang)), License: c.License, Developer: c.Developer.Name.pick(lang),
+		Description: plainText(c.Description.pick(lang)), License: c.License, Developer: cmp.Or(c.Developer.Name.pick(lang), c.OldDeveloper.pick(lang)),
 		Categories: c.Categories, Age: -1}
-	if a.Developer == "" {
-		a.Developer = c.OldDeveloper.pick(lang)
-	}
 	if a.Name == "" || !remote.PackageName.MatchString(a.Package) {
 		return a, false
 	}

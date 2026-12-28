@@ -28,7 +28,6 @@ const (
 type monitor struct {
 	last     remote.Sample
 	info     remote.Details
-	hasLast  bool
 	sampling bool
 	asking   bool
 	next     time.Time // when to take the next sample at the earliest
@@ -38,7 +37,7 @@ type monitor struct {
 	memParts                             *splitBar
 	disks                                []meter
 	waiting                              *qt.QLabel // on the overview, until the details are there
-	tiles                                []tile
+	tiles                                struct{ pc, system, cpu, memory, gpu, storage, network, accounts tile }
 	right, side                          map[int]*qt.QLabel // by section
 }
 
@@ -160,17 +159,17 @@ func (m *monitor) overviewPage(open func(section int)) *qt.QWidget {
 	grid.SetSpacing(12)
 	grid.SetColumnStretch(0, 1)
 	grid.SetColumnStretch(1, 1)
-	for i, x := range []struct { // in the order of showOverview
-		label   string
-		section int
-	}{{i18n.T("PC"), 0}, {i18n.T("System"), 0}, {i18n.T("CPU"), secCPU}, {i18n.T("Memory"), secMemory}, {i18n.T("Graphics card"), secGPU},
-		{i18n.T("Storage"), secStorage}, {i18n.T("Network"), secNetwork}, {i18n.T("Accounts"), 0}} {
-		frame := qt.NewQFrame2()
-		frame.SetStyleSheet(cardStyle)
+	count := 0
+	add := func(name string, section int) tile { // section 0 = nothing to open
+		var click func()
+		if section != 0 {
+			click = func() { open(section) }
+		}
+		frame := cardFrame(click)
 		box := qt.NewQVBoxLayout(frame.QWidget)
 		box.SetContentsMargins(16, 12, 16, 12)
 		box.SetSpacing(4)
-		label := qt.NewQLabel3(x.label)
+		label := qt.NewQLabel3(name)
 		label.SetStyleSheet("color: gray; font-size: 8pt;")
 		t := tile{box: frame.QWidget, text: plainLabel(), small: plainLabel()}
 		t.text.SetStyleSheet("font-size: 12pt; font-weight: 600;")
@@ -180,19 +179,15 @@ func (m *monitor) overviewPage(open func(section int)) *qt.QWidget {
 			box.AddWidget(l.QWidget)
 		}
 		box.AddStretch()
-		if x.section != 0 {
-			frame.SetCursor(qt.NewQCursor2(qt.PointingHandCursor))
-			frame.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
-				super(ev)
-				if ev.Button() == qt.LeftButton {
-					open(x.section)
-				}
-			})
-		}
 		frame.Hide()
-		m.tiles = append(m.tiles, t)
-		grid.AddWidget2(frame.QWidget, i/2, i%2)
+		grid.AddWidget2(frame.QWidget, count/2, count%2)
+		count++
+		return t
 	}
+	m.tiles.pc, m.tiles.system = add(i18n.T("PC"), 0), add(i18n.T("System"), 0)
+	m.tiles.cpu, m.tiles.memory = add(i18n.T("CPU"), secCPU), add(i18n.T("Memory"), secMemory)
+	m.tiles.gpu, m.tiles.storage = add(i18n.T("Graphics card"), secGPU), add(i18n.T("Storage"), secStorage)
+	m.tiles.network, m.tiles.accounts = add(i18n.T("Network"), secNetwork), add(i18n.T("Accounts"), 0)
 	lay.AddLayout(grid.QLayout)
 	lay.AddStretch()
 	return scrolled(w)
@@ -216,7 +211,7 @@ func (m *monitor) showOverview() {
 	var disks []string
 	for _, x := range d.Disks {
 		total += x.Total
-		disks = append(disks, x.Mount+"  "+fmt.Sprintf(i18n.T("%d of %d GB used"), x.Used/1e9, x.Total/1e9))
+		disks = append(disks, x.Mount+"  "+view.DiskBar("", x.Used, x.Total).Text)
 	}
 	storage, address, others := "", "", []string(nil)
 	if total > 0 {
@@ -229,14 +224,14 @@ func (m *monitor) showOverview() {
 	if d.Memory > 0 {
 		memory = view.Size(float64(d.Memory))
 	}
-	m.tiles[0].show(d.Model, battery)
-	m.tiles[1].show(d.OS, i18n.T("Kernel")+" "+d.Kernel)
-	m.tiles[2].show(d.CPU, threads)
-	m.tiles[3].show(memory)
-	m.tiles[4].show(strings.Join(d.Graphics, "\n"))
-	m.tiles[5].show(storage, disks...)
-	m.tiles[6].show(address, others...)
-	m.tiles[7].show(strings.Join(d.Accounts, ", "))
+	m.tiles.pc.show(d.Model, battery)
+	m.tiles.system.show(d.OS, i18n.T("Kernel")+" "+d.Kernel)
+	m.tiles.cpu.show(d.CPU, threads)
+	m.tiles.memory.show(memory)
+	m.tiles.gpu.show(strings.Join(d.Graphics, "\n"))
+	m.tiles.storage.show(storage, disks...)
+	m.tiles.network.show(address, others...)
+	m.tiles.accounts.show(strings.Join(d.Accounts, ", "))
 }
 
 // poll takes a sample, and now and then the details.
@@ -259,7 +254,7 @@ func (a *app) poll(p *pcPage) {
 				m.sampling = false
 				p.fail(err)
 				if err != nil {
-					m.next, m.hasLast = time.Now().Add(sampleRetry), false
+					m.next, m.last = time.Now().Add(sampleRetry), remote.Sample{}
 					return
 				}
 				m.show(p, s)
@@ -277,9 +272,11 @@ func (a *app) poll(p *pcPage) {
 					return
 				}
 				m.asking = false
-				if err == nil { // an error already shows at the sample
+				if err == nil {
 					m.info = v
 					m.showDetails(p)
+				} else if m.info.OS == "" {
+					m.waiting.SetText(err.Error())
 				}
 			})
 		}()
@@ -288,8 +285,7 @@ func (a *app) poll(p *pcPage) {
 
 func (m *monitor) show(p *pcPage, s remote.Sample) {
 	r, ok := s.Since(m.last)
-	ok = ok && m.hasLast
-	m.last, m.hasLast = s, true
+	m.last = s
 	at := time.Now()
 	used, swap := s.MemTotal-s.MemAvailable, s.SwapTotal-s.SwapFree
 	m.mem.top, m.swap.top, m.vram.top = max(float64(s.MemTotal), 1), max(float64(s.SwapTotal), 1), max(float64(s.VRAMTotal), 1)
@@ -332,7 +328,7 @@ func (m *monitor) show(p *pcPage, s remote.Sample) {
 		cpu = append(cpu, fact{i18n.T("Temperature"), fmt.Sprintf("%.0f °C", s.Temperature)})
 	}
 	d := m.info
-	m.side[secCPU].SetText(factsHTML(cpu, [][2]string{{i18n.T("Threads"), number(d.Cores)}, {i18n.T("Average load"), d.Load},
+	m.side[secCPU].SetText(factsHTML(cpu, []fact{{i18n.T("Threads"), number(d.Cores)}, {i18n.T("Average load"), d.Load},
 		{i18n.T("Running for"), uptime(s.Uptime)}}))
 	mem := []fact{{i18n.T("In use"), size(used)}, {i18n.T("Available"), size(s.MemAvailable)}, {i18n.T("Committed"), size(s.Committed)},
 		{i18n.T("Cache"), size(s.Cached)}}
@@ -342,9 +338,9 @@ func (m *monitor) show(p *pcPage, s remote.Sample) {
 	if s.ZramStored > 0 {
 		mem = append(mem, fact{i18n.T("Compressed"), size(s.ZramUsed)}, fact{i18n.T("Saved"), size(s.ZramStored - min(s.ZramUsed, s.ZramStored))})
 	}
-	var procs [][2]string
+	var procs []fact
 	for _, x := range d.Processes {
-		procs = append(procs, [2]string{x.Name, size(x.Memory)})
+		procs = append(procs, fact{x.Name, size(x.Memory)})
 	}
 	m.side[secMemory].SetText(factsHTML(mem, nil) + smallHeading(i18n.T("Largest programs")) + factsHTML(nil, procs))
 	gpu := []fact{{i18n.T("Usage"), percent(max(s.GPU, 0))}}
@@ -369,7 +365,7 @@ func (m *monitor) showDetails(p *pcPage) {
 		x.box.SetVisible(i < len(d.Disks))
 		if i < len(d.Disks) && d.Disks[i].Total > 0 {
 			v := d.Disks[i]
-			x.show(view.LoadBar{Label: v.Mount, Percent: int(v.Used * 100 / v.Total), Text: fmt.Sprintf(i18n.T("%d of %d GB used"), v.Used/1e9, v.Total/1e9)})
+			x.show(view.DiskBar(v.Mount, v.Used, v.Total))
 		}
 	}
 	m.showOverview()
@@ -378,7 +374,7 @@ func (m *monitor) showDetails(p *pcPage) {
 type fact struct{ label, value string }
 
 // factsHTML: large values in two columns, below them small ones line by line.
-func factsHTML(large []fact, small [][2]string) string {
+func factsHTML(large, small []fact) string {
 	var b strings.Builder
 	b.WriteString(`<table width="100%" cellspacing="0" cellpadding="3">`)
 	for i := 0; i < len(large); i += 2 {
@@ -391,8 +387,8 @@ func factsHTML(large []fact, small [][2]string) string {
 	}
 	b.WriteString(`</table><table cellspacing="0" cellpadding="3">`)
 	for _, r := range small {
-		if r[1] != "" {
-			fmt.Fprintf(&b, `<tr><td style="color:gray">%s&nbsp;&nbsp;</td><td>%s</td></tr>`, html.EscapeString(r[0]), lines(r[1]))
+		if r.value != "" {
+			fmt.Fprintf(&b, `<tr><td style="color:gray">%s&nbsp;&nbsp;</td><td>%s</td></tr>`, html.EscapeString(r.label), lines(r.value))
 		}
 	}
 	b.WriteString("</table>")
@@ -402,8 +398,6 @@ func factsHTML(large []fact, small [][2]string) string {
 func smallHeading(s string) string {
 	return `<p style="margin-top:12px; margin-bottom:4px; font-weight:600">` + lines(s) + "</p>"
 }
-
-func lines(s string) string { return strings.ReplaceAll(html.EscapeString(s), "\n", "<br>") }
 
 func number(n int) string {
 	if n == 0 {
@@ -417,5 +411,5 @@ func uptime(seconds float64) string {
 	if m >= 48*60 {
 		return fmt.Sprintf(i18n.T("%d days"), m/60/24)
 	}
-	return fmt.Sprintf(i18n.T("%d h %d min"), m/60, m%60)
+	return view.Duration(int(seconds))
 }
