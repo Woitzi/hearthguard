@@ -139,6 +139,12 @@ start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`
 PCs". A window shows the result of each PC. Command line: `hearthguard update-group GROUP`,
 `install-group GROUP PROGRAM-ID`, `restart-group GROUP [MINUTES]`.
 
+**Program profiles:** a profile is a list of programs that the PCs of a group should have. "Office standard", "Working from
+home", "Learning" and "Creative" are there from the start and can be changed. Put them together under "Program profiles" at the
+top of the window, choose one in the "⋯" menu of the group. Hearthguard shows what is missing on each PC and installs it; new PCs
+of the group can get it right when you connect them. Nothing is ever removed because of a profile. Command line:
+`hearthguard profiles`, `group-profile GROUP PROFILE`, `check-group GROUP`, `complete-group GROUP`.
+
 **During an update** the page shows what is being updated, a progress bar, the current step and the log as it is
 written. You may leave the page; the update continues and the log is there when you come back.
 

@@ -390,7 +390,9 @@ type App struct {
 // Installed programs of a PC.
 type Installed struct {
 	Flatpaks []App
-	Packages map[string]bool // all packages, not only programs
+	Flathub  bool            // is set up as a source
+	Packages map[string]bool // all packages (deb or rpm), not only programs
+	SnapDebs map[string]bool // those of them that are empty and only fetched a snap (Ubuntu)
 	Chosen   []Package       // packages that somebody installed on purpose, without the base system
 	Apt      bool            // SearchPackages finds more
 	Snaps    []Snap
@@ -406,10 +408,11 @@ var (
 
 func (p PC) Installed(ctx context.Context) (in Installed, err error) {
 	s, err := p.read(ctx, `echo @@flatpak
-if command -v flatpak >/dev/null; then flatpak list --system --app --columns=application,name,description,origin || exit 1; fi
+if command -v flatpak >/dev/null; then flatpak list --system --app --columns=application,name,description,origin || exit 1; echo @@sources; flatpak remotes --system --columns=name; fi
 echo @@packages
 if command -v dpkg-query >/dev/null; then `+installedPackages+` || exit 1; fi
 if command -v apt-cache >/dev/null; then echo @@manual; apt-mark showmanual; fi
+if command -v rpm >/dev/null; then echo @@rpm; rpm -qa --qf '%{NAME}\n'; fi
 echo @@snaps
 if `+hasSnap+`; then `+snapCommand("/v2/snaps")+` || echo @@snapsfailed; fi
 echo @@end`)
@@ -422,7 +425,7 @@ echo @@end`)
 			in.Flatpaks = append(in.Flatpaks, App{ID: f[0], Name: f[1], Description: f[2], Remote: f[3]})
 		}
 	}
-	in.Packages = map[string]bool{}
+	in.Packages, in.SnapDebs = map[string]bool{}, map[string]bool{}
 	manual := map[string]bool{}
 	for l := range strings.Lines(s["manual"]) {
 		manual[strings.TrimSpace(l)] = true
@@ -432,7 +435,14 @@ echo @@end`)
 			in.Chosen = append(in.Chosen, p)
 		}
 		in.Packages[p.Name] = true
+		if strings.HasPrefix(p.Summary, "Transitional package") && strings.HasSuffix(p.Summary, " snap") {
+			in.SnapDebs[p.Name] = true
+		}
 	})
+	for l := range strings.Lines(s["rpm"]) {
+		in.Packages[strings.TrimSpace(l)] = true
+	}
+	in.Flathub = slices.Contains(strings.Fields(s["sources"]), "flathub")
 	_, in.Apt = s["manual"]
 	_, in.NoSnaps = s["snapsfailed"]
 	snaps, err := parseSnaps(s["snaps"])
@@ -688,15 +698,14 @@ func (p PC) Update(ctx context.Context, password string) error {
 }
 
 func (p PC) updater(ctx context.Context, password, args string) error {
+	script := allowed + allowUpdater + "as_root " + Updater + args
 	if p.Root && p.rootWorks(ctx) {
-		r := p.asRootUser()
-		r.Live = p.Live
-		_, err := r.run(ctx, asRoot+allowed+allowUpdater+"as_root "+Updater+args)
+		_, err := p.asRootUser().run(ctx, asRoot+script)
 		return err
 	}
 	_, err := p.run(ctx, allowed+"allowed || exit "+strconv.Itoa(exitNotAllowed)+"\nupdater"+args)
 	if errors.Is(err, errNotAllowed) {
-		_, err = p.root(ctx, password, allowed+allowUpdater+"as_root "+Updater+args)
+		_, err = p.root(ctx, password, script)
 	}
 	return err
 }

@@ -44,6 +44,12 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard update-group GROUP          install updates on all PCs of a group
   hearthguard install-group GROUP PROGRAM-ID  install a program where it is missing
   hearthguard restart-group GROUP [MINUTES]   restart all PCs of a group (in 5 min)
+  hearthguard profiles                    show the program profiles
+  hearthguard profile-new NAME | profile-delete PROFILE
+  hearthguard profile-add PROFILE PROGRAM-ID | profile-remove PROFILE PROGRAM-ID
+  hearthguard group-profile GROUP PROFILE|none  choose the profile of a group
+  hearthguard check-group GROUP           show what is missing on each PC
+  hearthguard complete-group GROUP        install what is missing on each PC
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
@@ -71,6 +77,8 @@ var german = map[string]string{
 	"geraet-neu": "add-device", "geraet-weg": "remove-device", "sperren": "lock", "freigeben": "unlock",
 	"aus": "shutdown", "neustart": "restart", "aus-abbrechen": "cancel-shutdown", "konsole": "console", "einrichten": "setup-command",
 	"gruppe-aktualisieren": "update-group", "gruppe-installieren": "install-group", "gruppe-neustart": "restart-group",
+	"profile": "profiles", "profil-neu": "profile-new", "profil-loeschen": "profile-delete", "profil-dazu": "profile-add", "profil-weg": "profile-remove",
+	"gruppe-profil": "group-profile", "gruppe-pruefen": "check-group", "gruppe-ergaenzen": "complete-group",
 	"verbinden": "connect", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
@@ -172,7 +180,7 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "update-group", "install-group"}, cmd) {
+	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs"}, cmd) {
 		limit = parent.LongAction
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -366,6 +374,72 @@ func run(cmdline []string) error {
 			})
 			return err
 		})
+	case "profiles":
+		profiles, err := h.Profiles()
+		for _, p := range profiles {
+			fmt.Println(p.Name)
+			for _, x := range p.Programs {
+				fmt.Printf("  %s  (%s)\n", x.Name, strings.Join(x.Keys, ", "))
+			}
+		}
+		return err
+	case "profile-new":
+		name, err := a.at(1)
+		if err != nil {
+			return err
+		}
+		_, err = h.AddProfile(name)
+		return err
+	case "profile-delete", "profile-add", "profile-remove":
+		name, err := a.at(1)
+		if err != nil {
+			return err
+		}
+		id, err := h.FindProfile(name)
+		if err != nil {
+			return err
+		}
+		if cmd == "profile-delete" {
+			return h.RemoveProfile(id)
+		}
+		key, err := a.at(2)
+		if err != nil {
+			return err
+		}
+		if cmd == "profile-add" {
+			same, err := h.AddToProfile(id, "", key)
+			if same != "" {
+				fmt.Printf(i18n.T("added as another way to get %s")+"\n", same)
+			}
+			return err
+		}
+		return h.RemoveFromProfile(id, key)
+	case "group-profile":
+		return withChild(func(id string) error {
+			name, err := a.at(2)
+			if err != nil {
+				return err
+			}
+			profile := ""
+			if name != "none" && name != "keins" {
+				if profile, err = h.FindProfile(name); err != nil {
+					return err
+				}
+			}
+			return h.SetGroupProfile(id, profile)
+		})
+	case "check-group", "complete-group":
+		return withChild(func(id string) error {
+			p, ok := h.GroupProfile(id)
+			if !ok {
+				return errors.New(i18n.T("this group has no profile yet: hearthguard group-profile GROUP PROFILE"))
+			}
+			do := h.CheckProfile
+			if cmd == "complete-group" {
+				do = h.ApplyProfile
+			}
+			return forGroup(h, id, func(ctx context.Context, id string) (string, error) { return do(ctx, id, p) })
+		})
 	case "update-group", "install-group", "restart-group":
 		return withChild(func(id string) error {
 			action := func(ctx context.Context, id string) (string, error) {
@@ -455,7 +529,6 @@ func run(cmdline []string) error {
 	return fmt.Errorf(i18n.T("unknown command %q – run \"hearthguard\" for a list"), cmd)
 }
 
-// readPassword reads a password from the terminal without showing it.
 // forGroup runs an action on all PCs of a group, prints the results and asks for missing
 // passwords afterwards.
 func forGroup(h *parent.Household, groupID string, action func(ctx context.Context, id string) (string, error)) error {
@@ -505,6 +578,7 @@ func forGroup(h *parent.Household, groupID string, action func(ctx context.Conte
 	return nil
 }
 
+// readPassword reads a password from the terminal without showing it.
 func readPassword(e *parent.PasswordError) (string, error) {
 	stty := func(arg string) error {
 		c := exec.Command("stty", arg)

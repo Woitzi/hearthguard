@@ -383,6 +383,9 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 		head.AddWidget(button("network-workgroup", i18n.T("On all PCs"), i18n.T("Install on all PCs of the group that do not have it yet"),
 			func() { a.installEverywhere(p.id, x, working) }).QWidget)
 	}
+	if !x.Classic {
+		head.AddWidget(a.profileButton(x).QWidget)
+	}
 	head.AddWidget(act.QWidget)
 	lay.AddLayout(head.QLayout)
 
@@ -436,14 +439,18 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	return area
 }
 
+func programKind(x catalog.App) string {
+	if x.Package != "" {
+		return fmt.Sprintf(i18n.T("package %s"), x.Package)
+	} else if x.Snap != "" {
+		return "Snap"
+	}
+	return "Flatpak"
+}
+
 // programFacts: the line with kind, age, version and license.
 func programFacts(x catalog.App) []string {
-	facts := []string{"Flatpak"}
-	if x.Package != "" {
-		facts[0] = fmt.Sprintf(i18n.T("package %s"), x.Package)
-	} else if x.Snap != "" {
-		facts[0] = "Snap"
-	}
+	facts := []string{programKind(x)}
 	if x.Age >= 0 {
 		age := i18n.T("for every age")
 		if x.Age > 0 {

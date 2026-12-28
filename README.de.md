@@ -140,6 +140,12 @@ für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `su
 Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC. Kommandozeile: `hearthguard gruppe-aktualisieren GRUPPE`,
 `gruppe-installieren GRUPPE PROGRAMM-ID`, `gruppe-neustart GRUPPE [MINUTEN]`.
 
+**Programmprofile:** Ein Profil ist eine Liste von Programmen, die die PCs einer Gruppe haben sollen. „Büro-Standard“,
+„Homeoffice“, „Lernen“ und „Kreativ“ sind schon da und lassen sich ändern. Zusammengestellt wird unter „Programmprofile“ oben
+im Fenster, gewählt im Menü „⋯“ der Gruppe. Hearthguard zeigt je PC, was fehlt, und installiert es; neue PCs der Gruppe bekommen
+es auf Wunsch gleich beim Verbinden. Entfernt wird durch ein Profil nie etwas. Kommandozeile: `hearthguard profile`,
+`gruppe-profil GRUPPE PROFIL`, `gruppe-pruefen GRUPPE`, `gruppe-ergaenzen GRUPPE`.
+
 **Während eines Updates** zeigt die Seite, was aktualisiert wird, einen Fortschrittsbalken, den aktuellen Schritt und das
 laufende Protokoll. Sie können die Seite verlassen; das Update läuft weiter, und das Protokoll ist bei der Rückkehr da.
 

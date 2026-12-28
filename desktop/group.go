@@ -19,6 +19,7 @@ import (
 type groupAction struct {
 	title string
 	what  string // the job it is on every PC (see jobKey), "" = short, no job
+	alone bool   // not while anything else is being installed there
 	run   func(ctx context.Context, id string, live func(line string)) (note string, err error)
 }
 
@@ -58,7 +59,7 @@ func (a *app) runGroup(devices []parent.DeviceView, act groupAction) {
 			say(id, "dialog-information", i18n.T("is already running"))
 			continue
 		}
-		if act.what == "" && a.working(id) { // a restart would interrupt it
+		if act.alone && a.working(id) {
 			say(id, "dialog-warning", i18n.T("left out: updates or programs are being installed there"))
 			continue
 		}
@@ -80,15 +81,13 @@ func (a *app) runGroup(devices []parent.DeviceView, act groupAction) {
 	}
 	var start func(ids []string)
 	start = func(ids []string) {
+		live := map[string]func(string){} // made here: jobs belongs to the main thread
 		for _, id := range ids {
 			say(id, "", i18n.T("Working …"))
 			if act.what != "" {
 				jobs[id] = &job{progress: remote.NewProgress(0)}
 				a.jobs[jobKey(id, act.what)] = jobs[id]
 			}
-		}
-		live := map[string]func(string){} // made here: jobs belongs to the main thread
-		for _, id := range ids {
 			live[id] = a.jobLive(id, jobs[id])
 		}
 		a.running++
@@ -147,12 +146,12 @@ func (a *app) groupMenu(menu *qt.QMenu, groupID string) {
 		})
 	}
 	entry("system-software-update", i18n.T("Update all"), i18n.T("Install the updates on all %d PCs of \"%s\"? They are not restarted."), groupAction{
-		title: i18n.T("Update all"), what: updatesJob,
+		title: i18n.T("Update all"), what: updatesJob, alone: true,
 		run: func(ctx context.Context, id string, live func(string)) (string, error) {
 			return i18n.T("updated"), a.h.Update(ctx, id, live)
 		}})
 	entry("system-reboot", i18n.T("Restart all"), i18n.T("Restart all %d PCs of \"%s\" in 5 minutes? The users are warned."), groupAction{
-		title: i18n.T("Restart all"),
+		title: i18n.T("Restart all"), alone: true,
 		run: func(ctx context.Context, id string, _ func(string)) (string, error) {
 			return i18n.T("restarts in 5 minutes"), a.h.Restart(ctx, id, 5)
 		}})

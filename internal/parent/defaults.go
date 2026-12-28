@@ -64,6 +64,18 @@ func (h *Household) FindChild(s string) (string, error) {
 	})
 }
 
+// FindProfile finds a program profile by ID or name.
+func (h *Household) FindProfile(s string) (string, error) {
+	if _, err := h.Profiles(); err != nil { // makes sure that the templates exist
+		return "", err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return find(s, h.d.Profiles, func(p *Profile) (string, bool) {
+		return p.ID, p.ID == s || strings.EqualFold(p.Name, s)
+	})
+}
+
 // FindDevice finds a device by ID, name or address.
 func (h *Household) FindDevice(s string) (string, error) {
 	h.mu.Lock()

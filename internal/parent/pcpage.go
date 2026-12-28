@@ -50,15 +50,16 @@ func catalogCache() (catalog.Cache, error) {
 // programs and those of the other catalogs are returned together with the error. note says
 // why there is nothing to browse on this PC ("" = there is a catalog).
 func (h *Household) Programs(ctx context.Context, id string, icons func()) (apps []catalog.App, note string, err error) {
-	cache, err := catalogCache()
+	in, err := h.installed(ctx, id)
 	if err != nil {
 		return nil, "", err
 	}
-	var in remote.Installed
-	err = h.on(id, func(pc remote.PC, _ string) (err error) {
-		in, err = pc.Installed(ctx)
-		return err
-	})
+	return h.programsWith(ctx, id, in, icons)
+}
+
+// programsWith is Programs for a PC whose installed programs are already known.
+func (h *Household) programsWith(ctx context.Context, id string, in remote.Installed, icons func()) (apps []catalog.App, note string, err error) {
+	cache, err := catalogCache()
 	if err != nil {
 		return nil, "", err
 	}
@@ -161,11 +162,7 @@ func (h *Household) SearchMore(ctx context.Context, id, term string) (apps []cat
 		var snapErr error
 		var wg sync.WaitGroup
 		wg.Go(func() { // asks the internet; the local hits must not wait long for that
-			ctx, cancel := context.WithTimeout(ctx, snapTime)
-			defer cancel()
-			if snaps, snapErr = pc.SearchSnaps(ctx, term); snapErr != nil && ctx.Err() != nil {
-				snapErr = errors.New(i18n.T("The Snap Store does not answer."))
-			}
+			snaps, snapErr = searchSnaps(ctx, pc, term)
 		})
 		packages, err := pc.SearchPackages(ctx, term)
 		wg.Wait()
@@ -175,6 +172,16 @@ func (h *Household) SearchMore(ctx context.Context, id, term string) (apps []cat
 		return errors.Join(err, snapErr)
 	})
 	return apps, err
+}
+
+func searchSnaps(ctx context.Context, pc remote.PC, term string) ([]remote.Snap, error) {
+	ctx, cancel := context.WithTimeout(ctx, snapTime)
+	defer cancel()
+	snaps, err := pc.SearchSnaps(ctx, term)
+	if err != nil && ctx.Err() != nil {
+		err = errors.New(i18n.T("The Snap Store does not answer."))
+	}
+	return snaps, err
 }
 
 // PackageDetails returns the version and description of a package that no catalog describes.

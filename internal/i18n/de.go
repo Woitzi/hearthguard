@@ -66,6 +66,12 @@ var de = map[string]string{
   hearthguard update-group GROUP          install updates on all PCs of a group
   hearthguard install-group GROUP PROGRAM-ID  install a program where it is missing
   hearthguard restart-group GROUP [MINUTES]   restart all PCs of a group (in 5 min)
+  hearthguard profiles                    show the program profiles
+  hearthguard profile-new NAME | profile-delete PROFILE
+  hearthguard profile-add PROFILE PROGRAM-ID | profile-remove PROFILE PROGRAM-ID
+  hearthguard group-profile GROUP PROFILE|none  choose the profile of a group
+  hearthguard check-group GROUP           show what is missing on each PC
+  hearthguard complete-group GROUP        install what is missing on each PC
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
   hearthguard remove-device DEVICE [force]  release and remove a device
@@ -98,6 +104,12 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard gruppe-aktualisieren GRUPPE Updates auf allen PCs einer Gruppe installieren
   hearthguard gruppe-installieren GRUPPE PROGRAMM-ID  Programm installieren, wo es fehlt
   hearthguard gruppe-neustart GRUPPE [MINUTEN]  alle PCs einer Gruppe neu starten (in 5 Min)
+  hearthguard profile                     Programmprofile anzeigen
+  hearthguard profil-neu NAME | profil-loeschen PROFIL
+  hearthguard profil-dazu PROFIL PROGRAMM-ID | profil-weg PROFIL PROGRAMM-ID
+  hearthguard gruppe-profil GRUPPE PROFIL|keins  Profil einer Gruppe wählen
+  hearthguard gruppe-pruefen GRUPPE       zeigen, was auf jedem PC fehlt
+  hearthguard gruppe-ergaenzen GRUPPE     auf jedem PC installieren, was fehlt
   hearthguard not-aus GERÄT|alle          alle Sperren bis auf Weiteres aufheben
   hearthguard not-aus-ende GERÄT|alle     Regeln wieder einschalten
   hearthguard geraet-weg GERÄT [erzwingen]  Gerät freigeben und entfernen
@@ -571,7 +583,45 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"the SSH server there does not allow root to log in with a key": "der SSH-Server dort lässt root nicht mit Schlüssel anmelden",
 	"this PC's SSH key is not readable":                             "der SSH-Schlüssel dieses PCs ist nicht lesbar",
 	"This PC's key may have stayed in root's account there, although logging in with it did not work. To remove it, run this on that PC:": "Der Schlüssel dieses PCs ist dort vielleicht im Konto root geblieben, obwohl die Anmeldung damit nicht klappte. Zum Entfernen auf jenem PC ausführen:",
-	"no PC in this group": "kein PC in dieser Gruppe",
+	"Office standard":   "Büro-Standard",
+	"Working from home": "Homeoffice",
+	"Creative":          "Kreativ",
+	"there already is a profile called \"%s\"": "es gibt schon ein Profil namens „%s“",
+	"added as another way to get %s":           "als weitere Bezugsquelle für %s aufgenommen",
+	"not tried any more: ":                     "nicht mehr versucht: ",
+	"The Snap service of this PC does not answer, so it is unclear whether these are there: ": "Der Snap-Dienst dieses PCs antwortet nicht, deshalb ist unklar, ob diese da sind: ",
+	"complete":                     "vollständig",
+	"missing: ":                    "es fehlt: ",
+	"installed: ":                  "installiert: ",
+	"this PC has no source for it": "dieser PC hat keine Quelle dafür",
+	"this group has no profile yet: hearthguard group-profile GROUP PROFILE": "diese Gruppe hat noch kein Profil: hearthguard gruppe-profil GRUPPE PROFIL",
+	"Name of the new profile:": "Name des neuen Profils:",
+	"Program profiles":         "Programmprofile",
+	"Program profile":          "Programmprofil",
+	"A profile is a list of programs that the PCs of a group should have. Choose it in the \"⋯\" menu of the group. Nothing is ever removed from a PC because of a profile.": "Ein Profil ist eine Liste von Programmen, die die PCs einer Gruppe haben sollen. Gewählt wird es im Menü „⋯“ der Gruppe. Entfernt wird durch ein Profil nie etwas.",
+	"New …":    "Neu …",
+	"Rename …": "Umbenennen …",
+	"Delete":   "Löschen",
+	"Delete the profile \"%s\"? The programs stay on the PCs.": "Profil „%s“ löschen? Die Programme bleiben auf den PCs.",
+	"Add program …": "Programm hinzufügen …",
+	"Take out":      "Herausnehmen",
+	"A connected PC has to be switched on: its program catalog is searched.": "Dafür muss ein verbundener PC eingeschaltet sein, denn durchsucht wird dessen Programmkatalog.",
+	"Add programs to \"%s\"":            "Programme zu „%s“ hinzufügen",
+	"Double-click a program to add it.": "Doppelklick auf ein Programm fügt es hinzu.",
+	"%s is in the profile.":             "%s ist im Profil.",
+	"Add":                               "Hinzufügen",
+	"Programs of:":                      "Programme von:",
+	"none":                              "keins",
+	"Check what is missing":             "Prüfen, was fehlt",
+	"Install what is missing":           "Fehlendes installieren",
+	"Edit profiles …":                   "Profile bearbeiten …",
+	"Check: %s":                         "Prüfen: %s",
+	"Install: %s":                       "Installieren: %s",
+	"Install the missing programs of \"%s\" on all %d PCs of \"%s\"?": "Fehlende Programme aus „%s“ auf allen %d PCs von „%s“ installieren?",
+	"Install the programs of the profile \"%s\" on %s now?":           "Programme aus dem Profil „%s“ jetzt auf %s installieren?",
+	"To profile": "Ins Profil",
+	"Put this program into a program profile":                 "Dieses Programm in ein Programmprofil aufnehmen",
+	"no PC in this group":                                     "kein PC in dieser Gruppe",
 	"left out: updates or programs are being installed there": "ausgelassen: Dort werden gerade Updates oder Programme installiert",
 	"was already installed":                                   "war schon installiert",
 	"installed":                                               "installiert",

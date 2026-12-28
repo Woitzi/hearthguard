@@ -22,13 +22,14 @@ var ErrKeyLeft = errors.New(i18n.T("This PC's key may have stayed in root's acco
 
 // asRootUser is the same PC with root's login.
 func (p PC) asRootUser() PC {
-	p.Admin, p.Shell, p.Live = "root", p.RootShell, nil
+	p.Admin, p.Shell = "root", p.RootShell
 	return p
 }
 
 // rootWorks: does the key open root's account? The answer is checked exactly, because a key
 // may be tied to a fixed command there (Hearthguard service).
 func (p PC) rootWorks(ctx context.Context) bool {
+	p.Live = nil
 	out, err := p.asRootUser().run(ctx, "echo root:$(id -u)")
 	return err == nil && out == "root:0\n"
 }

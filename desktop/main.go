@@ -193,6 +193,7 @@ func (a *app) build() {
 		{i18n.T("Refresh"), "view-refresh", a.syncNow, always},
 		{addGroupText(), "list-add-user", func() { a.addGroupDialog(false) }, always},
 		{i18n.T("Connect PC (SSH)"), "network-connect", a.connectDialog, always},
+		{i18n.T("Program profiles"), "view-list-details", func() { a.profilesDialog("") }, always},
 		{i18n.T("Add device"), "list-add", a.addDeviceDialog, screenTime},
 		{i18n.T("Set up PC"), "preferences-system-time", a.installDialog, screenTime},
 		{i18n.T("Uninstall all"), "edit-delete", a.uninstallAll, service},
@@ -566,16 +567,15 @@ func (a *app) newCard(c parent.ChildView) *qt.QWidget {
 		buttons.AddWidget(button("configure", i18n.T("Rules …"), i18n.T("Daily limit and allowed hours"), func() { a.rulesDialog(id) }).QWidget)
 	}
 	more.AddAction2(qt.QIcon_FromTheme("edit-rename"), i18n.T("Rename group")).OnTriggered(func() {
-		var ok bool
-		n := qt.QInputDialog_GetText4(a.win.QWidget, title, i18n.T("New name:"), qt.QLineEdit__Normal, name, &ok)
-		if ok {
+		if n, ok := askName(i18n.T("New name:"), name); ok {
 			a.doHint(i18n.T("Rename group"), "", func(context.Context) error { return a.h.RenameChild(id, n) }, nil)
 		}
 	})
 	if len(c.Devices) > 0 { // the card is rebuilt when PCs come or go
 		a.groupMenu(more, id)
-		more.AddSeparator()
 	}
+	a.profileMenu(more, id) // also before the first PC: it gets the programs right away
+	more.AddSeparator()
 	k.remove = more.AddAction2(qt.QIcon_FromTheme("list-remove"), i18n.T("Remove group"))
 	k.remove.OnTriggered(func() {
 		if a.confirm(i18n.T("Remove \"") + name + i18n.T("\"?")) {
@@ -663,9 +663,7 @@ func (a *app) toggleBlock(id string) {
 func (a *app) openConsole(id, name string) {
 	argv, err := a.h.ConsoleCommand(id)
 	if errors.Is(err, parent.ErrNoAdmin) {
-		var ok bool
-		admin := qt.QInputDialog_GetText4(a.win.QWidget, title, i18n.T("Admin account on ")+name+
-			i18n.T(" (the same one as during setup):"), qt.QLineEdit__Normal, "", &ok)
+		admin, ok := askName(i18n.T("Admin account on ")+name+i18n.T(" (the same one as during setup):"), "")
 		if !ok || strings.TrimSpace(admin) == "" {
 			return
 		}
@@ -756,6 +754,13 @@ func (a *app) dialog(caption string, buttons qt.QDialogButtonBox__StandardButton
 	return dlg.Exec() == int(qt.QDialog__Accepted)
 }
 
+// askName asks for a name; false = cancelled.
+func askName(question, old string) (string, bool) {
+	var ok bool
+	n := qt.QInputDialog_GetText4(qt.QApplication_ActiveWindow(), title, question, qt.QLineEdit__Normal, old, &ok)
+	return n, ok
+}
+
 // form: dialog with input fields and OK/Cancel.
 func (a *app) form(caption string, fill func(f *qt.QFormLayout)) bool {
 	return a.dialog(caption, qt.QDialogButtonBox__Ok|qt.QDialogButtonBox__Cancel, func(_ *qt.QDialog, lay *qt.QVBoxLayout) {
@@ -784,9 +789,7 @@ func addGroupText() string {
 // addGroupDialog asks: at home (a child with screen time) or in the office (no time rules)?
 func (a *app) addGroupDialog(office bool) {
 	if !a.h.ScreenTime { // only a name
-		var ok bool
-		name := qt.QInputDialog_GetText4(a.win.QWidget, title, i18n.T("Name of the group, e.g. Family:"), qt.QLineEdit__Normal, "", &ok)
-		if ok {
+		if name, ok := askName(i18n.T("Name of the group, e.g. Family:"), ""); ok {
 			a.do(addGroupText(), func(context.Context) error { _, err := a.h.AddOffice(name); return err }, nil)
 		}
 		return

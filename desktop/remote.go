@@ -83,11 +83,16 @@ func (a *app) connectDialog() {
 		}
 		return err
 	}, func(err error) {
-		if err != nil || pw == "" { // without a password the first installation asks for it
+		if err != nil {
+			return
+		}
+		if pw == "" { // the first installation asks for it
+			a.offerProfile(id)
 			return
 		}
 		// on its own: the PC is connected, whatever comes of this
 		a.h.SetPassword(id, pw)
-		a.doHint(i18n.T("Allow access without a password"), "", func(ctx context.Context) error { return a.h.EndPasswords(ctx, id) }, nil)
+		a.start(i18n.T("Allow access without a password"), "", actionTime, func(ctx context.Context) error { return a.h.EndPasswords(ctx, id) },
+			func(error) { a.offerProfile(id) })
 	})
 }

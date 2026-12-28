@@ -37,6 +37,8 @@ type Child struct {
 	// Key: key for the direct sync between the child's PCs (created at the first sync;
 	// household.json is readable only by the parent user).
 	Key []byte `json:"key,omitempty"`
+	// Profile: ID of the program profile of this group ("" = none)
+	Profile string `json:"profile,omitempty"`
 }
 
 type Device struct {
@@ -78,6 +80,9 @@ type data struct {
 	// GameNames: Steam AppID → name (cache)
 	GameNames map[string]string `json:"game_names"`
 	Seq       int64             `json:"seq"` // last command number assigned
+	// ProfilesReady: the templates were added (they may have been deleted since)
+	Profiles      []*Profile `json:"profiles,omitempty"`
+	ProfilesReady bool       `json:"profiles_ready,omitempty"`
 }
 
 // Transport sends a command to a device (real: ssh; in tests: directly).
