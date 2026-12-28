@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="docs/badge-license-en.svg" alt="GPL-3.0"></a>
-  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora">
+  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora, Ubuntu">
   <a href="https://buymeacoffee.com/woitzi"><img src="docs/badge-coffee.svg" alt="Buy Me a Coffee"></a>
 </p>
 
@@ -21,26 +21,33 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/app-en-dark.png">
-    <img src="docs/app-en-light.png" alt="Hearthguard main window: a child with screen time and an office PC (sample data)" width="820">
+    <img src="docs/app-en-light.png" alt="Hearthguard overview: three PCs in the groups Family and Office with hardware and load (sample data)" width="820">
   </picture>
 </p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/cpu-en.png" alt="CPU page with the load of the last minute"><br><sub>Load over the last minute</sub></td>
+    <td width="33%"><img src="docs/store-en.png" alt="Program store of a PC"><br><sub>Install programs remotely</sub></td>
+    <td width="33%"><img src="docs/update-en.png" alt="Running update with progress bar and log"><br><sub>Updates with progress and log</sub></td>
+  </tr>
+</table>
 
 ## What it does
 
 | Feature | What you get |
 |---|---|
-| ⏱️ **Screen time** | Daily limit, allowed hours, "+30 min", "Lock now", play time per game |
-| 🏢 **Office mode** | Groups of PCs without time limits; usage times are not recorded at all |
-| 🖥️ **Overview** | Linux version, storage, uptime, restart needed, CPU, graphics card, memory |
-| 🔒 **Lockdown** | Installing software and system settings only with an admin password |
+| 🖥️ **Overview** | All PCs in groups: processor, graphics card, memory, storage, Linux version, who is logged in, restart needed |
+| 📈 **Live load** | CPU, memory, graphics card, storage and network as graphs over the last minute, with clock and temperature |
+| 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian and Ubuntu also apt packages and snaps |
+| ⬆️ **Updates** | See what is new, then install it with a progress bar and a live log – for rpm-ostree, dnf, apt, Flatpak and Snap |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
-| 🛑 **Emergency off** | Lifts all restrictions at once – in the app or at the PC itself |
-| 🌍 **English and German** | App, command line and notices |
+| 🌍 **English and German** | App and command line |
 
-Everything runs over **SSH**, without a cloud, an account or a server. The rules keep working while the main PC is off.
+Everything runs over **SSH**, without a cloud, an account or a server. **Nothing needs to be installed** on the managed PCs.
 
 > [!NOTE]
-> Hearthguard is still young and has only been tried on Bazzite and Fedora. Use it at your own risk.
+> Hearthguard is still young. It has been tried on Bazzite, Fedora and Ubuntu. Use it at your own risk.
 
 ## Quick start
 
@@ -51,61 +58,31 @@ chmod +x Hearthguard-x86_64.AppImage
 ./Hearthguard-x86_64.AppImage
 ```
 
-**2. On the PC you want to manage:** switch on SSH and note the address. The person using it needs their own
-account **without** admin rights; your admin account stays as it is.
+**2. On the PC you want to manage:** switch on SSH and note the address.
 
 ```sh
 sudo systemctl enable --now sshd    # Debian/Ubuntu: ssh instead of sshd
 hostname -I
 ```
 
-**3. In the app:** "Add child / office", then "Set up PC" – enter the address, your admin account there and the
-account to manage. Hearthguard installs everything else itself.
+**3. In the app:** "Add group", then "Connect PC (SSH)" – enter the address, your admin account there and its password.
+Hearthguard stores this PC's SSH key in that account; from then on it logs in without a password.
 
-## With or without the service
+## Passwords and security
 
-> **Screen time is switched off at the moment** and does not appear in the app. The code is still there
-> (`ScreenTimeEnabled` in `internal/parent/defaults.go`).
+- **Looking needs no password:** overview, load, the program list and the search for updates.
+- **Changes need the admin password** of that PC. Hearthguard asks once, keeps it in memory until it is closed and
+  never saves it.
+- **Updates** ask for it once at most, after that only "Are you sure?" ([how this works](#updates-without-a-password)).
+- **Your main PC is the key:** whoever can use your account there can log in to the managed PCs.
 
-| | **Connect PC (SSH)** | **Set up PC** |
-|---|---|---|
-| On the managed PC | nothing is installed, only this PC's key in the admin account | the Hearthguard service |
-| Overview, load, console | ✔ | ✔ |
-| Shut down and restart, also by timer | ✔ | ✔ |
-| Search, install and remove programs (Flatpak, apt, Snap), updates | ✔ | ✔ if the admin account accepts this PC's key |
-| Screen time, bedtime, warnings, lockdown | – | ✔, also while the main PC is off |
+## Updates without a password
 
-Without the service, changes need the password of the admin account. Hearthguard asks for it once,
-keeps it in memory until it is closed and never saves it.
-
-## Home or office
-
-When you add an entry, Hearthguard asks where the PCs are:
-
-| | At home | In the office |
-|---|---|---|
-| Entry | one child with one or more PCs | a group of PCs |
-| Daily limit, allowed hours, "Lock now" | yes | no |
-| Usage and play times | counted | **not recorded** (existing ones are deleted) |
-| Lockdown, shutdown, console, load, overview | yes | yes |
-
-The overview shows the Linux version, free disk space, uptime and whether an installed update needs a restart.
-
-## Admin access and emergency off
-
-- **An administrator is never locked** or logged out (member of the group `wheel`, `sudo` or `admin`), even if the
-  managed account becomes one later. Other accounts than the managed one are never touched at all. That also
-  means: no rules apply to an account with admin rights.
-- **Setup refuses to run** if no other admin account could log in at that PC afterwards.
-- **An admin can always work at the PC itself:** log in there, or enter the admin password in the managed
-  account when something is locked down.
-- **Emergency off** lifts all restrictions until you switch it on again; it survives restarts and syncs,
-  and time used meanwhile does not count:
-  - in the app: "Emergency off" per PC or "EMERGENCY OFF (all)"; `hearthguard emergency-off DEVICE|all`
-  - at the PC: start menu → "Hearthguard Emergency Off" (admin password), or
-    `sudo hearthguard-agent emergency-off` – works without a network and even if the agent hangs
-  - back on: the same button, or `sudo hearthguard-agent emergency-on`
-- `sudo hearthguard-agent status` shows what applies at the PC right now.
+Looking for updates needs no password. Installing them asks for the admin account's password
+once at most; with it, Hearthguard stores a fixed update program there (`/etc/hearthguard-update`) and a sudo rule that
+allows exactly this program without a password. After that only "Are you sure?" is asked. Anyone who can log in to that
+admin account can then start updates, but nothing else. To undo it, run this on that PC:
+`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'`.
 
 > [!WARNING]
 > **Do not use agent versions 0.5.0 and 0.6.0:** their program-start lock could freeze the managed PC
@@ -115,7 +92,7 @@ The overview shows the Linux version, free disk space, uptime and whether an ins
 ## More details
 
 <details>
-<summary><b>The app in detail: AppImage, autostart, lockdown, console</b></summary>
+<summary><b>The app in detail: AppImage, autostart, PC page, console</b></summary>
 
 **As an AppImage** (one file, nothing to install; 64-bit Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 or newer,
 `ssh` must be available; if Ubuntu/Debian reports `libOpenGL.so.0`: `sudo apt install libopengl0`).
@@ -128,7 +105,7 @@ chmod +x Hearthguard-x86_64.AppImage             # make it executable (once)
 ./Hearthguard-x86_64.AppImage cli status         # command line
 ```
 
-You only need it on the main PC; the app installs the agent on the other PCs itself ("Set up PC").
+You only need it on the main PC.
 
 Build it yourself (only needs podman):
 
@@ -146,19 +123,7 @@ desktop/install.sh               # to ~/.local/bin, with a start menu entry
 desktop/install.sh --autostart   # also start in the background at login
 ```
 
-For each child the app shows time left, play time and devices, with buttons for +15/+30/+60 minutes,
-"Lock now", rules (daily limit, time window) and timed shutdown. It syncs every 30 seconds, reports
-"Time is up" and unreachable devices through the system tray and keeps running there after you close
-the window. "Set up PC" copies the agent to a new managed PC over SSH, sets it up there with sudo
-and assigns it to the child (it asks for the admin account and password of the managed PC and does not
-store the password). SSH must be enabled on the managed PC (`sudo systemctl enable --now sshd`).
-Without SSH, the same dialog shows the command to type in.
-
-During setup you can also **lock down** the managed PC (installing software, system settings, clock,
-firewall and admin programs only with an admin password; admin rights removed from the managed account) and set a
-**boot menu password** (GRUB). When locked down, the child can only add a new Wi-Fi network for
-itself – untick "available to all users" in the Wi-Fi dialog. For each managed PC, "Load" shows CPU,
-graphics card, memory and storage (updated every 3 seconds while expanded).
+The app syncs every 30 seconds and keeps running in the system tray after you close the window.
 
 **Page of a PC:** click a PC in the overview. It fills the window: *Overview* shows what is built in; *CPU*, *Memory*, *Graphics card*, *Storage* and
 *Network* show the course over the last minute and exact values. *Programs* is a small store with everything that PC
@@ -170,19 +135,48 @@ Snap Store) by the main PC when you look at them. A package that others need is 
 **During an update** the page shows what is being updated, a progress bar, the current step and the log as it is
 written. You may leave the page; the update continues and the log is there when you come back.
 
-**Updates without a password:** looking for updates needs none. Installing them asks for the admin account's password
-once at most; with it, Hearthguard stores a fixed update program there (`/etc/hearthguard-update`) and a sudo rule that
-allows exactly this program without a password. After that only "Are you sure?" is asked. Anyone who can log in to that
-admin account can then start updates, but nothing else. To undo it, run this on that PC:
-`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'`.
-
 **Console:** for each managed PC, "Console" opens a terminal with SSH to that PC's admin account (e.g. to
 install something there); on the command line `hearthguard console DEVICE [ADMINACCOUNT]`.
 
 </details>
 
 <details>
-<summary><b>Setting up by hand, what gets installed, removing</b></summary>
+<summary><b>The Hearthguard service: screen time and lockdown (paused)</b></summary>
+
+Hearthguard started as parental controls. That part needs a service on the managed PC and is **switched off at the
+moment**: it does not appear in the app. The code is still there (`ScreenTimeEnabled` in `internal/parent/defaults.go`),
+and PCs that already have the service keep working with it.
+
+It adds a daily limit, allowed hours, "+30 min", "Lock now", play time per game and a lockdown (installing software and
+system settings only with an admin password). The rules keep working while the main PC is off.
+
+| | At home | In the office |
+|---|---|---|
+| Entry | one child with one or more PCs | a group of PCs |
+| Daily limit, allowed hours, "Lock now" | yes | no |
+| Usage and play times | counted | **not recorded** (existing ones are deleted) |
+| Lockdown, shutdown, console, load, overview | yes | yes |
+
+**Admin access and emergency off**
+
+- **An administrator is never locked** or logged out (member of the group `wheel`, `sudo` or `admin`), even if the
+  managed account becomes one later. Other accounts than the managed one are never touched at all. That also
+  means: no rules apply to an account with admin rights.
+- **Setup refuses to run** if no other admin account could log in at that PC afterwards.
+- **An admin can always work at the PC itself:** log in there, or enter the admin password in the managed
+  account when something is locked down.
+- **Emergency off** lifts all restrictions until you switch it on again; it survives restarts and syncs,
+  and time used meanwhile does not count:
+  - in the app: "Emergency off" per PC or "EMERGENCY OFF (all)"; `hearthguard emergency-off DEVICE|all`
+  - at the PC: start menu → "Hearthguard Emergency Off" (admin password), or
+    `sudo hearthguard-agent emergency-off` – works without a network and even if the agent hangs
+  - back on: the same button, or `sudo hearthguard-agent emergency-on`
+- `sudo hearthguard-agent status` shows what applies at the PC right now.
+
+</details>
+
+<details>
+<summary><b>Service: setting up by hand, what gets installed, removing</b></summary>
 
 The child needs its **own account without administrator rights** (not in `wheel`/`sudo`), otherwise
 no rules apply to it. On the main PC, `hearthguard setup-command` shows the matching
@@ -219,14 +213,15 @@ before 0.6.0 (`sudo rm /boot/grub2/user.cfg`). Update agents older than 0.6.0 wi
 <summary><b>Command line (main PC)</b></summary>
 
 ```sh
-hearthguard add-child Mia 90             # child with 90 minutes a day
-hearthguard rules Mia 90 08:00 20:00     # plus allowed time window
-hearthguard add-office Accounting        # office group without time rules
-hearthguard add-device child-pc Mia      # assign a PC that is set up (name or IP)
+hearthguard add-office Accounting        # add a group
+hearthguard connect office-pc Accounting admin   # connect a PC over SSH (its key must be accepted there)
 hearthguard status                       # sync and show everything
-hearthguard time Mia +30 | lock Mia | unlock Mia
-hearthguard shutdown child-pc 15 | restart child-pc 15 | cancel-shutdown child-pc
+hearthguard shutdown office-pc 15 | restart office-pc 15 | cancel-shutdown office-pc
+hearthguard console office-pc            # SSH console
 ```
+
+With the service: `add-child Mia 90`, `rules Mia 90 08:00 20:00`, `add-device child-pc Mia`, `time Mia +30`,
+`lock Mia`, `unlock Mia`.
 
 Data: `~/.config/hearthguard/household.json`. Day changes and bedtimes follow the time zone of the
 main PC (to override: `HEARTHGUARD_TZ=Europe/Berlin`); the managed PCs adopt it.
@@ -234,7 +229,7 @@ main PC (to override: `HEARTHGUARD_TZ=Europe/Berlin`); the managed PCs adopt it.
 </details>
 
 <details>
-<summary><b>What the agent does</b></summary>
+<summary><b>Service: what the agent does</b></summary>
 
 | Event | Effect |
 |---|---|
@@ -271,10 +266,9 @@ go test ./...
 
 ## Contributing and security
 
-Please report bugs and ideas as issues. Security problems (ways around the locks) should not be posted
+Please report bugs and ideas as issues. Security problems should not be posted
 publicly; please use GitHub's private reporting ("Report a vulnerability"). Known limits are listed openly
-in [CONCEPT.md](CONCEPT.md) – Hearthguard protects against children, not against professionals with time
-and physical access.
+in [CONCEPT.md](CONCEPT.md).
 
 ## Support
 

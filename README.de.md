@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="docs/badge-license-de.svg" alt="GPL-3.0"></a>
-  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora">
+  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora, Ubuntu">
   <a href="https://buymeacoffee.com/woitzi"><img src="docs/badge-coffee.svg" alt="Buy Me a Coffee"></a>
 </p>
 
@@ -21,26 +21,33 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/app-de-dark.png">
-    <img src="docs/app-de-light.png" alt="Hauptfenster von Hearthguard: ein Kind mit Bildschirmzeit und ein Büro-PC (Beispieldaten)" width="820">
+    <img src="docs/app-de-light.png" alt="Übersicht von Hearthguard: drei PCs in den Gruppen Familie und Büro mit Ausstattung und Auslastung (Beispieldaten)" width="820">
   </picture>
 </p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/cpu-de.png" alt="Seite Prozessor mit der Auslastung der letzten Minute"><br><sub>Auslastung der letzten Minute</sub></td>
+    <td width="33%"><img src="docs/store-de.png" alt="Programm-Store eines PCs"><br><sub>Programme aus der Ferne installieren</sub></td>
+    <td width="33%"><img src="docs/update-de.png" alt="Laufendes Update mit Fortschrittsbalken und Protokoll"><br><sub>Updates mit Fortschritt und Protokoll</sub></td>
+  </tr>
+</table>
 
 ## Was es kann
 
 | Funktion | Was sie bringt |
 |---|---|
-| ⏱️ **Bildschirmzeit** | Tageslimit, erlaubte Uhrzeiten, „+30 Min“, „Jetzt sperren“, Spielzeit je Spiel |
-| 🏢 **Büro-Modus** | Gruppen von PCs ohne Zeitlimits; Nutzungszeiten werden gar nicht erfasst |
-| 🖥️ **Übersicht** | Linux-Version, Speicherplatz, Laufzeit, Neustart nötig, Prozessor, Grafikkarte, Arbeitsspeicher |
-| 🔒 **Abriegeln** | Installieren und Systemeinstellungen nur mit Admin-Passwort |
+| 🖥️ **Übersicht** | Alle PCs in Gruppen: Prozessor, Grafikkarte, Arbeitsspeicher, Speicherplatz, Linux-Version, wer angemeldet ist, Neustart nötig |
+| 📈 **Auslastung live** | Prozessor, Arbeitsspeicher, Grafikkarte, Speicherplatz und Netzwerk als Verlauf der letzten Minute, mit Takt und Temperatur |
+| 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian und Ubuntu auch apt-Pakete und Snaps |
+| ⬆️ **Updates** | Sehen, was neu ist, und mit Fortschrittsbalken und laufendem Protokoll installieren – für rpm-ostree, dnf, apt, Flatpak und Snap |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
-| 🛑 **Not-Aus** | Hebt alle Sperren sofort auf – in der App oder direkt am PC |
-| 🌍 **Deutsch und Englisch** | App, Kommandozeile und Hinweise |
+| 🌍 **Deutsch und Englisch** | App und Kommandozeile |
 
-Alles läuft über **SSH**, ohne Cloud, Konto oder Server. Die Regeln gelten auch, wenn der Haupt-PC aus ist.
+Alles läuft über **SSH**, ohne Cloud, Konto oder Server. Auf den verwalteten PCs muss **nichts installiert** werden.
 
 > [!NOTE]
-> Hearthguard ist noch jung und nur auf Bazzite und Fedora erprobt. Nutzung auf eigene Verantwortung.
+> Hearthguard ist noch jung. Erprobt ist es auf Bazzite, Fedora und Ubuntu. Nutzung auf eigene Verantwortung.
 
 ## Schnellstart
 
@@ -51,61 +58,31 @@ chmod +x Hearthguard-x86_64.AppImage
 ./Hearthguard-x86_64.AppImage
 ```
 
-**2. Auf dem PC, den Sie verwalten möchten:** SSH einschalten und die Adresse notieren. Wer ihn benutzt, braucht ein
-eigenes Konto **ohne** Admin-Rechte; Ihr Admin-Konto bleibt, wie es ist.
+**2. Auf dem PC, den Sie verwalten möchten:** SSH einschalten und die Adresse notieren.
 
 ```sh
 sudo systemctl enable --now sshd    # Debian/Ubuntu: ssh statt sshd
 hostname -I
 ```
 
-**3. In der App:** „Kind / Büro hinzufügen“, dann „PC einrichten“ – Adresse, Ihr Admin-Konto dort und das
-Zielkonto eintragen. Den Rest installiert Hearthguard selbst.
+**3. In der App:** „Gruppe hinzufügen“, dann „PC verbinden (SSH)“ – Adresse, Ihr Admin-Konto dort und dessen Passwort
+eintragen. Hearthguard hinterlegt dort den SSH-Schlüssel dieses PCs und meldet sich danach ohne Passwort an.
 
-## Mit oder ohne Dienst
+## Passwörter und Sicherheit
 
-> **Die Bildschirmzeit ist zurzeit ausgeschaltet** und in der App nicht zu sehen. Der Code ist noch da
-> (`ScreenTimeEnabled` in `internal/parent/defaults.go`).
+- **Ansehen braucht kein Passwort:** Übersicht, Auslastung, Programmliste und die Suche nach Updates.
+- **Änderungen brauchen das Admin-Passwort** des jeweiligen PCs. Hearthguard fragt einmal danach, behält es bis zum
+  Beenden im Arbeitsspeicher und speichert es nie.
+- **Updates** fragen höchstens einmal danach, dann nur noch „Sind Sie sicher?“ ([so funktioniert das](#updates-ohne-passwort)).
+- **Ihr Haupt-PC ist der Schlüssel:** Wer dort Ihr Konto benutzen kann, kommt auch auf die verwalteten PCs.
 
-| | **PC verbinden (SSH)** | **PC einrichten** |
-|---|---|---|
-| Auf dem Ziel-PC | nichts installiert, nur der Schlüssel dieses PCs beim Admin-Konto | der Hearthguard-Dienst |
-| Übersicht, Auslastung, Konsole | ✔ | ✔ |
-| Ausschalten und Neustart, auch mit Timer | ✔ | ✔ |
-| Programme suchen, installieren, entfernen (Flatpak, apt, Snap), Updates | ✔ | ✔, wenn das Admin-Konto den Schlüssel dieses PCs kennt |
-| Bildschirmzeit, Sperrzeiten, Vorwarnungen, Abriegeln | – | ✔, auch bei ausgeschaltetem Haupt-PC |
+## Updates ohne Passwort
 
-Ohne den Dienst brauchen Änderungen das Passwort des Admin-Kontos. Hearthguard fragt einmal danach,
-behält es bis zum Beenden im Arbeitsspeicher und speichert es nie.
-
-## Zuhause oder Büro
-
-Beim Anlegen fragt Hearthguard, wo die PCs stehen:
-
-| | Zuhause | Im Büro |
-|---|---|---|
-| Eintrag | ein Kind mit einem oder mehreren PCs | eine Gruppe von PCs |
-| Tageslimit, erlaubte Uhrzeiten, „Jetzt sperren“ | ja | nein |
-| Nutzungs- und Spielzeiten | werden gezählt | **werden nicht erfasst** (vorhandene gelöscht) |
-| Abriegeln, Ausschalten, Konsole, Auslastung, Übersicht | ja | ja |
-
-Die Übersicht zeigt Linux-Version, freien Speicherplatz, Laufzeit und ob ein installiertes Update einen Neustart braucht.
-
-## Admin-Zugang und Not-Aus
-
-- **Ein Administrator wird nie gesperrt** oder abgemeldet (Mitglied der Gruppe `wheel`, `sudo` oder `admin`), auch
-  wenn das Zielkonto es erst später wird. Andere Konten als das Zielkonto werden grundsätzlich nicht angefasst. Das
-  heißt auch: Für ein Konto mit Admin-Rechten gelten keine Regeln.
-- **Die Einrichtung verweigert sich**, wenn sich danach kein anderes Admin-Konto an diesem PC anmelden könnte.
-- **Ein Admin kann immer direkt am PC arbeiten:** dort anmelden oder im Zielkonto das Admin-Passwort eingeben,
-  wenn etwas abgeriegelt ist.
-- **Not-Aus** hebt alle Sperren auf, bis Sie wieder einschalten; er übersteht Neustarts und Abgleiche,
-  und die Zeit währenddessen zählt nicht:
-  - in der App: „Not-Aus“ je PC oder „NOT-AUS (alle)“; `hearthguard not-aus GERÄT|alle`
-  - am PC: Startmenü → „Hearthguard Not-Aus“ (Admin-Passwort) oder `sudo hearthguard-agent not-aus` –
-    geht ohne Netzwerk und auch, wenn der Agent hängt
-  - wieder ein: derselbe Knopf oder `sudo hearthguard-agent not-aus-ende`
-- `sudo hearthguard-agent status` zeigt, was am PC gerade gilt.
+Die Suche nach Updates braucht kein Passwort. Das Installieren fragt höchstens einmal nach dem Passwort
+des Admin-Kontos; damit legt Hearthguard dort ein festes Update-Programm ab (`/etc/hearthguard-update`) und eine sudo-Regel,
+die genau dieses Programm ohne Passwort erlaubt. Danach kommt nur noch „Sind Sie sicher?“. Wer sich an diesem Admin-Konto
+anmelden kann, kann dann Updates starten, aber sonst nichts. Rückgängig machen, auf jenem PC:
+`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'`.
 
 > [!WARNING]
 > **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Ziel-PC
@@ -115,7 +92,7 @@ Die Übersicht zeigt Linux-Version, freien Speicherplatz, Laufzeit und ob ein in
 ## Mehr Einzelheiten
 
 <details>
-<summary><b>Die App im Einzelnen: AppImage, Autostart, Abriegeln, Konsole</b></summary>
+<summary><b>Die App im Einzelnen: AppImage, Autostart, PC-Seite, Konsole</b></summary>
 
 **Als AppImage** (eine Datei, nichts zu installieren; 64-Bit-Intel/AMD, Debian 12, Ubuntu 23.04, Fedora 37 oder neuer,
 `ssh` muss vorhanden sein; meldet Ubuntu/Debian `libOpenGL.so.0`: `sudo apt install libopengl0`).
@@ -128,7 +105,7 @@ chmod +x Hearthguard-x86_64.AppImage             # ausführbar machen (einmalig)
 ./Hearthguard-x86_64.AppImage cli status         # Kommandozeile
 ```
 
-Nötig ist sie nur auf dem Haupt-PC; den Agenten installiert die App selbst auf den anderen PCs („PC einrichten“).
+Nötig ist sie nur auf dem Haupt-PC.
 
 Selbst bauen (braucht nur podman):
 
@@ -146,20 +123,7 @@ desktop/install.sh               # nach ~/.local/bin, Eintrag im Startmenü
 desktop/install.sh --autostart   # zusätzlich bei der Anmeldung im Hintergrund starten
 ```
 
-Die App zeigt pro Kind Restzeit, Spielzeit und Geräte, mit Knöpfen für +15/+30/+60 Minuten,
-„Jetzt sperren“, Regeln (Tageslimit, Zeitfenster) und Ausschalten per Timer. Sie gleicht alle
-30 Sekunden ab, meldet „Zeit ist um“ und nicht erreichbare Geräte über die Kontrollleiste und
-läuft nach dem Schließen des Fensters dort weiter. „PC einrichten“ überträgt den Agenten
-per SSH auf einen neuen Ziel-PC, richtet ihn dort mit sudo ein und ordnet ihn dem Kind zu
-(Admin-Konto und Passwort des Ziel-PCs werden abgefragt, nicht gespeichert). Voraussetzung:
-SSH ist auf dem Ziel-PC an (`sudo systemctl enable --now sshd`). Ohne SSH zeigt derselbe
-Dialog den Befehl zum Abtippen.
-
-Beim Einrichten lässt sich der Ziel-PC zusätzlich **abriegeln** (Installieren, Systemeinstellungen,
-Uhrzeit, Firewall und Admin-Programme nur mit Admin-Passwort; Admin-Rechte des Zielkontos entfernen) und ein
-**Startmenü-Passwort** (GRUB) setzen. Abgeriegelt kann das Kind ein neues WLAN nur für sich selbst
-anlegen – im WLAN-Dialog „für alle Benutzer verfügbar“ abwählen. Je Ziel-PC klappt „Auslastung“ Prozessor, Grafikkarte,
-Arbeitsspeicher und Speicherplatz auf (alle 3 Sekunden aktualisiert, solange aufgeklappt).
+Die App gleicht alle 30 Sekunden ab und läuft nach dem Schließen des Fensters in der Kontrollleiste weiter.
 
 **Seite eines PCs:** in der Übersicht auf den PC klicken, sie füllt dann das Fenster: *Übersicht* zeigt, was eingebaut ist; *Prozessor*, *Arbeitsspeicher*,
 *Grafikkarte*, *Speicherplatz* und *Netzwerk* zeigen den Verlauf der letzten Minute und genaue Werte. *Programme* ist
@@ -171,19 +135,48 @@ Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie an
 **Während eines Updates** zeigt die Seite, was aktualisiert wird, einen Fortschrittsbalken, den aktuellen Schritt und das
 laufende Protokoll. Sie können die Seite verlassen; das Update läuft weiter, und das Protokoll ist bei der Rückkehr da.
 
-**Updates ohne Passwort:** Die Suche nach Updates braucht keines. Das Installieren fragt höchstens einmal nach dem Passwort
-des Admin-Kontos; damit legt Hearthguard dort ein festes Update-Programm ab (`/etc/hearthguard-update`) und eine sudo-Regel,
-die genau dieses Programm ohne Passwort erlaubt. Danach kommt nur noch „Sind Sie sicher?“. Wer sich an diesem Admin-Konto
-anmelden kann, kann dann Updates starten, aber sonst nichts. Rückgängig machen, auf jenem PC:
-`sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*'`.
-
 **Konsole:** Je Ziel-PC öffnet „Konsole“ ein Terminal mit SSH zum Admin-Konto dieses PCs (z. B. um
 dort etwas zu installieren); per Kommandozeile `hearthguard konsole GERÄT [ADMINKONTO]`.
 
 </details>
 
 <details>
-<summary><b>Von Hand einrichten, was installiert wird, wieder entfernen</b></summary>
+<summary><b>Der Hearthguard-Dienst: Bildschirmzeit und Abriegeln (pausiert)</b></summary>
+
+Hearthguard hat als Kinderschutz angefangen. Dieser Teil braucht einen Dienst auf dem Ziel-PC und ist **zurzeit
+ausgeschaltet**: In der App ist er nicht zu sehen. Der Code ist noch da (`ScreenTimeEnabled` in
+`internal/parent/defaults.go`), und PCs, die den Dienst schon haben, arbeiten damit weiter.
+
+Er bringt Tageslimit, erlaubte Uhrzeiten, „+30 Min“, „Jetzt sperren“, Spielzeit je Spiel und das Abriegeln
+(Installieren und Systemeinstellungen nur mit Admin-Passwort). Die Regeln gelten auch, wenn der Haupt-PC aus ist.
+
+| | Zuhause | Im Büro |
+|---|---|---|
+| Eintrag | ein Kind mit einem oder mehreren PCs | eine Gruppe von PCs |
+| Tageslimit, erlaubte Uhrzeiten, „Jetzt sperren“ | ja | nein |
+| Nutzungs- und Spielzeiten | werden gezählt | **werden nicht erfasst** (vorhandene gelöscht) |
+| Abriegeln, Ausschalten, Konsole, Auslastung, Übersicht | ja | ja |
+
+**Admin-Zugang und Not-Aus**
+
+- **Ein Administrator wird nie gesperrt** oder abgemeldet (Mitglied der Gruppe `wheel`, `sudo` oder `admin`), auch
+  wenn das Zielkonto es erst später wird. Andere Konten als das Zielkonto werden grundsätzlich nicht angefasst. Das
+  heißt auch: Für ein Konto mit Admin-Rechten gelten keine Regeln.
+- **Die Einrichtung verweigert sich**, wenn sich danach kein anderes Admin-Konto an diesem PC anmelden könnte.
+- **Ein Admin kann immer direkt am PC arbeiten:** dort anmelden oder im Zielkonto das Admin-Passwort eingeben,
+  wenn etwas abgeriegelt ist.
+- **Not-Aus** hebt alle Sperren auf, bis Sie wieder einschalten; er übersteht Neustarts und Abgleiche,
+  und die Zeit währenddessen zählt nicht:
+  - in der App: „Not-Aus“ je PC oder „NOT-AUS (alle)“; `hearthguard not-aus GERÄT|alle`
+  - am PC: Startmenü → „Hearthguard Not-Aus“ (Admin-Passwort) oder `sudo hearthguard-agent not-aus` –
+    geht ohne Netzwerk und auch, wenn der Agent hängt
+  - wieder ein: derselbe Knopf oder `sudo hearthguard-agent not-aus-ende`
+- `sudo hearthguard-agent status` zeigt, was am PC gerade gilt.
+
+</details>
+
+<details>
+<summary><b>Dienst: von Hand einrichten, was installiert wird, wieder entfernen</b></summary>
 
 Das Kind braucht ein **eigenes Konto ohne Administrator-Rechte** (nicht in `wheel`/`sudo`),
 sonst gelten dafür keine Regeln. Auf dem Haupt-PC zeigt `hearthguard einrichten` den
@@ -221,14 +214,15 @@ gesetztes Startmenü-Passwort (`sudo rm /boot/grub2/user.cfg`). Agenten vor 0.6.
 <summary><b>Kommandozeile (Haupt-PC)</b></summary>
 
 ```sh
-hearthguard kind-neu Mia 90              # Kind mit 90 Minuten am Tag
-hearthguard regeln Mia 90 08:00 20:00    # plus erlaubtes Zeitfenster
-hearthguard buero-neu Buchhaltung        # Büro-Gruppe ohne Zeitregeln
-hearthguard geraet-neu kinder-pc Mia     # eingerichteten PC zuordnen (Name oder IP)
+hearthguard buero-neu Buchhaltung        # Gruppe anlegen
+hearthguard verbinden buero-pc Buchhaltung admin   # PC per SSH verbinden (er muss den Schlüssel schon kennen)
 hearthguard status                       # alles abgleichen und anzeigen
-hearthguard zeit Mia +30 | sperren Mia | freigeben Mia
-hearthguard aus kinder-pc 15 | neustart kinder-pc 15 | aus-abbrechen kinder-pc
+hearthguard aus buero-pc 15 | neustart buero-pc 15 | aus-abbrechen buero-pc
+hearthguard konsole buero-pc             # SSH-Konsole
 ```
+
+Mit dem Dienst: `kind-neu Mia 90`, `regeln Mia 90 08:00 20:00`, `geraet-neu kinder-pc Mia`, `zeit Mia +30`,
+`sperren Mia`, `freigeben Mia`.
 
 Daten: `~/.config/hearthguard/household.json`. Tageswechsel und Sperrzeiten richten sich nach
 der Zeitzone des Haupt-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Ziel-PCs übernehmen sie.
@@ -236,7 +230,7 @@ der Zeitzone des Haupt-PCs (anders: `HEARTHGUARD_TZ=Europe/Berlin`); die Ziel-PC
 </details>
 
 <details>
-<summary><b>Was der Agent tut</b></summary>
+<summary><b>Dienst: was der Agent tut</b></summary>
 
 | Ereignis | Wirkung |
 |---|---|
@@ -273,10 +267,9 @@ go test ./...
 
 ## Mitmachen und Sicherheit
 
-Fehler und Ideen gern als Issue. Sicherheitslücken (Wege, die Sperren zu umgehen) bitte nicht öffentlich,
+Fehler und Ideen gern als Issue. Sicherheitslücken bitte nicht öffentlich,
 sondern über die private Meldefunktion von GitHub („Report a vulnerability“). Bekannte Grenzen stehen
-offen in [KONZEPT.md](KONZEPT.md) – Hearthguard schützt gegen Kinder, nicht gegen Profis mit Zeit und
-physischem Zugriff.
+offen in [KONZEPT.md](KONZEPT.md).
 
 ## Unterstützen
 

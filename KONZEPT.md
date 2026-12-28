@@ -1,8 +1,11 @@
-# Hearthguard – Kinderschutz für Linux (Konzept)
+# Hearthguard – Linux-PCs verwalten (Konzept)
 
 [English](CONCEPT.md) · **Deutsch**
 
-Stand: 27.12.2026 · Markierung: **[fest]** = entschieden, **[Vorschlag]** = noch zu bestätigen.
+Stand: 28.12.2026 · Markierung: **[fest]** = entschieden, **[Vorschlag]** = noch zu bestätigen.
+
+> **Seit dem 28.12.** steht das Verwalten von PCs über SSH im Mittelpunkt, ohne dort etwas zu installieren (siehe
+> [README](README.de.md)). Bildschirmzeit und Dienst sind pausiert; die Teile darüber unten beschreiben weiterhin ihren Aufbau.
 
 ## Ziel
 
@@ -28,7 +31,7 @@ Feste Sicherheitsregeln für beide, eine Folge der blockierten PCs mit 0.5.0/0.6
 2. Die Einrichtung ändert nichts, wenn sich danach kein anderes Admin-Konto am PC anmelden könnte.
 3. Der Not-Aus hebt alles auf – aus der Ferne oder direkt am PC, ohne Netzwerk und ohne funktionierenden Agenten.
 
-Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noch Zeitregeln brauchen ✔; Updates und Flatpak-Programme aus der Ferne ✔; Koppeln per Code; Programme über dnf/apt; Sperren und Abriegeln ohne Dienst.
+Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noch Zeitregeln brauchen ✔; Updates und Flatpak-Programme aus der Ferne ✔; Koppeln per Code; Programme über apt und Snaps ✔; Programme über dnf; Sperren und Abriegeln ohne Dienst.
 
 ## Funktionen
 

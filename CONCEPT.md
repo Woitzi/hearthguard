@@ -1,8 +1,11 @@
-# Hearthguard – parental controls for Linux (concept)
+# Hearthguard – managing Linux PCs (concept)
 
 **English** · [Deutsch](KONZEPT.md)
 
-As of 27 Dec 2026 · Markers: **[fixed]** = decided, **[proposal]** = still to be confirmed.
+As of 28 Dec 2026 · Markers: **[fixed]** = decided, **[proposal]** = still to be confirmed.
+
+> **Since 28 Dec** the focus is managing PCs over SSH without installing anything there (see the [README](README.md)). Screen
+> time and the service are paused; the parts about them below still describe how they are built.
 
 ## Goal
 
@@ -27,7 +30,7 @@ Fixed safety rules for both, a consequence of the frozen PCs with 0.5.0/0.6.0:
 2. Setup changes nothing if no other admin account could log in at the PC afterwards.
 3. Emergency off lifts everything – remotely, or at the PC itself without a network and without a working agent.
 
-Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only needed for time rules ✔; updates and Flatpak programs remotely ✔; pairing by code; dnf/apt programs; lock and lockdown without the service.
+Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only needed for time rules ✔; updates and Flatpak programs remotely ✔; pairing by code; apt programs and snaps ✔; dnf programs; lock and lockdown without the service.
 
 ## Features
 
