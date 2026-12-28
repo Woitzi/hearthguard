@@ -385,6 +385,8 @@ type App struct {
 type Installed struct {
 	Flatpaks []App
 	Packages map[string]bool // all packages, not only programs
+	Chosen   []Package       // packages that somebody installed on purpose, without the base system
+	Apt      bool            // SearchPackages finds more
 	Snaps    []Snap
 	NoSnaps  bool // snapd did not answer
 }
@@ -400,7 +402,8 @@ func (p PC) Installed(ctx context.Context) (in Installed, err error) {
 	s, err := p.read(ctx, `echo @@flatpak
 if command -v flatpak >/dev/null; then flatpak list --system --app --columns=application,name,description,origin || exit 1; fi
 echo @@packages
-if command -v dpkg-query >/dev/null; then dpkg-query -W -f '${db:Status-Status} ${Package}\n' || exit 1; fi
+if command -v dpkg-query >/dev/null; then `+installedPackages+` || exit 1; fi
+if command -v apt-cache >/dev/null; then echo @@manual; apt-mark showmanual; fi
 echo @@snaps
 if `+hasSnap+`; then `+snapCommand("/v2/snaps")+` || echo @@snapsfailed; fi
 echo @@end`)
@@ -414,11 +417,17 @@ echo @@end`)
 		}
 	}
 	in.Packages = map[string]bool{}
-	for l := range strings.Lines(s["packages"]) {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(l), "installed "); ok {
-			in.Packages[name] = true
-		}
+	manual := map[string]bool{}
+	for l := range strings.Lines(s["manual"]) {
+		manual[strings.TrimSpace(l)] = true
 	}
+	parsePackages(s["packages"], func(p Package, base bool) {
+		if manual[p.Name] && !base && !in.Packages[p.Name] {
+			in.Chosen = append(in.Chosen, p)
+		}
+		in.Packages[p.Name] = true
+	})
+	_, in.Apt = s["manual"]
 	_, in.NoSnaps = s["snapsfailed"]
 	snaps, err := parseSnaps(s["snaps"])
 	in.NoSnaps = in.NoSnaps || err != nil
@@ -455,6 +464,8 @@ func (p PC) InstallApp(ctx context.Context, password string, a App) error {
 func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
 	var script string
 	switch {
+	case neededPackages.MatchString(a.Package):
+		return fmt.Errorf(i18n.T("%s stays: without it this PC might no longer start or be reachable."), a.Package)
 	case PackageName.MatchString(a.Package):
 		// if other packages need it, they would vanish as well – up to the whole desktop
 		script = `sim=$(apt-get -s remove ` + a.Package + `) || exit 1

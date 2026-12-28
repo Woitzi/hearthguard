@@ -30,7 +30,14 @@ Fixed safety rules for both, a consequence of the frozen PCs with 0.5.0/0.6.0:
 2. Setup changes nothing if no other admin account could log in at the PC afterwards.
 3. Emergency off lifts everything – remotely, or at the PC itself without a network and without a working agent.
 
-Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only needed for time rules ✔; updates and Flatpak programs remotely ✔; pairing by code; apt programs and snaps ✔; dnf programs; lock and lockdown without the service.
+Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only needed for time rules ✔; updates and Flatpak programs remotely ✔; pairing by code; apt programs and snaps ✔ (the search finds all packages, also without a catalog); dnf programs; lock and lockdown without the service.
+
+### Managing an office **[fixed, 28 Dec]**, in this order
+1. **Group actions:** updates, programs and restart for all PCs of a group, with a result per PC. A PC that does not answer does not hold up the others.
+2. **Program profiles:** a named list of programs per group (e.g. "Office standard"); Hearthguard shows what is missing on each PC and installs it. It never removes anything by itself.
+3. **Warnings:** storage almost full, security updates waiting, restart overdue, service crashed, PC not seen for a long time.
+4. **User accounts:** create, lock, reset the password. The account Hearthguard logs in with and the last admin account cannot be locked.
+5. **Backup with status:** back up the home folders; last successful backup, size and errors per PC; a warning if it is too old. Destination selectable per group: own NAS/server or cloud, also both at once **[fixed]**. **[proposal]** restic (encrypted, stores only changes) over SFTP, which a NAS, a server and e.g. the Hetzner Storage Box all offer; S3 later. It is only finished once restoring has been tested, too.
 
 ## Features
 

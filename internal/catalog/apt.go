@@ -92,6 +92,15 @@ func ParseApt(r io.Reader, lang string) ([]App, error) {
 	return apps, sc.Err()
 }
 
+// FromPackages turns packages that the catalog does not contain into programs.
+func FromPackages(packages []remote.Package) []App {
+	apps := make([]App, len(packages))
+	for i, p := range packages {
+		apps[i] = App{ID: p.Name, Package: p.Name, Name: p.Name, Summary: p.Summary, Installed: p.Installed, Age: -1}
+	}
+	return apps
+}
+
 // splitDocuments: bufio.SplitFunc for YAML documents, without their "---" lines.
 func splitDocuments(data []byte, atEOF bool) (int, []byte, error) {
 	if bytes.HasPrefix(data, []byte("---\n")) {

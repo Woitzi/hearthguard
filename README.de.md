@@ -39,7 +39,7 @@
 |---|---|
 | 🖥️ **Übersicht** | Alle PCs in Gruppen: Prozessor, Grafikkarte, Arbeitsspeicher, Speicherplatz, Linux-Version, wer angemeldet ist, Neustart nötig |
 | 📈 **Auslastung live** | Prozessor, Arbeitsspeicher, Grafikkarte, Speicherplatz und Netzwerk als Verlauf der letzten Minute, mit Takt und Temperatur |
-| 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian und Ubuntu auch apt-Pakete und Snaps |
+| 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian und Ubuntu auch alle apt-Pakete und Snaps |
 | ⬆️ **Updates** | Sehen, was neu ist, und mit Fortschrittsbalken und laufendem Protokoll installieren – für rpm-ostree, dnf, apt, Flatpak und Snap |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
 | 🌍 **Deutsch und Englisch** | App und Kommandozeile |
@@ -130,7 +130,10 @@ Die App gleicht alle 30 Sekunden ab und läuft nach dem Schließen des Fensters 
 ein kleiner Store mit allem, was dieser PC installieren kann: Flatpaks, unter Debian und Ubuntu auch die Pakete der
 Distribution und Snaps. *Updates* sucht und installiert Updates, *Einstellungen* ändert Name, Adresse, Admin-Konto und Gruppe.
 Der Programmkatalog kommt vom verwalteten PC selbst; nur Vorschaubilder und die Symbole der Snaps lädt der
-Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie ansieht. Ein Paket, das andere brauchen, wird nicht entfernt.
+Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie ansieht. Unter Debian und Ubuntu findet
+die Suche auch Pakete ohne Katalogeintrag, etwa `htop` oder `nginx` – selbst auf einem Server ohne Softwarecenter.
+Ein Paket, das andere brauchen, wird nicht entfernt, ebenso wenig, was der PC zum Starten und
+für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `sudo`).
 
 **Während eines Updates** zeigt die Seite, was aktualisiert wird, einen Fortschrittsbalken, den aktuellen Schritt und das
 laufende Protokoll. Sie können die Seite verlassen; das Update läuft weiter, und das Protokoll ist bei der Rückkehr da.

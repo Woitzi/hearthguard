@@ -4,7 +4,6 @@ package main
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,7 +38,7 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard restart DEVICE [MINUTES]    restart (now or in X min), e.g. for an installed update
   hearthguard cancel-shutdown DEVICE      cancel a planned shutdown or restart
   hearthguard connect ADDRESS CHILD [ADMINACCOUNT]  manage a PC over SSH only, nothing is installed there
-  hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak)
+  hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
@@ -291,14 +290,17 @@ func run(cmdline []string) error {
 		return err
 	case "programs":
 		return withDevice(func(id string) error {
-			apps, err := h.Programs(ctx, id, nil)
+			apps, note, err := h.Programs(ctx, id, nil)
 			term := strings.Join(a[2:], " ")
 			if term != "" {
-				more, _ := h.SearchSnaps(ctx, id, term) // the catalog only has a part of them
+				more, moreErr := h.SearchMore(ctx, id, term) // the catalog only has a part of them
 				apps = catalog.Add(apps, more)
+				if moreErr != nil {
+					fmt.Fprintln(os.Stderr, moreErr)
+				}
 			}
-			if term == "" && len(apps) > 0 && errors.Is(err, parent.ErrNoCatalog) {
-				err = nil // the installed ones need no catalog
+			if term == "" && note != "" {
+				fmt.Fprintln(os.Stderr, note)
 			}
 			for _, p := range catalog.Search(apps, term) {
 				if term != "" || p.Installed {
@@ -314,18 +316,14 @@ func run(cmdline []string) error {
 			if err != nil {
 				return err
 			}
-			apps, err := h.Programs(ctx, id, nil)
-			if name, ok := strings.CutPrefix(want, "snap:"); ok {
-				more, _ := h.SearchSnaps(ctx, id, name)
-				apps = catalog.Add(apps, more)
+			app, err := h.FindProgram(ctx, id, want)
+			if err != nil {
+				return err
 			}
-			i := slices.IndexFunc(apps, func(p catalog.App) bool {
-				return p.Key() == want && (cmd == "install" || p.Installed)
-			})
-			if i < 0 {
-				return cmp.Or(err, fmt.Errorf(i18n.T("%q not found"), want))
+			if cmd != "install" && !app.Installed {
+				return fmt.Errorf(i18n.T("%q not found"), want)
 			}
-			if cmd == "install" && apps[i].Classic && !agreed {
+			if cmd == "install" && app.Classic && !agreed {
 				fmt.Fprint(os.Stderr, i18n.T("This snap runs without confinement: it may access everything the account may."), "\n", i18n.T("Install it anyway? (y/n) "))
 				var answer string
 				fmt.Scanln(&answer)
@@ -334,9 +332,9 @@ func run(cmdline []string) error {
 				}
 			}
 			if cmd == "install" {
-				return h.InstallApp(ctx, id, apps[i])
+				return h.InstallApp(ctx, id, app)
 			}
-			return h.RemoveApp(ctx, id, apps[i])
+			return h.RemoveApp(ctx, id, app)
 		})
 	case "updates":
 		return withDevice(func(id string) error {

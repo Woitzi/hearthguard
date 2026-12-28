@@ -202,6 +202,11 @@ func TestSnaps(t *testing.T) {
 	if m := Add([]App{a}, []App{a, deb}); len(m) != 2 {
 		t.Errorf("%+v", m)
 	}
+	english := []App{{ID: "htop", Package: "htop", Name: "htop", Summary: "process viewer"}}
+	both := Add(english, []App{{ID: "htop", Package: "htop", Name: "htop", Summary: "Prozessbetrachter"}})
+	if len(Search(both, "prozess")) != 1 || len(Search(both, "viewer")) != 1 || english[0].Keywords != "" {
+		t.Errorf("%+v %+v", both, english)
+	}
 	c := Cache{Dir: t.TempDir()}
 	if c.StoreSnaps("k", []App{a}) != nil || c.StoreIcon("k", "../x.png", nil) == nil {
 		t.Error("store")

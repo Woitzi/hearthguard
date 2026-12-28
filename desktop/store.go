@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -77,10 +78,15 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	tiles.SetGridSize(qt.NewQSize2(330, 72))
 
 	var all, shown []catalog.App
+	var found []catalog.App // by the last search, beyond the catalog
+	version := 0            // counts the loaded lists: hits from before are outdated
 	icons := &appIcons{p.id, map[string]*qt.QIcon{}}
-	loaded, note := false, "" // note: why there is no catalog
+	loaded, note := false, "" // note: below the heading
+	stopSearch := func() {}   // the one that is running
+	complete := false         // nothing to gain from loading again
 	p.release = func() {
-		all, shown, loaded = nil, nil, false
+		stopSearch()
+		all, shown, found, loaded, complete = nil, nil, nil, false, false
 		clear(icons.known)
 	}
 	scrolled := qt.NewQTimer2(browse.QObject)
@@ -91,7 +97,7 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 		var heading string
 		switch i := areas.CurrentRow(); {
 		case strings.TrimSpace(search.Text()) != "":
-			shown, heading = catalog.Search(all, search.Text()), i18n.T("Search results")
+			shown, heading = catalog.Search(catalog.Add(all, found), search.Text()), i18n.T("Search results")
 		case i == 1:
 			shown, heading = nil, i18n.T("Installed")
 			for _, x := range all {
@@ -164,6 +170,8 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	}
 	areas.SetCurrentRow(0)
 
+	wait := qt.NewQTimer2(browse.QObject) // before a search, see below
+	wait.SetSingleShot(true)
 	loading, again := false, false // again: something changed while loading
 	var load func()
 	load = func() {
@@ -172,7 +180,7 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
-			apps, err := a.h.Programs(ctx, p.id, func() {
+			apps, hint, err := a.h.Programs(ctx, p.id, func() {
 				mainthread.Start(func() {
 					if !p.closed && loaded {
 						clear(icons.known)
@@ -194,14 +202,22 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 					return
 				}
 				first := !loaded
-				all, loaded, note = apps, true, ""
+				all, found, loaded, note = apps, nil, true, ""
+				complete = err == nil && len(apps) > 0
+				if hint != "" {
+					note = "\n" + hint
+				}
+				version++
 				if err != nil { // the installed ones can still be removed
 					note = "\n" + err.Error()
-					if first {
-						areas.SetCurrentRow(1) // shows them
-					}
+				}
+				if note != "" && first && search.Text() == "" {
+					areas.SetCurrentRow(1) // shows them
 				}
 				show()
+				if search.Text() != "" {
+					wait.Start(0) // the new list lacks what only the search had found
+				}
 			})
 		}()
 	}
@@ -248,31 +264,32 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 		}
 	})
 	// search while typing, but not after every single letter
-	wait := qt.NewQTimer2(browse.QObject)
-	wait.SetSingleShot(true)
 	wait.OnTimeout(func() {
 		if !loaded {
 			return
 		}
 		show()
 		term := strings.TrimSpace(search.Text())
-		if len(term) < 3 || !slices.ContainsFunc(all, func(x catalog.App) bool { return x.Snap != "" }) {
+		if term == "" {
 			return
 		}
-		go func() { // the whole Snap Store; the catalog only has a part of it
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		stopSearch() // its hits would come too late
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		stopSearch = cancel
+		started := version
+		go func() { // all packages and the whole Snap Store; the catalog only has a part of them
 			defer cancel()
-			more, err := a.h.SearchSnaps(ctx, p.id, term)
-			if err != nil {
-				return // the results from the catalog are there
-			}
+			more, err := a.h.SearchMore(ctx, p.id, term)
 			mainthread.Start(func() {
-				if p.closed || !loaded {
+				if p.closed || !loaded || started != version || strings.TrimSpace(search.Text()) != term {
 					return
 				}
-				n := len(all)
-				if all = catalog.Add(all, more); len(all) > n && strings.TrimSpace(search.Text()) == term {
+				if len(found)+len(more) > 0 {
+					found = more
 					show()
+				}
+				if err != nil {
+					state.SetText(state.Text() + "\n" + err.Error())
 				}
 			})
 		}()
@@ -289,7 +306,7 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	lay.AddWidget(areas.QWidget)
 	lay.AddLayout2(right.QLayout, 1)
 	return pages.QWidget, func() { // on every visit, but only as long as something is missing
-		if !loading && (!loaded || note != "") {
+		if !loading && !complete {
 			load()
 		}
 	}
@@ -359,6 +376,59 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	head.AddWidget(act.QWidget)
 	lay.AddLayout(head.QLayout)
 
+	info, text := plainLabel(), plainLabel()
+	info.SetStyleSheet("color: gray;")
+	describe := func(x catalog.App) {
+		info.SetText(strings.Join(programFacts(x), "  ·  "))
+		text.SetText(strings.TrimSpace(x.Summary + "\n\n" + x.Description))
+	}
+	describe(x)
+	lay.AddWidget(info.QWidget)
+	picture := qt.NewQLabel3("")
+	picture.Hide()
+	lay.AddWidget(picture.QWidget)
+	lay.AddWidget(text.QWidget)
+	lay.AddStretch()
+	area := scrolled(w)
+
+	gone := false
+	area.OnDestroyed(func() { gone = true })
+	if x.Package != "" && x.Description == "" { // not from the catalog
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			version, description, err := a.h.PackageDetails(ctx, p.id, x.Package)
+			if err != nil {
+				return // the summary is there
+			}
+			mainthread.Start(func() {
+				if !gone && !p.closed {
+					full := x // a copy: an installation may be reading x
+					full.Version, full.Description = cmp.Or(x.Version, version), description
+					describe(full)
+				}
+			})
+		}()
+	}
+	go func() {
+		b := loadPicture(x.Screenshot)
+		if b == nil {
+			return
+		}
+		mainthread.Start(func() {
+			pm := qt.NewQPixmap()
+			if gone || p.closed || !pm.LoadFromDataWithData(b) {
+				return
+			}
+			picture.SetPixmap(pm.Scaled3(560, 340, qt.KeepAspectRatio, qt.SmoothTransformation))
+			picture.Show()
+		})
+	}()
+	return area
+}
+
+// programFacts: the line with kind, age, version and license.
+func programFacts(x catalog.App) []string {
 	facts := []string{"Flatpak"}
 	if x.Package != "" {
 		facts[0] = fmt.Sprintf(i18n.T("package %s"), x.Package)
@@ -382,36 +452,7 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	if x.License != "" && len(x.License) < 60 {
 		facts = append(facts, x.License)
 	}
-	info := plainLabel()
-	info.SetText(strings.Join(facts, "  ·  "))
-	info.SetStyleSheet("color: gray;")
-	text := plainLabel()
-	text.SetText(strings.TrimSpace(x.Summary + "\n\n" + x.Description))
-	lay.AddWidget(info.QWidget)
-	picture := qt.NewQLabel3("")
-	picture.Hide()
-	lay.AddWidget(picture.QWidget)
-	lay.AddWidget(text.QWidget)
-	lay.AddStretch()
-	area := scrolled(w)
-
-	gone := false
-	area.OnDestroyed(func() { gone = true })
-	go func() {
-		b := loadPicture(x.Screenshot)
-		if b == nil {
-			return
-		}
-		mainthread.Start(func() {
-			pm := qt.NewQPixmap()
-			if gone || p.closed || !pm.LoadFromDataWithData(b) {
-				return
-			}
-			picture.SetPixmap(pm.Scaled3(560, 340, qt.KeepAspectRatio, qt.SmoothTransformation))
-			picture.Show()
-		})
-	}()
-	return area
+	return facts
 }
 
 // pictureHosts: only from here are pictures loaded.

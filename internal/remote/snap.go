@@ -98,6 +98,9 @@ func (p PC) Snaps(ctx context.Context) ([]Snap, error) { return p.snaps(ctx, "ca
 
 // SearchSnaps searches the whole Snap Store.
 func (p PC) SearchSnaps(ctx context.Context, term string) ([]Snap, error) {
+	if strings.ContainsAny(term, `+=&|><!(){}[]^"~*?:\/`) {
+		return nil, nil // snapd refuses these, no snap is called that
+	}
 	return p.snaps(ctx, "/v2/find?q="+url.QueryEscape(term))
 }
 

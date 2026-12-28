@@ -31,7 +31,14 @@ Feste Sicherheitsregeln für beide, eine Folge der blockierten PCs mit 0.5.0/0.6
 2. Die Einrichtung ändert nichts, wenn sich danach kein anderes Admin-Konto am PC anmelden könnte.
 3. Der Not-Aus hebt alles auf – aus der Ferne oder direkt am PC, ohne Netzwerk und ohne funktionierenden Agenten.
 
-Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noch Zeitregeln brauchen ✔; Updates und Flatpak-Programme aus der Ferne ✔; Koppeln per Code; Programme über apt und Snaps ✔; Programme über dnf; Sperren und Abriegeln ohne Dienst.
+Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noch Zeitregeln brauchen ✔; Updates und Flatpak-Programme aus der Ferne ✔; Koppeln per Code; Programme über apt und Snaps ✔ (die Suche findet alle Pakete, auch ohne Katalog); Programme über dnf; Sperren und Abriegeln ohne Dienst.
+
+### Büro verwalten **[fest, 28.12.]**, in dieser Reihenfolge
+1. **Gruppenaktionen:** Updates, Programme und Neustart für alle PCs einer Gruppe, mit einem Ergebnis je PC. Ein PC, der nicht antwortet, hält die anderen nicht auf.
+2. **Programmprofile:** eine benannte Programmliste je Gruppe (z. B. „Büro-Standard“); Hearthguard zeigt je PC, was fehlt, und installiert es. Es entfernt nichts von selbst.
+3. **Warnungen:** Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, PC lange nicht gesehen.
+4. **Benutzerkonten:** anlegen, sperren, Passwort zurücksetzen. Das Konto, mit dem Hearthguard sich anmeldet, und das letzte Admin-Konto lassen sich nicht sperren.
+5. **Backup mit Status:** die Benutzerordner sichern, dazu letzte erfolgreiche Sicherung, Größe und Fehler je PC; Warnung, wenn sie zu alt ist. Ziel je Gruppe wählbar: eigenes NAS/Server oder Cloud, auch beides zugleich **[fest]**. **[Vorschlag]** restic (verschlüsselt, speichert nur Änderungen) über SFTP, das können NAS, Server und z. B. die Hetzner Storage Box; S3 danach. Fertig ist es erst, wenn auch das Wiederherstellen getestet ist.
 
 ## Funktionen
 

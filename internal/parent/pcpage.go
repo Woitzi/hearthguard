@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
@@ -38,9 +39,6 @@ func (h *Household) Sample(ctx context.Context, id string) (s remote.Sample, err
 	return s, err
 }
 
-// ErrNoCatalog: neither Flatpak nor apt has a catalog on the PC.
-var ErrNoCatalog = errors.New(i18n.T("This PC has no program catalog. It needs Flatpak with Flathub, or the software center of Debian or Ubuntu."))
-
 func catalogCache() (catalog.Cache, error) {
 	dir, err := os.UserCacheDir()
 	return catalog.Cache{Dir: filepath.Join(dir, "hearthguard", "catalog")}, err
@@ -49,11 +47,12 @@ func catalogCache() (catalog.Cache, error) {
 // Programs returns all programs the PC can install, and the installed ones. Catalogs are
 // copied only if they have changed. icons is called if new icons have arrived; they come
 // later because they are larger (nil = no icons needed). If a catalog fails, the installed
-// programs and those of the other catalogs are returned together with the error.
-func (h *Household) Programs(ctx context.Context, id string, icons func()) ([]catalog.App, error) {
+// programs and those of the other catalogs are returned together with the error. note says
+// why there is nothing to browse on this PC ("" = there is a catalog).
+func (h *Household) Programs(ctx context.Context, id string, icons func()) (apps []catalog.App, note string, err error) {
 	cache, err := catalogCache()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var in remote.Installed
 	err = h.on(id, func(pc remote.PC, _ string) (err error) {
@@ -61,7 +60,7 @@ func (h *Household) Programs(ctx context.Context, id string, icons func()) ([]ca
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var files []remote.CatalogFile
 	var parts [][]catalog.App
@@ -91,12 +90,15 @@ func (h *Household) Programs(ctx context.Context, id string, icons func()) ([]ca
 		return errors.Join(append(errs, snapErr)...)
 	})
 	if err == nil && len(parts) == 0 {
-		err = ErrNoCatalog
+		note = i18n.T("This PC has no program catalog. It needs Flatpak with Flathub, or the software center of Debian or Ubuntu.")
+		if in.Apt { // usually a server
+			note = i18n.T("This PC has no program catalog to browse, but the search finds all its packages.")
+		}
 	}
 	if icons != nil {
 		go h.fetchIcons(id, cache, files, icons)
 	}
-	return markInstalled(catalog.Merge(parts...), in), err
+	return markInstalled(catalog.Merge(parts...), in), note, err
 }
 
 // markInstalled marks the installed programs and adds those that no catalog contains.
@@ -107,6 +109,9 @@ func markInstalled(apps []catalog.App, in remote.Installed) []catalog.App {
 	}
 	for _, a := range catalog.FromSnaps(in.Snaps) {
 		a.Installed = true
+		missing[a.Key()] = a
+	}
+	for _, a := range catalog.FromPackages(in.Chosen) {
 		missing[a.Key()] = a
 	}
 	seen := map[string]bool{}
@@ -140,14 +145,45 @@ func readSnaps(ctx context.Context, pc remote.PC, cache catalog.Cache, key strin
 	return apps, err
 }
 
-// SearchSnaps searches the whole Snap Store; Programs only knows a part of it.
-func (h *Household) SearchSnaps(ctx context.Context, id, term string) (apps []catalog.App, err error) {
+// maxFound: nobody reads more hits, and short words are part of thousands of packages.
+const maxFound = 1500
+
+const snapTime = 6 * time.Second
+
+// SearchMore searches what Programs does not list: all packages of Debian or Ubuntu and the
+// whole Snap Store. If one of them fails, the hits of the other come with the error.
+func (h *Household) SearchMore(ctx context.Context, id, term string) (apps []catalog.App, err error) {
+	if term = strings.TrimSpace(term); len(term) < 2 {
+		return nil, nil
+	}
 	err = h.on(id, func(pc remote.PC, _ string) error {
-		snaps, err := pc.SearchSnaps(ctx, term)
-		apps = catalog.FromSnaps(snaps)
-		return err
+		var snaps []remote.Snap
+		var snapErr error
+		var wg sync.WaitGroup
+		wg.Go(func() { // asks the internet; the local hits must not wait long for that
+			ctx, cancel := context.WithTimeout(ctx, snapTime)
+			defer cancel()
+			if snaps, snapErr = pc.SearchSnaps(ctx, term); snapErr != nil && ctx.Err() != nil {
+				snapErr = errors.New(i18n.T("The Snap Store does not answer."))
+			}
+		})
+		packages, err := pc.SearchPackages(ctx, term)
+		wg.Wait()
+		// apt also searches the long descriptions; Search drops those hits
+		found := catalog.Search(catalog.FromPackages(packages), term)
+		apps = append(slices.Clone(found[:min(len(found), maxFound)]), catalog.FromSnaps(snaps)...)
+		return errors.Join(err, snapErr)
 	})
 	return apps, err
+}
+
+// PackageDetails returns the version and description of a package that no catalog describes.
+func (h *Household) PackageDetails(ctx context.Context, id, name string) (version, description string, err error) {
+	err = h.on(id, func(pc remote.PC, _ string) (err error) {
+		version, description, err = pc.PackageDetails(ctx, name)
+		return err
+	})
+	return version, description, err
 }
 
 // StoreIcon keeps an icon that was loaded from the internet.

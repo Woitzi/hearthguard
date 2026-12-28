@@ -60,7 +60,7 @@ var de = map[string]string{
   hearthguard restart DEVICE [MINUTES]    restart (now or in X min), e.g. for an installed update
   hearthguard cancel-shutdown DEVICE      cancel a planned shutdown or restart
   hearthguard connect ADDRESS CHILD [ADMINACCOUNT]  manage a PC over SSH only, nothing is installed there
-  hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak)
+  hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
@@ -89,7 +89,7 @@ CHILD/DEVICE: name, ID or (for devices) address.
   hearthguard neustart GERÄT [MINUTEN]    neu starten (sofort oder in X Min), z. B. für ein Update
   hearthguard aus-abbrechen GERÄT         geplantes Ausschalten oder Neustarten abbrechen
   hearthguard verbinden ADRESSE KIND [ADMINKONTO]  PC nur über SSH verwalten, dort wird nichts installiert
-  hearthguard programme GERÄT [SUCHE]     Programme auflisten oder suchen (Flatpak)
+  hearthguard programme GERÄT [SUCHE]     Programme auflisten oder suchen (Flatpak, apt, Snap)
   hearthguard installieren GERÄT PROGRAMM-ID | programm-weg GERÄT PROGRAMM-ID
   hearthguard updates GERÄT | aktualisieren GERÄT  Updates anzeigen oder installieren
   hearthguard not-aus GERÄT|alle          alle Sperren bis auf Weiteres aufheben
@@ -544,6 +544,12 @@ KIND/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Receiving, dashed: sending, over 1 minute": "Empfangen, gestrichelt: Senden, über 1 Minute",
 	"Available": "Verfügbar",
 	"This PC has no program catalog. It needs Flatpak with Flathub, or the software center of Debian or Ubuntu.": "Dieser PC hat keinen Programmkatalog. Nötig ist Flatpak mit Flathub oder das Softwarecenter von Debian oder Ubuntu.",
+	"This PC has no program catalog to browse, but the search finds all its packages.":                           "Dieser PC hat keinen Programmkatalog zum Stöbern, aber die Suche findet alle seine Pakete.",
+	"The Snap Store does not answer.": "Der Snap Store antwortet nicht.",
+	"was already installed":           "war schon installiert",
+	"installed":                       "installiert",
+	"This snap runs without confinement. Please install it on the page of that PC.": "Dieser Snap läuft ohne Abschottung. Bitte auf der Seite dieses PCs installieren.",
+	"%s stays: without it this PC might no longer start or be reachable.":           "%s bleibt: Ohne dieses Paket startet dieser PC vielleicht nicht mehr oder ist nicht mehr erreichbar.",
 	"Saved":                          "Ersparnis",
 	"Reading":                        "Lesen",
 	"Written since start":            "Geschrieben seit Start",

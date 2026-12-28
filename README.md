@@ -39,7 +39,7 @@
 |---|---|
 | 🖥️ **Overview** | All PCs in groups: processor, graphics card, memory, storage, Linux version, who is logged in, restart needed |
 | 📈 **Live load** | CPU, memory, graphics card, storage and network as graphs over the last minute, with clock and temperature |
-| 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian and Ubuntu also apt packages and snaps |
+| 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian and Ubuntu also all apt packages and snaps |
 | ⬆️ **Updates** | See what is new, then install it with a progress bar and a live log – for rpm-ostree, dnf, apt, Flatpak and Snap |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
 | 🌍 **English and German** | App and command line |
@@ -130,7 +130,9 @@ The app syncs every 30 seconds and keeps running in the system tray after you cl
 can install: Flatpaks, and on Debian and Ubuntu the packages of the distribution and snaps. *Updates* finds and installs
 updates, *Settings* changes the name, address, admin account and group. The program catalog comes from the managed
 PC itself; only preview pictures and the icons of snaps are loaded from the internet (Flathub, Ubuntu, Debian,
-Snap Store) by the main PC when you look at them. A package that others need is not removed.
+Snap Store) by the main PC when you look at them. On Debian and Ubuntu the search also finds packages
+without a catalog entry, such as `htop` or `nginx` – even on a server without a software center. A package that others need is not removed, nor is anything the PC needs to
+start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`).
 
 **During an update** the page shows what is being updated, a progress bar, the current step and the log as it is
 written. You may leave the page; the update continues and the log is there when you come back.

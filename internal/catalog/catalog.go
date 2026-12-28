@@ -384,13 +384,22 @@ func Merge(parts ...[]App) []App {
 	return out
 }
 
-// Add appends the programs that are not in the list yet.
+// Add returns the list with more programs. Those it already has stay as they are, but can
+// be found by the other summary as well: it may be in another language.
 func Add(apps, more []App) []App {
-	known := map[string]bool{}
-	for _, a := range apps {
-		known[a.Key()] = true
+	out := slices.Clone(apps)
+	known := map[string]int{}
+	for i, a := range out {
+		known[a.Key()] = i
 	}
-	return append(slices.Clip(apps), filter(more, func(a App) bool { return !known[a.Key()] })...)
+	for _, a := range more {
+		if i, ok := known[a.Key()]; !ok {
+			out = append(out, a)
+		} else if a.Summary != out[i].Summary {
+			out[i].Keywords += " " + strings.ToLower(a.Summary)
+		}
+	}
+	return out
 }
 
 // ── Cache ──
