@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="docs/badge-license-de.svg" alt="GPL-3.0"></a>
-  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora, Ubuntu">
+  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora, Debian, Ubuntu">
   <a href="https://buymeacoffee.com/woitzi"><img src="docs/badge-coffee.svg" alt="Buy Me a Coffee"></a>
 </p>
 
@@ -14,6 +14,10 @@
 
 <p align="center">
   <a href="#schnellstart">Schnellstart</a> ·
+  <a href="#warnungen">Warnungen</a> ·
+  <a href="#sicherung-backup">Sicherung</a> ·
+  <a href="#benutzerkonten">Benutzerkonten</a> ·
+  <a href="#gruppen-und-programmprofile">Gruppen</a> ·
   <a href="KONZEPT.md">Konzept und Fahrplan</a> ·
   <a href="https://github.com/Woitzi/hearthguard/releases">Alle Versionen</a>
 </p>
@@ -26,6 +30,11 @@
 </p>
 
 <table>
+  <tr>
+    <td width="33%"><img src="docs/warnings-de.png" alt="Warnungen aller PCs"><br><sub>Warnungen: worum Sie sich kümmern sollten</sub></td>
+    <td width="33%"><img src="docs/backup-de.png" alt="Seite Sicherung eines PCs mit zwei Zielen"><br><sub>Sicherung mit Status und Wiederherstellen</sub></td>
+    <td width="33%"><img src="docs/accounts-de.png" alt="Benutzerkonten eines PCs"><br><sub>Benutzerkonten verwalten</sub></td>
+  </tr>
   <tr>
     <td width="33%"><img src="docs/cpu-de.png" alt="Seite Prozessor mit der Auslastung der letzten Minute"><br><sub>Auslastung der letzten Minute</sub></td>
     <td width="33%"><img src="docs/store-de.png" alt="Programm-Store eines PCs"><br><sub>Programme aus der Ferne installieren</sub></td>
@@ -41,13 +50,20 @@
 | 📈 **Auslastung live** | Prozessor, Arbeitsspeicher, Grafikkarte, Speicherplatz und Netzwerk als Verlauf der letzten Minute, mit Takt und Temperatur |
 | 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian und Ubuntu auch alle apt-Pakete und Snaps |
 | ⬆️ **Updates** | Sehen, was neu ist, und mit Fortschrittsbalken und laufendem Protokoll installieren – für rpm-ostree, dnf, apt, Flatpak und Snap |
+| ⚠️ **Warnungen** | Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, Sicherung fehlt, PC lange nicht gesehen |
+| 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS; mit Status und Wiederherstellen |
+| 👤 **Benutzerkonten** | Konten anlegen und sperren, neues Passwort setzen |
+| 🏢 **Gruppen** | Alle PCs einer Gruppe aktualisieren, sichern, neu starten oder ausschalten; Programmprofile legen fest, was jeder PC haben soll |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
 | 🌍 **Deutsch und Englisch** | App und Kommandozeile |
 
 Alles läuft über **SSH**, ohne Cloud, Konto oder Server. Auf den verwalteten PCs muss **nichts installiert** werden.
+Nur die Sicherung braucht mehr: einen Server oder ein NAS als Ziel und das Programm restic, das Hearthguard dort von selbst installiert.
 
 > [!NOTE]
-> Hearthguard ist noch jung. Erprobt ist es auf Bazzite, Fedora und Ubuntu. Nutzung auf eigene Verantwortung.
+> Hearthguard ist noch jung. Erprobt ist es auf Bazzite, Fedora, Debian und Ubuntu. Nutzung auf eigene Verantwortung.
+>
+> Warnungen, Sicherung, Benutzerkonten, Gruppenaktionen und Programmprofile sind neuer als Version 0.10.0. Bis zur nächsten Version bekommen Sie sie, wenn Sie Hearthguard [selbst bauen](#mehr-einzelheiten).
 
 ## Schnellstart
 
@@ -67,6 +83,119 @@ hostname -I
 
 **3. In der App:** „Gruppe hinzufügen“, dann „PC verbinden (SSH)“ – Adresse, Ihr Admin-Konto dort und dessen Passwort
 eintragen. Hearthguard hinterlegt dort den SSH-Schlüssel dieses PCs und meldet sich danach ohne Passwort an.
+
+**Und dann?** Ein Klick auf einen PC öffnet seine Seite. [Richten Sie die Sicherung ein](#sicherung-backup), und schauen Sie ab und zu in die [Warnungen](#warnungen).
+
+## Warnungen
+
+Einmal pro Stunde prüft Hearthguard jeden PC und zeigt, worum Sie sich kümmern sollten:
+
+| Warnung | Wann sie erscheint |
+|---|---|
+| Speicherplatz fast voll | weniger als 10 % und weniger als 50 GB frei |
+| Sicherheitsupdates | sie sind offen; benachrichtigt wird nach zwei Tagen, weil viele PCs sie von selbst installieren |
+| System ist alt | bei Atomic-Systemen wie Bazzite, die nicht verraten, was die Sicherheit betrifft: über zwei Wochen alt, und es gibt eine neuere Version |
+| Neustart überfällig | ein installiertes Update wartet seit drei Tagen darauf |
+| Dienst abgestürzt | mit dem Befehl, der den Grund zeigt |
+| Keine Sicherung | seit drei Tagen keine erfolgreiche Sicherung |
+| PC nicht gesehen | seit zwei Wochen keine Antwort, an mindestens fünf Tagen, an denen Hearthguard lief |
+
+Benachrichtigt wird jede Warnung nur einmal. „Ignorieren“ blendet sie aus, bis das Problem behoben ist. **Geprüft wird nur, solange
+Hearthguard** auf Ihrem Haupt-PC **läuft**; dafür gibt es in den Einstellungen „Bei der Anmeldung starten“.
+
+## Sicherung (Backup)
+
+Jeder PC sichert seine Benutzerordner **einmal täglich von selbst**, auch wenn Ihr Haupt-PC aus ist. War der PC selbst aus, holt er es nach.
+Übertragen werden nur Änderungen, und alles wird verschlüsselt, bevor es den PC verlässt. Die Arbeit macht [restic](https://restic.net).
+
+**Ausgelassen** werden Zwischenspeicher, der Papierkorb, installierte Steam-Spiele, Container-Abbilder (nicht deren Volumes) und andere Laufwerke.
+
+### 1. Das Ziel einrichten
+
+Nötig ist ein Server oder NAS mit [rest-server](https://github.com/restic/rest-server), zum Beispiel mit Docker:
+
+```sh
+docker run -d --name rest-server --restart unless-stopped -p 8000:8000 -v /pfad/für/sicherungen:/data \
+  -e OPTIONS="--append-only --private-repos" restic/rest-server
+docker exec -it rest-server create_user hearthguard     # fragt nach einem neuen Passwort
+```
+
+Der neue Benutzer gilt nach etwa einer halben Minute.
+
+- `--append-only`: Die PCs können Sicherungen hinzufügen, aber **nie welche löschen**. Ein Verschlüsselungstrojaner auf einem PC kann dessen Sicherungen nicht zerstören.
+- `--private-repos`: Ein Benutzer kommt nur an den Ordner mit seinem eigenen Namen.
+
+<details>
+<summary><b>Dasselbe unter Unraid</b></summary>
+
+1. *Docker* → *Add Container*, Name `rest-server`, Repository `restic/rest-server`.
+2. Dreimal *Add another Path, Port, Variable …*:
+   - Port: Container Port `8000`, Host Port `8000` (oder ein anderer freier)
+   - Path: Container Path `/data`, Host Path z. B. `/mnt/user/backups/hearthguard`
+   - Variable: Key `OPTIONS`, Value `--append-only --private-repos`
+3. *Apply*, dann auf das Symbol des Containers klicken → *Console* und `create_user hearthguard` eingeben. Er fragt nach einem neuen Passwort.
+
+</details>
+
+### 2. In Hearthguard einschalten
+
+- **Ein PC:** Seite des PCs → *Sicherung* → *Sichern nach …* → *Neues Ziel …*
+- **Eine ganze Gruppe:** Seite der Gruppe → *Alle sichern*
+
+Adresse (`http://SERVER:8000`), den Benutzer `hearthguard` und sein Passwort eintragen. Die erste Sicherung startet sofort und kann eine Weile dauern.
+Mehrere Ziele zugleich sind möglich.
+
+### 3. Rettungsdaten aufbewahren
+
+> [!IMPORTANT]
+> *Einstellungen* → *Sicherungsziele* → auf das Ziel klicken → *Rettungsdaten anzeigen*. Legen Sie diese Daten in Ihren Passwortmanager.
+> Geht Ihr Haupt-PC kaputt, **kann ohne diese Schlüssel niemand die Sicherungen lesen**.
+
+### Dateien zurückholen
+
+Seite des PCs → *Sicherung* → *Dateien wiederherstellen …*: Sicherung und Konto wählen, dazu eine Datei, einen Ordner oder alles. Die Dateien kommen in
+einen **neuen Ordner** im Benutzerordner, nichts wird überschrieben. Das geht auch auf einem anderen PC, zum Beispiel einem neuen mit gleichem Kontonamen.
+Probieren Sie es einmal aus, bevor Sie es brauchen.
+
+<details>
+<summary><b>Ohne Hearthguard, nur mit restic</b></summary>
+
+Mit den Werten aus den Rettungsdaten:
+
+```sh
+export RESTIC_PASSWORD='SCHLÜSSEL'
+restic -r 'rest:http://hearthguard:PASSWORT@SERVER:8000/ORDNER/' snapshots
+restic -r 'rest:http://hearthguard:PASSWORT@SERVER:8000/ORDNER/' restore latest --target ./wiederhergestellt
+```
+
+`ORDNER` ist die ganze Angabe samt `hearthguard/`. Sonderzeichen im Passwort müssen wie in Webadressen geschrieben werden (`@` als `%40`).
+
+</details>
+
+**Bisherige Grenzen:** Alte Sicherungen werden noch nicht gelöscht, der Platzbedarf wächst also mit den Änderungen. Mit `http://` geht das
+Passwort des Servers unverschlüsselt durchs Netz; außerhalb des eigenen Netzes `https://` verwenden. Cloud-Speicher über SFTP ist geplant.
+
+## Benutzerkonten
+
+Seite eines PCs → *Benutzerkonten*. Hearthguard zeigt, wer dort ein Konto hat und wer Administrator, angemeldet oder gesperrt ist.
+
+- **Neues Konto:** Ein sicheres Passwort ist schon eingetragen. Es wird zum Weitergeben noch einmal angezeigt, Hearthguard speichert es nicht.
+- **Sperren:** Die Person wird sofort abgemeldet, nicht Gespeichertes geht verloren. Es gilt auch für SSH-Schlüssel. Die Dateien bleiben.
+- **Neues Passwort**, auf Wunsch mit der Pflicht, es bei der nächsten Anmeldung zu ändern.
+
+Nicht sperren lassen sich das Konto, mit dem Hearthguard sich anmeldet, und der letzte Administrator, der sich noch anmelden kann. Zentral
+verwaltete Konten (LDAP, Domäne) gehören nicht dazu, und löschen lassen sich Konten noch nicht.
+
+## Gruppen und Programmprofile
+
+<p align="center"><img src="docs/group-de.png" alt="Seite einer Gruppe mit Aktionen für alle ihre PCs" width="640"></p>
+
+**Alle PCs auf einmal:** Auf der Seite einer Gruppe stehen „Alle aktualisieren“, „Alle sichern“, „Alle neu starten“ und „Alle ausschalten“, auf der Seite
+eines Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC; einer, der nicht antwortet, hält die anderen nicht auf.
+
+**Programmprofile:** eine Liste von Programmen, die alle PCs einer Gruppe haben sollen. „Büro-Standard“, „Homeoffice“, „Lernen“ und „Kreativ“
+sind von Anfang an da und lassen sich ändern. Hearthguard zeigt, was auf jedem PC fehlt, und installiert es; neue PCs der Gruppe können
+es gleich beim Verbinden bekommen. Wegen eines Profils wird nie etwas entfernt.
 
 ## Passwörter und Sicherheit
 
@@ -158,54 +287,9 @@ die Suche auch Pakete ohne Katalogeintrag, etwa `htop` oder `nginx` – selbst a
 Ein Paket, das andere brauchen, wird nicht entfernt, ebenso wenig, was der PC zum Starten und
 für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `sudo`).
 
-**Benutzerkonten:** auf der Seite eines PCs. Hearthguard zeigt die Konten der Personen dort, legt neue an, sperrt sie und setzt
-neue Passwörter; ein sicheres Passwort ist schon eingetragen. Sperren meldet die Person sofort ab und gilt auch für
-SSH-Schlüssel, die Dateien bleiben. Nicht sperren lassen sich das Konto, mit dem Hearthguard sich anmeldet, und der letzte
-Administrator, der sich noch anmelden kann. Zentral verwaltete Konten (LDAP, Domäne) gehören nicht dazu.
-
-**Sicherung (Backup):** auf der Seite eines PCs, oder „Alle sichern“ auf der Seite einer Gruppe. Jeder PC sichert seine Benutzerordner
-einmal täglich von selbst, auch wenn der Haupt-PC aus ist, und holt es nach, wenn er selbst aus war. Übertragen werden nur Änderungen,
-und alles wird verschlüsselt, bevor es den PC verlässt ([restic](https://restic.net), wird automatisch installiert). Ausgelassen
-werden Zwischenspeicher, der Papierkorb, installierte Steam-Spiele, Container-Abbilder (nicht deren Volumes) und andere Laufwerke. Die Seite zeigt die letzte Sicherung, ihre
-Größe und Fehler; nach drei Tagen ohne Sicherung kommt eine Warnung. „Dateien wiederherstellen …“ legt alles oder eine einzelne Datei
-in einen neuen Ordner im Benutzerordner, auch auf einem anderen PC, z. B. einem neuen mit gleichem Kontonamen.
-
-Das Ziel ist ein Server oder NAS mit [rest-server](https://github.com/restic/rest-server). Mit `--append-only` können die PCs nur
-Sicherungen hinzufügen und nie welche löschen, Schadsoftware auf einem PC kann sie also nicht zerstören:
-
-```
-docker run -d --name rest-server --restart unless-stopped -p 8000:8000 -v /pfad/für/sicherungen:/data \
-  -e OPTIONS="--append-only --private-repos" restic/rest-server
-docker exec -it rest-server create_user hearthguard     # fragt nach einem neuen Passwort
-```
-
-In Hearthguard: „Neues Ziel …“, Adresse `http://SERVER:8000`, dazu dieser Benutzer und das Passwort. Mehrere Ziele zugleich sind möglich.
-Gut zu wissen:
-- **Bewahren Sie die Rettungsdaten** (Einstellungen → Sicherungsziele) auch im Passwortmanager auf. Geht der Haupt-PC kaputt, kann ohne die
-  Schlüssel niemand die Sicherungen lesen.
-- Alte Sicherungen werden noch nicht gelöscht, der Platzbedarf wächst also mit den Änderungen.
-- Mit `http://` geht das Passwort des Servers unverschlüsselt durchs Netz; außerhalb des eigenen Netzes `https://` verwenden.
-
-**Alle PCs einer Gruppe:** Auf der Seite der Gruppe stehen „Alle aktualisieren“, „Alle neu starten“ und „Alle ausschalten“, auf der Seite eines
-Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC. Kommandozeile: `hearthguard gruppe-aktualisieren GRUPPE`,
-`gruppe-installieren GRUPPE PROGRAMM-ID`, `gruppe-neustart GRUPPE [MINUTEN]`.
-
 **Auslastung im Verlauf:** Auf der Seite eines PCs zeigen kleine Kurven Prozessor, Arbeitsspeicher, Netzwerk, Grafikkarte und
 Speicherplatz über 10 Minuten, 24 Stunden, 7 oder 30 Tage. Die Werte speichert der Haupt-PC
 (`~/.config/hearthguard/history`), solange Hearthguard dort läuft; Lücken heißen, dass nicht gemessen wurde.
-
-**Warnungen:** Einmal pro Stunde prüft Hearthguard jeden PC und meldet: Speicherplatz fast voll (weniger als 10 % und 50 GB frei),
-offene Sicherheitsupdates, einen Neustart, der seit drei Tagen aussteht, abgestürzte Dienste und PCs, die seit zwei Wochen nicht
-geantwortet haben (und an fünf Tagen, an denen Hearthguard lief). Atomare Systeme wie Bazzite sagen nicht, welche Updates die Sicherheit betreffen; dort kommt eine Warnung, wenn das
-System über zwei Wochen alt ist und es ein neueres gibt. Jede Warnung wird nur einmal gemeldet, Sicherheitsupdates erst nach zwei Tagen,
-weil viele PCs sie selbst installieren. „Ignorieren“ blendet eine Warnung aus, bis das Problem behoben ist. Geprüft wird nur, solange
-Hearthguard läuft. Kommandozeile: `hearthguard warnungen`.
-
-**Programmprofile:** Ein Profil ist eine Liste von Programmen, die die PCs einer Gruppe haben sollen. „Büro-Standard“,
-„Homeoffice“, „Lernen“ und „Kreativ“ sind schon da und lassen sich ändern. Unter „Programmprofile“ werden sie
-zusammengestellt und per Schalter den Gruppen zugeordnet. Auf der Seite der Gruppe zeigt Hearthguard je PC, was fehlt, und installiert es; neue PCs der Gruppe bekommen
-es auf Wunsch gleich beim Verbinden. Entfernt wird durch ein Profil nie etwas. Kommandozeile: `hearthguard profile`,
-`gruppe-profil GRUPPE PROFIL`, `gruppe-pruefen GRUPPE`, `gruppe-ergaenzen GRUPPE`.
 
 **Während eines Updates** zeigt die Seite, was aktualisiert wird, einen Fortschrittsbalken, den aktuellen Schritt und das
 laufende Protokoll. Sie können die Seite verlassen; das Update läuft weiter, und das Protokoll ist bei der Rückkehr da.
@@ -294,6 +378,14 @@ hearthguard verbinden buero-pc Buchhaltung admin   # PC per SSH verbinden (er mu
 hearthguard status                       # alles abgleichen und anzeigen
 hearthguard aus buero-pc 15 | neustart buero-pc 15 | aus-abbrechen buero-pc
 hearthguard konsole buero-pc             # SSH-Konsole
+
+hearthguard gruppe-aktualisieren Buchhaltung   # auch gruppe-neustart GRUPPE [MINUTEN], gruppe-installieren GRUPPE PROGRAMM-ID
+hearthguard profile                      # auch gruppe-profil GRUPPE PROFIL, gruppe-pruefen GRUPPE, gruppe-ergaenzen GRUPPE
+hearthguard warnungen                    # alle PCs jetzt prüfen
+hearthguard konten buero-pc              # auch konto-neu, konto-sperren, konto-freigeben, konto-passwort
+hearthguard sicherungsziel NAS http://192.168.1.10:8000 hearthguard   # Ziel anlegen
+hearthguard sicherung-an buero-pc NAS    # täglich sichern; „sicherung buero-pc“ zeigt den Stand
+hearthguard wiederherstellen buero-pc NAS latest anna Dokumente/Brief.odt   # eine Datei zurückholen
 ```
 
 Mit dem Dienst: `kind-neu Mia 90`, `regeln Mia 90 08:00 20:00`, `geraet-neu kinder-pc Mia`, `zeit Mia +30`,

@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="docs/badge-license-en.svg" alt="GPL-3.0"></a>
-  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora, Ubuntu">
+  <img src="docs/badge-linux.svg" alt="Linux: Bazzite, Fedora, Debian, Ubuntu">
   <a href="https://buymeacoffee.com/woitzi"><img src="docs/badge-coffee.svg" alt="Buy Me a Coffee"></a>
 </p>
 
@@ -14,6 +14,10 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#warnings">Warnings</a> ·
+  <a href="#backup">Backup</a> ·
+  <a href="#user-accounts">User accounts</a> ·
+  <a href="#groups-and-program-profiles">Groups</a> ·
   <a href="CONCEPT.md">Concept and roadmap</a> ·
   <a href="https://github.com/Woitzi/hearthguard/releases">All versions</a>
 </p>
@@ -26,6 +30,11 @@
 </p>
 
 <table>
+  <tr>
+    <td width="33%"><img src="docs/warnings-en.png" alt="Warnings of all PCs"><br><sub>Warnings: what needs your attention</sub></td>
+    <td width="33%"><img src="docs/backup-en.png" alt="Backup page of a PC with two destinations"><br><sub>Backup with status and restore</sub></td>
+    <td width="33%"><img src="docs/accounts-en.png" alt="User accounts of a PC"><br><sub>Manage user accounts</sub></td>
+  </tr>
   <tr>
     <td width="33%"><img src="docs/cpu-en.png" alt="CPU page with the load of the last minute"><br><sub>Load over the last minute</sub></td>
     <td width="33%"><img src="docs/store-en.png" alt="Program store of a PC"><br><sub>Install programs remotely</sub></td>
@@ -41,13 +50,20 @@
 | 📈 **Live load** | CPU, memory, graphics card, storage and network as graphs over the last minute, with clock and temperature |
 | 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian and Ubuntu also all apt packages and snaps |
 | ⬆️ **Updates** | See what is new, then install it with a progress bar and a live log – for rpm-ostree, dnf, apt, Flatpak and Snap |
+| ⚠️ **Warnings** | Storage almost full, security updates waiting, restart overdue, service crashed, backup missing, PC not seen for long |
+| 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS; with status and restore |
+| 👤 **User accounts** | Create and lock accounts, set a new password |
+| 🏢 **Groups** | Update, back up, restart or shut down all PCs of a group; program profiles say what every PC should have |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
 | 🌍 **English and German** | App and command line |
 
 Everything runs over **SSH**, without a cloud, an account or a server. **Nothing needs to be installed** on the managed PCs.
+Only the backup needs more: a server or NAS as the destination, and the program restic, which Hearthguard installs there by itself.
 
 > [!NOTE]
-> Hearthguard is still young. It has been tried on Bazzite, Fedora and Ubuntu. Use it at your own risk.
+> Hearthguard is still young. It has been tried on Bazzite, Fedora, Debian and Ubuntu. Use it at your own risk.
+>
+> Warnings, backup, user accounts, group actions and program profiles are newer than version 0.10.0. Until the next version is out, you get them by [building it yourself](#more-details).
 
 ## Quick start
 
@@ -67,6 +83,119 @@ hostname -I
 
 **3. In the app:** "Add group", then "Connect PC (SSH)" – enter the address, your admin account there and its password.
 Hearthguard stores this PC's SSH key in that account; from then on it logs in without a password.
+
+**What next?** Click a PC to see its page. [Set up the backup](#backup), and have a look at the [warnings](#warnings) now and then.
+
+## Warnings
+
+Once an hour Hearthguard checks every PC and shows what needs your attention:
+
+| Warning | When it appears |
+|---|---|
+| Storage almost full | less than 10 % and less than 50 GB free |
+| Security updates | they are waiting; you are notified after two days, because many PCs install them by themselves |
+| System is old | on atomic systems such as Bazzite, which do not say what concerns security: over two weeks old and a newer version exists |
+| Restart overdue | an installed update has been waiting for it for three days |
+| Service crashed | with the command that shows the reason |
+| No backup | no successful backup for three days |
+| PC not seen | no answer for two weeks, on at least five days on which Hearthguard was running |
+
+You are notified of every warning only once. "Ignore" hides it until the problem is solved. **Checks only happen while Hearthguard is
+running** on your main PC; switch on "Start at login" in the settings for that.
+
+## Backup
+
+Every PC saves its home folders **by itself once a day**, also while your main PC is off. If the PC was off, it catches up on that. Only
+changes are transferred, and everything is encrypted before it leaves the PC. The work is done by [restic](https://restic.net).
+
+**Left out** are caches, the trash, installed Steam games, images of containers (not their volumes) and other drives.
+
+### 1. Set up the destination
+
+You need a server or NAS with [rest-server](https://github.com/restic/rest-server), for example with Docker:
+
+```sh
+docker run -d --name rest-server --restart unless-stopped -p 8000:8000 -v /path/for/backups:/data \
+  -e OPTIONS="--append-only --private-repos" restic/rest-server
+docker exec -it rest-server create_user hearthguard     # asks for a new password
+```
+
+The new user works after about half a minute.
+
+- `--append-only`: the PCs can add backups, but **never delete any**. Malicious software that encrypts a PC cannot destroy its backups.
+- `--private-repos`: a user only gets at the folder with their own name.
+
+<details>
+<summary><b>The same on Unraid</b></summary>
+
+1. *Docker* → *Add Container*, name `rest-server`, repository `restic/rest-server`.
+2. *Add another Path, Port, Variable …* three times:
+   - Port: container port `8000`, host port `8000` (or another free one)
+   - Path: container path `/data`, host path e.g. `/mnt/user/backups/hearthguard`
+   - Variable: key `OPTIONS`, value `--append-only --private-repos`
+3. *Apply*, then click the container's icon → *Console* and enter `create_user hearthguard`. It asks for a new password.
+
+</details>
+
+### 2. Switch it on in Hearthguard
+
+- **One PC:** page of the PC → *Backup* → *Back up to …* → *New destination …*
+- **A whole group:** page of the group → *Back up all*
+
+Enter the address (`http://SERVER:8000`), the user `hearthguard` and its password. The first backup starts right away and may take a while.
+Several destinations at once are possible.
+
+### 3. Keep the recovery data
+
+> [!IMPORTANT]
+> *Settings* → *Backup destinations* → click the destination → *Show recovery data*. Put that into your password manager.
+> If your main PC breaks, **nobody can read the backups without these keys**.
+
+### Getting files back
+
+Page of the PC → *Backup* → *Restore files …*: choose the backup, the account, and one file or folder, or everything. The files come
+into a **new folder** in the home folder, nothing is overwritten. This also works on another PC, for example a new one with the same account name.
+Try it once, before you need it.
+
+<details>
+<summary><b>Without Hearthguard, with restic alone</b></summary>
+
+With the values from the recovery data:
+
+```sh
+export RESTIC_PASSWORD='KEY'
+restic -r 'rest:http://hearthguard:PASSWORD@SERVER:8000/FOLDER/' snapshots
+restic -r 'rest:http://hearthguard:PASSWORD@SERVER:8000/FOLDER/' restore latest --target ./restored
+```
+
+`FOLDER` is the whole entry including `hearthguard/`. Special characters in the password have to be written as in web addresses (`@` as `%40`).
+
+</details>
+
+**Limits so far:** old backups are not deleted yet, so the space needed grows with the changes. With `http://` the server's password
+crosses the network unencrypted; outside your own network use `https://`. Cloud storage over SFTP is planned.
+
+## User accounts
+
+Page of a PC → *User accounts*. Hearthguard shows who has an account there, who is an administrator, logged in or locked.
+
+- **New account:** a safe password is already filled in. It is shown once more to pass it on; Hearthguard does not keep it.
+- **Lock:** the person is logged out right away, unsaved work is lost. It also applies to SSH keys. The files stay.
+- **New password**, if you like with the duty to change it at the next login.
+
+The account Hearthguard logs in with and the last administrator who can still log in cannot be locked. Accounts that are managed
+centrally (LDAP, domain) are not included, and accounts cannot be deleted yet.
+
+## Groups and program profiles
+
+<p align="center"><img src="docs/group-en.png" alt="Page of a group with actions for all of its PCs" width="640"></p>
+
+**All PCs at once:** the page of a group has "Update all", "Back up all", "Restart all" and "Shut down all", the page of a program has "On all
+PCs". A window shows the result of each PC; one that does not answer does not hold up the others.
+
+**Program profiles:** a list of programs that all PCs of a group should have. "Office standard", "Working from home", "Learning" and "Creative"
+are there from the start and can be changed. Hearthguard shows what is missing on each PC and installs it; new PCs of the group can
+get it right when you connect them. Nothing is ever removed because of a profile.
 
 ## Passwords and security
 
@@ -157,53 +286,9 @@ Snap Store) by the main PC when you look at them. On Debian and Ubuntu the searc
 without a catalog entry, such as `htop` or `nginx` – even on a server without a software center. A package that others need is not removed, nor is anything the PC needs to
 start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`).
 
-**User accounts:** on the page of a PC. Hearthguard shows the accounts of the people there, creates new ones, locks them and sets
-new passwords; a safe password is already filled in. Locking logs the person out right away and also applies to SSH keys, the
-files stay. The account Hearthguard logs in with and the last administrator who can still log in cannot be locked. Accounts
-that are managed centrally (LDAP, domain) are not included.
-
-**Backup:** on the page of a PC, or "Back up all" on the page of a group. Every PC saves its home folders by itself once a day, also
-while the main PC is off, and catches up if it was off. Only changes are transferred, and everything is encrypted before it leaves the
-PC ([restic](https://restic.net), installed automatically). Left out are caches, the trash, installed Steam games, images of containers (not their volumes) and other drives.
-The page shows the last backup, its size and errors; after three days without one there is a warning. "Restore files …" puts
-everything or a single file into a new folder in the home folder, also on another PC, e.g. a new one with the same account name.
-
-The destination is a server or NAS with [rest-server](https://github.com/restic/rest-server). With `--append-only`, the PCs can only add
-backups and never delete any, so malicious software on a PC cannot destroy them:
-
-```
-docker run -d --name rest-server --restart unless-stopped -p 8000:8000 -v /path/for/backups:/data \
-  -e OPTIONS="--append-only --private-repos" restic/rest-server
-docker exec -it rest-server create_user hearthguard     # asks for a new password
-```
-
-In Hearthguard: "New destination …", address `http://SERVER:8000`, that user and password. Several destinations at once are possible.
-Good to know:
-- **Keep the recovery data** (Settings → Backup destinations) in a password manager as well. If the main PC breaks, nobody can read the
-  backups without the keys.
-- Old backups are not deleted yet, so the space needed grows with the changes.
-- With `http://` the server's password crosses the network unencrypted; outside your own network use `https://`.
-
-**All PCs of a group:** the page of a group has "Update all", "Restart all" and "Shut down all", the page of a program has "On all
-PCs". A window shows the result of each PC. Command line: `hearthguard update-group GROUP`,
-`install-group GROUP PROGRAM-ID`, `restart-group GROUP [MINUTES]`.
-
 **Load over time:** on the page of a PC, small graphs show CPU, memory, network, graphics card and storage over 10 minutes,
 24 hours, 7 or 30 days. The main PC stores the values (`~/.config/hearthguard/history`) while Hearthguard runs there;
 a gap means that nothing was measured.
-
-**Warnings:** once an hour Hearthguard checks every PC and reports storage that is almost full (less than 10 % and 50 GB free),
-security updates that are waiting, a restart that has been due for three days, crashed services and PCs that have not answered for two
-weeks (and on five days on which Hearthguard was running). Atomic systems such as Bazzite do not say which updates concern security; there a warning appears if the system is over two weeks
-old and a newer one exists. Every warning is reported only once, security updates only after two days, because many PCs install
-them by themselves. "Ignore" hides a warning until the problem is solved. Checks only happen while Hearthguard is running. Command line:
-`hearthguard warnings`.
-
-**Program profiles:** a profile is a list of programs that the PCs of a group should have. "Office standard", "Working from
-home", "Learning" and "Creative" are there from the start and can be changed. Under "Program profiles" you put them
-together and switch them on for your groups. On the page of the group, Hearthguard shows what is missing on each PC and installs it; new PCs
-of the group can get it right when you connect them. Nothing is ever removed because of a profile. Command line:
-`hearthguard profiles`, `group-profile GROUP PROFILE`, `check-group GROUP`, `complete-group GROUP`.
 
 **During an update** the page shows what is being updated, a progress bar, the current step and the log as it is
 written. You may leave the page; the update continues and the log is there when you come back.
@@ -291,6 +376,14 @@ hearthguard connect office-pc Accounting admin   # connect a PC over SSH (its ke
 hearthguard status                       # sync and show everything
 hearthguard shutdown office-pc 15 | restart office-pc 15 | cancel-shutdown office-pc
 hearthguard console office-pc            # SSH console
+
+hearthguard update-group Accounting      # also restart-group GROUP [MINUTES], install-group GROUP PROGRAM-ID
+hearthguard profiles                     # also group-profile GROUP PROFILE, check-group GROUP, complete-group GROUP
+hearthguard warnings                     # check all PCs now
+hearthguard accounts office-pc           # also account-new, account-lock, account-unlock, account-password
+hearthguard backup-target NAS http://192.168.1.10:8000 hearthguard   # add a destination
+hearthguard backup-on office-pc NAS      # back up daily; "backup office-pc" shows how it is going
+hearthguard restore office-pc NAS latest anna Documents/Letter.odt   # get back one file
 ```
 
 With the service: `add-child Mia 90`, `rules Mia 90 08:00 20:00`, `add-device child-pc Mia`, `time Mia +30`,
