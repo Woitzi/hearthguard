@@ -76,6 +76,7 @@ prepare() { # FILE that only the other role has
     sleep 1
   done
   [ ! -e "$1" ] || remove # it could not be reached when that VPN was switched off
+  ! grep -qs '^Table = off' $dir/$i.conf || remove # the same with the VPN of the router
   first=; [ -e $dir/$i.conf ] || first=1
 }
 `
@@ -145,7 +146,10 @@ const vpnMember = `prepare $units/hearthguard-vpn-guard.service
 command -v wg >/dev/null && command -v wg-quick >/dev/null || packages wireguard-tools
 own_key
 printf '[Interface]\nPrivateKey = %s\nAddress = %s/32\n\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\nPersistentKeepalive = 25\n' "$key" "$1" "$3" "$2" > $dir/$i.conf.new || no write
-printf '%s\n' "$4" > $dir/$i.endpoint || no write
+` + vpnStay
+
+// vpnStay: the rest for every PC that connects to a server, with $4 = its address
+const vpnStay = `printf '%s\n' "$4" > $dir/$i.endpoint || no write
 how=start
 cmp -s $dir/$i.conf.new $dir/$i.conf || how=restart
 mv $dir/$i.conf.new $dir/$i.conf || no write

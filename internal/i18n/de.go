@@ -73,7 +73,8 @@ var de = map[string]string{
   hearthguard vpn                         show the VPN for the home office and who is connected
   hearthguard vpn-server DEVICE ADDRESS [PORT]  make a PC its server; ADDRESS: of your network on the internet
   hearthguard vpn-on DEVICE | vpn-off DEVICE  give a PC access to the VPN or take it away
-  hearthguard vpn-end yes                 switch the VPN off on all PCs
+  hearthguard vpn-router DEVICE FILE [ADDRESS[:PORT]]  use the VPN of your router (file of a WireGuard client)
+  hearthguard vpn-end yes                 switch the VPN of Hearthguard off on all PCs
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
@@ -141,7 +142,8 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard vpn                         das VPN fürs Homeoffice zeigen und wer verbunden ist
   hearthguard vpn-server GERÄT ADRESSE [PORT]  einen PC zum Server machen; ADRESSE: Ihres Netzes im Internet
   hearthguard vpn-an GERÄT | vpn-aus GERÄT  einem PC den Zugang zum VPN geben oder nehmen
-  hearthguard vpn-beenden ja              das VPN auf allen PCs ausschalten
+  hearthguard vpn-router GERÄT DATEI [ADRESSE[:PORT]]  das VPN Ihres Routers nutzen (Datei eines WireGuard-Clients)
+  hearthguard vpn-beenden ja              das VPN von Hearthguard auf allen PCs ausschalten
   hearthguard sicherungen                 Sicherungsziele mit den Schlüsseln zeigen
   hearthguard sicherungsziel NAME ADRESSE BENUTZER  Ziel anlegen, fragt nach dem Passwort
       [sftp|nextcloud|s3 ORDNER]          S3: BUCKET/ORDNER; SFTP ohne Passwort: mit SSH-Schlüssel
@@ -1172,4 +1174,26 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Print screen":                                                                                                                  "Druck",
 	"Full screen":                                                                                                                   "Vollbild",
 	"End connection":                                                                                                                "Verbindung beenden",
+
+	// VPN of the router
+	"This is not the file of a WireGuard client. In your router, please create a client for this PC and download its configuration file (.conf).":                                                                                                                                "Das ist nicht die Datei eines WireGuard-Clients. Bitte legen Sie im Router einen Client für diesen PC an und laden Sie dessen Konfigurationsdatei (.conf) herunter.",
+	"The PC is set up, but it does not answer through the VPN yet. As long as it is in your network, that may be normal: many routers do not allow this way from inside. Otherwise please check whether the router lets your network reach the VPN (firewall), and the address.": "Der PC ist eingerichtet, antwortet aber noch nicht über das VPN. Solange er in Ihrem Netz ist, kann das normal sein: Viele Router erlauben diesen Weg von innen nicht. Sonst prüfen Sie bitte, ob der Router Ihr Netz ins VPN lässt (Firewall), und die Adresse.",
+	"This PC already uses the VPN of Hearthguard. Please switch that off first.":                                                  "Dieser PC nutzt schon das VPN von Hearthguard. Bitte schalten Sie das zuerst aus.",
+	"Another PC already uses this file. Please create a client of its own in the router for every PC.":                            "Ein anderer PC nutzt diese Datei schon. Bitte legen Sie im Router für jeden PC einen eigenen Client an.",
+	"The VPN is switched off on the PC. Please also delete its client in the router.":                                             "Das VPN ist auf dem PC ausgeschaltet. Bitte löschen Sie auch dessen Client im Router.",
+	"The PC could not be reached, so it still has the access. Please delete its client in the router, then it no longer gets in.": "Der PC war nicht erreichbar und hat den Zugang deshalb noch. Bitte löschen Sie dessen Client im Router, dann kommt er nicht mehr hinein.",
+	"This PC uses the VPN of your router. Please switch that off in its settings first.":                                          "Dieser PC nutzt das VPN Ihres Routers. Bitte schalten Sie das zuerst in seinen Einstellungen aus.",
+	"Address there: ":   "Adresse dort: ",
+	"VPN of the router": "VPN des Routers",
+	"Switch the VPN off on this PC? If it is not in your network, it can then no longer be managed.": "Das VPN auf diesem PC ausschalten? Ist er nicht in Ihrem Netz, kann er dann nicht mehr verwaltet werden.",
+	"Use the VPN of the router …":                         "VPN des Routers nutzen …",
+	"For routers with WireGuard, e.g. UniFi or FRITZ!Box": "Für Router mit WireGuard, z. B. UniFi oder FRITZ!Box",
+	"Configuration file of the WireGuard client":          "Konfigurationsdatei des WireGuard-Clients",
+	"WireGuard": "WireGuard",
+	"All files": "Alle Dateien",
+	"Every PC needs a client of its own in the router. Do not use the file on any other device.": "Jeder PC braucht im Router einen eigenen Client. Benutzen Sie die Datei auf keinem anderen Gerät.",
+	"Address of the PC:": "Adresse des PCs:",
+	"Under this address the PC finds your router from outside. If the file contains an address of your home network, enter your public one here (fixed IP or DynDNS).": "Unter dieser Adresse findet der PC Ihren Router von außen. Steht in der Datei eine Adresse aus Ihrem Heimnetz, tragen Sie hier Ihre öffentliche ein (feste IP oder DynDNS).",
+	"The PC is connected through the VPN of the router.": "Der PC ist über das VPN des Routers verbunden.",
+	"Use the VPN of Hearthguard":                         "VPN von Hearthguard nutzen",
 }

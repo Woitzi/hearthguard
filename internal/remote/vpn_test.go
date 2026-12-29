@@ -10,7 +10,7 @@ import (
 )
 
 func TestVPNScripts(t *testing.T) {
-	for name, s := range map[string]string{"server": vpnServer, "member": vpnMember} {
+	for name, s := range map[string]string{"server": vpnServer, "member": vpnMember, "router": vpnRouter} {
 		cmd := exec.Command("sh", "-n")
 		cmd.Stdin = strings.NewReader(vpnCommon + s)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -48,5 +48,33 @@ func TestThrough(t *testing.T) {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("%q missing in %s", want, out)
 		}
+	}
+}
+
+func TestRouterVPN(t *testing.T) {
+	k := func(c string) string { return strings.Repeat(c, 42) + "A=" }
+	good := "\ufeff[Interface]\r\nPrivateKey = " + k("a") + "\r\nAddress = fd00::3/128, 192.168.4.3/32\r\nDNS = 192.168.4.1\r\nMTU = 1280\r\n\r\n[Peer]\r\nPublicKey=" + k("b") +
+		"\r\nPresharedKey = " + k("c") + "\r\nAllowedIPs = 0.0.0.0/0\r\nEndpoint = vpn.example.org:51820 # home\r\n"
+	v, err := ParseRouterVPN(good)
+	if err != nil || v.IP != "192.168.4.3" || v.Host != "vpn.example.org" || v.Port != 51820 || v.private != k("a") || v.public != k("b") || v.preshared != k("c") {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if _, err := ParseRouterVPN(strings.Replace(good, "PresharedKey", "#", 1)); err != nil {
+		t.Error("without the third key:", err)
+	}
+	for _, bad := range []string{"", "hello", strings.Replace(good, "PrivateKey", "#", 1), strings.Replace(good, "PublicKey", "#", 1), strings.Replace(good, k("b"), "$(id)", 1),
+		strings.Replace(good, k("c"), "x", 1), strings.Replace(good, "192.168.4.3", "a;b", 1), good + "[Peer]\nPublicKey = " + k("d"), strings.Replace(good, ":51820", "", 1),
+		strings.Replace(good, ":51820", ":x", 1), strings.Replace(good, "1280", "9;id", 1)} {
+		if _, err := ParseRouterVPN(bad); err == nil {
+			t.Errorf("accepted: %q", bad)
+		}
+	}
+	ran := ""
+	pc := PC{Shell: func(_ context.Context, s string) (string, string, error) { ran = s; return k("e") + "\n", "", nil }}
+	if err := pc.JoinRouterVPN(t.Context(), "", v); err != nil || !strings.Contains(ran, "'1280' 'vpn.example.org:51820'") {
+		t.Errorf("%v %s", err, ran)
+	}
+	if strings.Count(ran, k("a")) != 1 || !strings.Contains(ran, "as_root_input '"+k("a")) {
+		t.Error("the private key is in the arguments, everybody there can see them")
 	}
 }

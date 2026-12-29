@@ -16,12 +16,13 @@ import (
 
 // vpnNet: PCs that answer at their address and, once they have joined, in the VPN.
 type vpnNet struct {
-	mu   sync.Mutex
-	away map[string]bool   // by address: does not answer
-	ran  map[string]string // last script with root, by name of the PC
-	lock string            // this PC wants a password
-	bad  string            // setting up the VPN fails on this PC
-	keys string            // start of the keys, another one = new keys
+	mu    sync.Mutex
+	away  map[string]bool   // by address: does not answer
+	ran   map[string]string // last script with root, by name of the PC
+	lock  string            // this PC wants a password
+	bad   string            // setting up the VPN fails on this PC
+	stuck string            // switching it off fails on this PC
+	keys  string            // start of the keys, another one = new keys
 }
 
 func (n *vpnNet) pc(d Device) remote.PC {
@@ -39,15 +40,15 @@ func (n *vpnNet) pc(d Device) remote.PC {
 		switch {
 		case strings.Contains(s, "@@machine"):
 			return "@@machine\n" + d.Host + "\n@@host\n" + d.Host + "\n@@end\n", "", nil
-		case strings.Contains(s, "ip -4 route"):
+		case strings.Contains(s, "ip -4 route show"):
 			return "default via 10.0.0.1\n192.168.1.0/24 dev eth0\n", "", nil
 		case strings.Contains(s, "latest-handshakes 2>"):
 			return "laptop" + strings.Repeat("A", 37) + "=\t990\nnow 1000\n", "", nil
 		case strings.Contains(s, "as_root") && n.lock == name:
 			return "", "", exec.Command("sh", "-c", "exit 91").Run()
-		case strings.Contains(s, "PublicKey") && n.bad == name:
+		case strings.Contains(s, "PublicKey") && n.bad == name, strings.Contains(s, "vpn-leave --on") && n.stuck == name:
 			return "", "@vpn-port", errors.New("exit 1")
-		case strings.Contains(s, "as_root sh"):
+		case strings.Contains(s, "as_root sh"), strings.Contains(s, "as_root_input "):
 			n.ran[name] = s
 			return key + "\n", "", nil
 		}
@@ -206,5 +207,67 @@ func TestFreeNet(t *testing.T) {
 	}
 	if _, err := freeNet([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12")}); err == nil {
 		t.Error("found one that is in use")
+	}
+}
+
+func TestRouterVPN(t *testing.T) {
+	ctx := t.Context()
+	n := &vpnNet{away: map[string]bool{"127.0.0.9": true}, ran: map[string]string{}}
+	h, _ := Open(filepath.Join(t.TempDir(), "h.json"), time.Local, noAgent{t})
+	h.pc = n.pc
+	g, _ := h.AddOffice("Office")
+	laptop, _ := h.AddSSHDevice(ctx, "laptop", "boss", g)
+	desk, _ := h.AddSSHDevice(ctx, "desk", "boss", g)
+	key := strings.Repeat("a", 42) + "A="
+	v, err := remote.ParseRouterVPN("[Interface]\nPrivateKey = " + key + "\nAddress = 127.0.0.9/32\n[Peer]\nPublicKey = " + key + "\nEndpoint = vpn.example.org:51820\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := v
+	bad.Host = "a;b"
+	if _, err := h.JoinRouterVPN(ctx, laptop, bad); err == nil || len(n.ran) > 0 {
+		t.Error("bad address accepted")
+	}
+	if ok, err := h.JoinRouterVPN(ctx, laptop, v); err != nil || ok { // at home it does not answer there
+		t.Fatal(ok, err)
+	}
+	if _, err := h.JoinRouterVPN(ctx, desk, v); err == nil {
+		t.Error("the same file for two PCs")
+	}
+	other := v
+	other.IP = "127.0.0.8"
+	if _, err := h.JoinRouterVPN(ctx, laptop, other); err == nil {
+		t.Error("a second file might cut the only way to the PC")
+	}
+	n.bad = "desk"
+	if _, err := h.JoinRouterVPN(ctx, desk, other); err == nil {
+		t.Error("failure not reported")
+	}
+	n.stuck = "laptop" // switching it off fails there: the address is still needed
+	if _, err := h.LeaveVPN(ctx, laptop); err == nil {
+		t.Error("failure not reported")
+	}
+	n.bad, n.stuck = "", ""
+	for _, d := range h.Children()[0].Devices {
+		if (d.ID == laptop) != (d.RouterVPN != "") {
+			t.Errorf("%s: %q", d.Name, d.RouterVPN)
+		}
+	}
+	if h.RemoveDevice(ctx, laptop, true) == nil || h.SetUpVPN(ctx, laptop, "vpn.example.org", 51830) == nil {
+		t.Error("removed or made a server while it is in the VPN of the router")
+	}
+	for _, away := range []bool{true, false} {
+		n.away["laptop"], n.away["127.0.0.9"] = away, !away
+		cmd, err := h.ConsoleCommand(laptop)
+		if got := strings.Contains(strings.Join(cmd, " "), "HostName=127.0.0.9 -o HostKeyAlias=laptop"); err != nil || got != away {
+			t.Errorf("away %v: %v %v", away, cmd, err)
+		}
+	}
+	n.away["laptop"], n.away["127.0.0.9"] = true, true
+	if note, err := h.LeaveVPN(ctx, laptop); err != nil || note == "" { // lost: it can still be forgotten
+		t.Error(note, err)
+	}
+	if err := h.RemoveDevice(ctx, laptop, true); err != nil {
+		t.Error(err)
 	}
 }

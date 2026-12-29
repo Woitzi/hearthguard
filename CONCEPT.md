@@ -42,6 +42,8 @@ Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only 
 ### VPN for the home office **[done 29 Dec]**
 WireGuard as a star: one managed PC that is always on is the server, the others connect to it. The main PC is not in the VPN, its SSH connections go through the server (`ProxyCommand`). Only for managing: nftables rules of its own on the server keep everybody in the VPN from reaching the server, the network behind it or each other, even if e.g. Docker has switched on forwarding there. Hearthguard first tries the way that worked last, then the other one. Tested in VMs with Debian 13, Ubuntu 26.04 and Fedora 45, including a restart. Open: pairing PCs that are already in the home office; access to files in the office.
 
+**VPN of the router [done 29 Dec]:** instead of the server, a PC can use a WireGuard client of the router (UniFi, FRITZ!Box), set up from its `.conf`. Only packets from the VPN address go into the tunnel (routing table of its own, `ip rule from`), so it can stay on everywhere. SSH then goes straight to the VPN address. Here the private key comes from the router.
+
 ### Remote screen (KVM) **[done 29 Dec]**
 See and use the screen of a PC with as little delay as possible.
 - **Fixed rules:** only when the person at the PC agrees, and with a visible bar as long as it lasts; no bar, no picture. Exception per PC, off by default: without asking as long as nobody is logged in; whoever logs in is asked.

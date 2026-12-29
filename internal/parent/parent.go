@@ -68,6 +68,8 @@ type Device struct {
 	Warnings   []Warning `json:"warnings,omitempty"` // see warning.go
 	Missed     Missed    `json:"missed,omitzero"`
 	VPN        VPNMember `json:"vpn,omitzero"` // see vpn.go
+	// RouterVPN: address of the PC in the VPN of the router, see routervpn.go
+	RouterVPN string `json:"router_vpn,omitempty"`
 	// ScreenUnattended: the screen may be opened without asking while nobody is logged in
 	ScreenUnattended bool `json:"screen_unattended,omitempty"`
 }
@@ -204,7 +206,7 @@ func (h *Household) Children() []ChildView {
 			for app, sec := range d.Games[day] {
 				v.Games[h.gameName(app)] += sec
 			}
-			dv := DeviceView{Device: *d, Err: h.live[d.ID].err, NoTimeRules: d.SSH && !rules.Office, OverVPN: d.VPN.Key != "" && h.overVPN[d.ID]}
+			dv := DeviceView{Device: *d, Err: h.live[d.ID].err, NoTimeRules: d.SSH && !rules.Office, OverVPN: d.HasVPN() && h.overVPN[d.ID]}
 			if d.SSH && d.ShutdownAt != nil && now.Sub(*d.ShutdownAt) > time.Minute {
 				dv.ShutdownAt = nil // it did shut down; the next contact updates the entry
 			}

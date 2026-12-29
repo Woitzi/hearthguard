@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	qt "github.com/mappu/miqt/qt6"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/remote"
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
@@ -125,6 +127,74 @@ func (a *app) vpnDialog() {
 	}
 	id, to, n := ids[max(server.CurrentIndex(), 0)], address.Text(), port.Value()
 	a.start(i18n.T("Set up VPN"), "", setupTime, func(ctx context.Context) error { return a.h.SetUpVPN(ctx, id, to, n) }, func(error) { a.reload() })
+}
+
+// routerVPN: the row for the VPN of the router in the settings of a PC.
+func (a *app) routerVPN(s *section, d parent.DeviceView, then func()) {
+	id := d.ID
+	if d.RouterVPN != "" {
+		sub := i18n.T("Address there: ") + d.RouterVPN
+		if d.OverVPN && d.Online() {
+			sub += " · " + i18n.T("Reached through the VPN right now")
+		}
+		s.toggle("network-vpn", i18n.T("VPN of the router"), sub, true, func(bool) bool {
+			if !a.confirm(i18n.T("Switch the VPN off on this PC? If it is not in your network, it can then no longer be managed.")) {
+				return false
+			}
+			note := ""
+			a.start(i18n.T("Switch home office off"), "", setupTime, func(ctx context.Context) (err error) {
+				note, err = a.h.LeaveVPN(ctx, id)
+				return err
+			}, func(error) {
+				if note != "" {
+					a.tell(note)
+				}
+				then()
+			})
+			return true
+		})
+		return
+	}
+	s.action("network-vpn", i18n.T("Use the VPN of the router …"), i18n.T("For routers with WireGuard, e.g. UniFi or FRITZ!Box"), func() {
+		file := qt.QFileDialog_GetOpenFileName4(a.win.QWidget, i18n.T("Configuration file of the WireGuard client"), "", i18n.T("WireGuard")+" (*.conf);;"+i18n.T("All files")+" (*)")
+		if file == "" {
+			return
+		}
+		text, err := os.ReadFile(file)
+		var v remote.RouterVPN
+		if err == nil {
+			v, err = remote.ParseRouterVPN(string(text))
+		}
+		if err != nil {
+			qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
+			return
+		}
+		address, port := qt.NewQLineEdit3(v.Host), qt.NewQSpinBox2()
+		port.SetRange(1, 65535)
+		port.SetValue(v.Port)
+		if !a.form(i18n.T("VPN of the router"), func(f *qt.QFormLayout) {
+			formHint(f, i18n.T("Every PC needs a client of its own in the router. Do not use the file on any other device."))
+			f.AddRow3(i18n.T("Address of the PC:"), qt.NewQLabel3(v.IP).QWidget)
+			formHint(f, i18n.T("Under this address the PC finds your router from outside. If the file contains an address of your home network, enter your public one here (fixed IP or DynDNS)."))
+			f.AddRow3(i18n.T("Address:"), address.QWidget)
+			f.AddRow3(i18n.T("Port (UDP):"), port.QWidget)
+		}) {
+			return
+		}
+		v.Host, v.Port = strings.TrimSpace(address.Text()), port.Value()
+		connected := false
+		a.start(i18n.T("Switch home office on"), "", setupTime, func(ctx context.Context) (err error) {
+			connected, err = a.h.JoinRouterVPN(ctx, id, v)
+			return err
+		}, func(err error) {
+			if err == nil && !connected {
+				a.tell(parent.RouterVPNPending)
+			} else if err == nil {
+				a.tell(i18n.T("The PC is connected through the VPN of the router."))
+			}
+			then()
+		})
+	})
 }
 
 func (a *app) vpnStates() {

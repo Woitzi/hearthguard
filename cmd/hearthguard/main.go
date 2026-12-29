@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -52,7 +53,8 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard vpn                         show the VPN for the home office and who is connected
   hearthguard vpn-server DEVICE ADDRESS [PORT]  make a PC its server; ADDRESS: of your network on the internet
   hearthguard vpn-on DEVICE | vpn-off DEVICE  give a PC access to the VPN or take it away
-  hearthguard vpn-end yes                 switch the VPN off on all PCs
+  hearthguard vpn-router DEVICE FILE [ADDRESS[:PORT]]  use the VPN of your router (file of a WireGuard client)
+  hearthguard vpn-end yes                 switch the VPN of Hearthguard off on all PCs
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
@@ -228,7 +230,7 @@ func run(cmdline []string) error {
 	}
 	limit := time.Minute
 	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "pair", "backup-on", "system-backup-on", "snapshots",
-		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login", "vpn-server", "vpn-on", "vpn-off", "vpn-end"}, cmd) {
+		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login", "vpn-server", "vpn-on", "vpn-off", "vpn-router", "vpn-end"}, cmd) {
 		limit = parent.LongAction
 	}
 	if cmd == "restore" || cmd == "bring-back" {
@@ -681,6 +683,37 @@ func run(cmdline []string) error {
 				fmt.Println(i18n.T("connected"))
 			} else if err == nil {
 				fmt.Println(parent.VPNPending)
+			}
+			return err
+		})
+	case "vpn-router":
+		file, err := a.at(2)
+		if err != nil {
+			return err
+		}
+		text, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		v, err := remote.ParseRouterVPN(string(text))
+		if err != nil {
+			return err
+		}
+		if len(a) > 3 {
+			v.Host = a[3]
+			if host, port, err := net.SplitHostPort(a[3]); err == nil {
+				v.Host = host
+				if v.Port, err = strconv.Atoi(port); err != nil {
+					return fmt.Errorf(i18n.T("%q is not a port number"), port)
+				}
+			}
+		}
+		return withDevice(func(id string) error {
+			connected, err := h.JoinRouterVPN(ctx, id, v)
+			if err == nil && connected {
+				fmt.Println(i18n.T("connected"))
+			} else if err == nil {
+				fmt.Println(parent.RouterVPNPending)
 			}
 			return err
 		})

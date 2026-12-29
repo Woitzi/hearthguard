@@ -73,6 +73,8 @@ func (h *Household) inVPN(id string) error {
 	switch {
 	case h.d.VPN.On() && h.d.VPN.Server == id:
 		return errors.New(i18n.T("This PC is the server of the VPN. Please switch the VPN off in the settings first."))
+	case d != nil && d.RouterVPN != "":
+		return errors.New(i18n.T("This PC uses the VPN of your router. Please switch that off in its settings first."))
 	case d != nil && d.VPN.IP != "":
 		return errors.New(i18n.T("This PC has access to the VPN. Please switch off \"Home office\" in its settings first."))
 	}
@@ -85,40 +87,16 @@ func (h *Household) inVPN(id string) error {
 // directly or through the VPN; the way that worked last is tried first. Nothing else is done on
 // the way, so trying twice does no harm.
 func (h *Household) route(d Device) (remote.PC, error) {
+	if !d.HasVPN() {
+		return h.access(d, false), nil
+	}
 	h.mu.Lock()
-	over, mk, server := h.overVPN[d.ID], h.pc, h.device(h.d.VPN.Server)
-	var options []string
-	if d.VPN.Key != "" && server != nil {
-		options = remote.Through(server.Host, server.Admin, d.Host, d.VPN.IP)
-	}
+	over := h.overVPN[d.ID]
 	h.mu.Unlock()
-	access := func(vpn bool) remote.PC {
-		pc := remote.PC{Host: d.Host, Admin: d.Admin}
-		if mk != nil { // tests: the PC answers at each address by itself
-			x := d
-			if vpn {
-				x.Host = d.VPN.IP
-			}
-			pc = mk(x)
-		}
-		if vpn {
-			pc.Options = options
-		}
-		if d.SSH { // the ID of the others belongs to the service, which checks it itself
-			pc.ID = d.ID
-		}
-		pc.Root = d.Root
-		return pc
-	}
-	if options == nil {
-		return access(false), nil
-	}
 	var direct error
 	for _, vpn := range []bool{over, !over} {
-		pc := access(vpn)
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		err := pc.Reach(ctx)
-		cancel()
+		pc := h.access(d, vpn)
+		err := h.reach(pc)
 		if err == nil {
 			h.mu.Lock()
 			if h.overVPN == nil {
@@ -133,6 +111,41 @@ func (h *Household) route(d Device) (remote.PC, error) {
 		}
 	}
 	return remote.PC{}, direct
+}
+
+// HasVPN: there is a second way to the PC, through the VPN of Hearthguard or of the router.
+func (d Device) HasVPN() bool { return d.VPN.Key != "" || d.RouterVPN != "" }
+
+func (h *Household) reach(pc remote.PC) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	return pc.Reach(ctx)
+}
+
+// access to a PC, directly or through its VPN
+func (h *Household) access(d Device, vpn bool) remote.PC {
+	h.mu.Lock()
+	mk, server := h.pc, h.device(h.d.VPN.Server)
+	pc, ip := remote.PC{Host: d.Host, Admin: d.Admin}, ""
+	if vpn && d.RouterVPN != "" {
+		ip, pc.Options = d.RouterVPN, remote.At(d.Host, d.RouterVPN)
+	} else if vpn && server != nil {
+		ip, pc.Options = d.VPN.IP, remote.Through(server.Host, server.Admin, d.Host, d.VPN.IP)
+	}
+	h.mu.Unlock()
+	if mk != nil { // tests: the PC answers at each address by itself
+		x, options := d, pc.Options
+		if ip != "" {
+			x.Host = ip
+		}
+		pc = mk(x)
+		pc.Options = options
+	}
+	if d.SSH { // the ID of the others belongs to the service, which checks it itself
+		pc.ID = d.ID
+	}
+	pc.Root = d.Root
+	return pc
 }
 
 // ── Setting it up ──
@@ -173,6 +186,14 @@ func (h *Household) SetUpVPN(ctx context.Context, server, address string, port i
 	}
 	if !h.isSSH(server) {
 		return ErrAgentless
+	}
+	h.mu.Lock()
+	h.refresh()
+	d := h.device(server)
+	router := d != nil && d.RouterVPN != ""
+	h.mu.Unlock()
+	if router {
+		return errors.New(i18n.T("This PC uses the VPN of your router. Please switch that off in its settings first."))
 	}
 	old := h.VPN()
 	v := VPN{Server: server, Address: address, Port: port, Net: old.Net, Key: old.Key}
@@ -374,6 +395,8 @@ func (h *Household) JoinVPN(ctx context.Context, id string) (connected bool, err
 			return ErrAgentless
 		case v.Server == id:
 			return errors.New(i18n.T("This PC is the server of the VPN."))
+		case p.RouterVPN != "":
+			return errors.New(i18n.T("This PC uses the VPN of your router. Please switch that off in its settings first."))
 		}
 		if p.VPN.IP == "" {
 			ip, err := h.freeIP(v)
@@ -466,6 +489,14 @@ func (h *Household) freeIP(v VPN) (string, error) {
 func (h *Household) LeaveVPN(ctx context.Context, id string) (note string, err error) {
 	h.vpnWork.Lock()
 	defer h.vpnWork.Unlock()
+	h.mu.Lock()
+	h.refresh()
+	d := h.device(id)
+	router := d != nil && d.RouterVPN != ""
+	h.mu.Unlock()
+	if router {
+		return h.leaveRouterVPN(ctx, id)
+	}
 	v := h.VPN()
 	if v.On() {
 		if err := h.askPasswords(ctx, v.Server, id); err != nil {
