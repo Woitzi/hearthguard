@@ -320,6 +320,8 @@ echo @@shutdown; cat /run/systemd/shutdown/scheduled 2>/dev/null
 echo @@services; command -v systemctl >/dev/null && systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | wc -l
 echo @@docker # not Podman, which can pretend to be Docker
 if command -v dockerd >/dev/null || { [ -S /run/docker.sock ] && [ ! -L /run/docker.sock ]; }; then echo yes; pgrep -c containerd-shim; fi
+echo @@kind; cat /sys/class/dmi/id/chassis_type 2>/dev/null
+echo @@target; systemctl get-default 2>/dev/null
 echo @@cpu1; head -n 1 /proc/stat
 echo @@mem; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
 ` + gpuScript + `sleep 0.3
@@ -340,6 +342,7 @@ func parseProbe(s map[string]string) protocol.Status {
 	info := &protocol.SysInfo{OS: line("os"), RebootNeeded: strings.Contains(s["reboot"], "yes")}
 	up, _, _ := strings.Cut(line("uptime"), ".")
 	info.UptimeSeconds = int64(num(up))
+	info.Kind = machineKind(line("kind"), line("target"))
 	if f := strings.Fields(line("disk")); len(f) >= 4 {
 		info.DiskTotal, info.DiskFree = num(f[1]), num(f[3])
 	}
@@ -381,6 +384,21 @@ func parseProbe(s map[string]string) protocol.Status {
 		}
 	}
 	return st
+}
+
+// machineKind: chassis is a number of the SMBIOS standard. Without a desktop it is a server,
+// whatever its case looks like.
+func machineKind(chassis, target string) string {
+	switch chassis {
+	case "8", "9", "10", "11", "14", "30", "31", "32": // portable, laptop, …, convertible, detachable
+		return protocol.KindLaptop
+	case "17", "23", "28", "29": // main server, rack, blade, its enclosure
+		return protocol.KindServer
+	}
+	if target == "multi-user.target" {
+		return protocol.KindServer
+	}
+	return ""
 }
 
 func number(v string) uint64 { n, _ := strconv.ParseUint(strings.TrimSpace(v), 10, 64); return n }

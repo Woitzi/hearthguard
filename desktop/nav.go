@@ -12,6 +12,7 @@ import (
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/protocol"
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
@@ -54,11 +55,12 @@ func (a *app) reload() {
 func (a *app) sidebar() *qt.QWidget {
 	a.side = qt.NewQListWidget2()
 	a.side.SetFrameShape(qt.QFrame__NoFrame)
-	a.side.SetIconSize(qt.NewQSize2(22, 22))
+	a.side.SetIconSize(qt.NewQSize2(24, 24))
+	a.side.SetSpacing(1)
 	a.side.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
-	a.side.SetStyleSheet("QListWidget { background: transparent; outline: none; } QListWidget::item { padding: 8px 6px; border-radius: 7px; } " +
-		"QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); } " +
-		"QListWidget::item:disabled { color: gray; padding: 14px 6px 2px 6px; }")
+	a.side.SetStyleSheet("QListWidget { background: transparent; } QListWidget::item { padding: 6px 7px; border-radius: 8px; } " +
+		"QListWidget::item:hover, QListWidget::item:selected { background: palette(mid); color: palette(text); } " +
+		"QListWidget::item:disabled { background: transparent; color: palette(placeholder-text); padding: 16px 6px 3px 7px; }")
 	visit := func() {
 		if i := a.side.CurrentRow(); i >= 0 && i < len(a.places) && a.places[i] != nil && (a.page != nil || a.place != *a.places[i]) {
 			a.goTo(*a.places[i])
@@ -67,49 +69,77 @@ func (a *app) sidebar() *qt.QWidget {
 	a.side.OnCurrentRowChanged(func(int) { visit() })
 	a.side.OnItemClicked(func(*qt.QListWidgetItem) { visit() }) // the current one: back to its first page
 
-	w := qt.NewQWidget2()
-	w.SetFixedWidth(220)
-	lay := qt.NewQVBoxLayout(w)
-	lay.SetContentsMargins(10, 12, 10, 12)
+	w := qt.NewQFrame2()
+	w.SetStyleSheet(".QFrame { background: " + look.side + "; border: none; }")
+	a.sideBox = w
+	w.SetFixedWidth(236)
+	lay := qt.NewQVBoxLayout(w.QWidget)
+	lay.SetContentsMargins(12, 16, 12, 14)
 	lay.AddWidget2(a.side.QWidget, 1)
 	add, menu := menuButton("list-add", i18n.T("Add"), i18n.T("Add a PC or a group"))
-	menu.AddAction2(qt.QIcon_FromTheme("network-connect"), i18n.T("Connect PC with a code")).OnTriggered(func() { a.pairDialog("") })
-	menu.AddAction2(qt.QIcon_FromTheme("network-connect"), i18n.T("Connect PC (SSH)")).OnTriggered(func() { a.connectDialog("") })
-	menu.AddAction2(qt.QIcon_FromTheme("list-add-user"), addGroupText()).OnTriggered(func() { a.addGroupDialog(false) })
-	if a.h.ScreenTime {
-		menu.AddAction2(qt.QIcon_FromTheme("list-add"), i18n.T("Add device")).OnTriggered(a.addDeviceDialog)
-		menu.AddAction2(qt.QIcon_FromTheme("preferences-system-time"), i18n.T("Set up PC")).OnTriggered(a.installDialog)
-	}
+	menu.OnAboutToShow(func() { // each time, for the current color of the symbols
+		menu.Clear()
+		menuItem(menu, "network-connect", i18n.T("Connect PC with a code"), func() { a.pairDialog("") })
+		menuItem(menu, "network-connect", i18n.T("Connect PC (SSH)"), func() { a.connectDialog("") })
+		menuItem(menu, "list-add-user", addGroupText(), func() { a.addGroupDialog(false) })
+		if a.h.ScreenTime {
+			menuItem(menu, "list-add", i18n.T("Add device"), a.addDeviceDialog)
+			menuItem(menu, "preferences-system-time", i18n.T("Set up PC"), a.installDialog)
+		}
+	})
+	a.recolor = func() { add.SetIcon(iconOf("list-add")) }
+	add.SetStyleSheet("QPushButton { padding: 8px; font-weight: 600; border-color: transparent; }")
 	lay.AddWidget(add.QWidget)
-	return w
+	return w.QWidget
 }
 
 func (a *app) fillSidebar() {
 	a.side.BlockSignals(true)
 	defer a.side.BlockSignals(false)
 	a.side.Clear()
-	a.places = nil
-	add := func(icon, text string, p place) {
-		a.side.AddItemWithItem(qt.NewQListWidgetItem3(qt.QIcon_FromTheme(icon), text))
+	a.places, a.alarms = nil, nil
+	a.sideBox.SetStyleSheet(".QFrame { background: " + look.side + "; border: none; }")
+	add := func(icon, color, text string, p place) {
+		a.side.AddItemWithItem(qt.NewQListWidgetItem3(tileIcon(icon, color), text))
 		a.places = append(a.places, &p)
 	}
 	caption := func(text string) {
 		item := qt.NewQListWidgetItem2(text)
+		font := item.Font()
+		font.SetWeight(qt.QFont__DemiBold)
+		font.SetPointSizeF(font.PointSizeF() * 0.9)
+		item.SetFont(font)
 		item.SetFlags(qt.NoItemFlags)
 		a.side.AddItemWithItem(item)
 		a.places = append(a.places, nil)
 	}
-	add("computer", i18n.T("All PCs"), place{area: atPCs})
+	add("computer", "", i18n.T("All PCs"), place{area: atPCs})
 	if len(a.prev) > 0 {
-		add("dialog-warning", a.warningsText(), place{area: atWarnings})
+		add("dialog-warning", "", i18n.T("Warnings"), place{area: atWarnings})
+		a.addAlarms(a.side.Count() - 1)
 		caption(i18n.T("Groups"))
 	}
 	for _, c := range a.prev {
-		add("folder", c.Name, place{atGroup, c.ID})
+		icon := groupIcon(c.Name)
+		add(icon, "", c.Name, place{atGroup, c.ID})
 	}
 	caption(i18n.T("Manage"))
-	add("view-list-details", i18n.T("Program profiles"), place{area: atProfiles})
-	add("configure", i18n.T("Settings"), place{area: atSettings})
+	add("view-list-details", "", i18n.T("Program profiles"), place{area: atProfiles})
+	add("configure", "", i18n.T("Settings"), place{area: atSettings})
+}
+
+// groupIcon: a guess from the name, only for the picture.
+func groupIcon(name string) string {
+	has := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(strings.ToLower(name), w) })
+	}
+	switch {
+	case has("server"):
+		return "folder-remote"
+	case has("büro", "buero", "office", "work", "arbeit", "firma", "company", "praxis"):
+		return "applications-office"
+	}
+	return "folder"
 }
 
 // markSidebar selects the area of the current page.
@@ -136,7 +166,7 @@ func (a *app) rebuild() {
 		}
 	}
 	a.fresh, a.pageKey = nil, nil
-	w, page := newPage()
+	w, page := newPage(22)
 	switch a.place.area {
 	case atGroup:
 		a.groupPage(page, a.place.id)
@@ -208,14 +238,79 @@ func (a *app) welcome(page *qt.QVBoxLayout) {
 	newSection(page, i18n.T("Or is this the PC to be managed?"), "").action("network-connect", i18n.T("Let this PC be managed"), i18n.T("Shows a code to enter on the main PC"), a.showCodeDialog)
 }
 
+// nameText: the name of a PC with a dot that shows whether it answers.
+func nameText(name string, online bool, dot string) string {
+	color := tileGray
+	if online {
+		color = tileGreen
+	}
+	return fmt.Sprintf(`<span style="font-weight:600">%s</span>&nbsp; <span style="font-size:%s; color:%s">●</span>`, html.EscapeString(name), dot, color)
+}
+
+// machineIcon: what kind of PC it is, and the color of its tile.
+func machineIcon(d parent.DeviceView) (icon, color string) {
+	icon = "computer"
+	if d.Status != nil && d.Status.Info != nil {
+		switch d.Status.Info.Kind {
+		case protocol.KindLaptop:
+			icon = "computer-laptop"
+		case protocol.KindServer:
+			icon = "network-server"
+		}
+	}
+	if !d.Online() {
+		color = tileGray
+	}
+	return icon, color
+}
+
+type note struct{ text, color string }
+
+// badges shows notes, as many beside each other as fit.
+func badges(box *qt.QVBoxLayout, notes []note) *qt.QWidget {
+	w := qt.NewQWidget2()
+	lines := qt.NewQVBoxLayout(w)
+	lines.SetContentsMargins(0, 4, 0, 0)
+	lines.SetSpacing(4)
+	var line *qt.QHBoxLayout
+	used := 0
+	for _, n := range notes {
+		text := []rune(n.text)
+		if len(text) > 48 {
+			text = append(text[:47], '…')
+		}
+		if used += len(text) + 4; line == nil || used > 48 {
+			line, used = qt.NewQHBoxLayout2(), len(text)+4
+			line.SetSpacing(6)
+			line.AddStretch()
+			lines.AddLayout(line.QLayout)
+		}
+		b := badge(string(text), n.color)
+		b.SetToolTip(plain(n.text))
+		b.SetMinimumWidth(40) // rather cut off than a page that is too wide
+		line.InsertWidget(line.Count()-1, b.QWidget)
+	}
+	box.InsertWidget(box.Count()-1, w) // before the stretch
+	return w
+}
+
 // pcRow: name and state of a PC with its most important meters; opens its page.
 func (a *app) pcRow(s *section, d parent.DeviceView) {
 	id := d.ID
-	r := s.open("computer", d.Name, "", func() { a.openPC(id, secHome) })
+	r := s.open("", d.Name, "", func() { a.openPC(id, secHome) })
+	if r.line != nil {
+		r.line.SetStyleSheet(lineStyle("computer"))
+	}
+	r.lay.SetContentsMargins(12, 10, 12, 10)
+	tile := tileLabel("computer", "", 40)
+	r.lay.InsertWidget(0, tile.QWidget)
 	r.text.SetTextFormat(qt.RichText)
-	warn := plainLabel()
-	warn.SetStyleSheet("color: " + view.Blocked.Color() + ";")
-	r.texts.AddWidget(warn.QWidget)
+	r.frame.SetSizePolicy2(qt.QSizePolicy__Preferred, qt.QSizePolicy__Maximum)
+	r.texts.InsertStretch(0) // all in the middle
+	r.texts.AddStretch()
+	var warn *qt.QWidget
+	var shown []note
+	kind := ""
 	loads := qt.NewQWidget2()
 	lay := qt.NewQHBoxLayout(loads)
 	lay.SetContentsMargins(0, 0, 0, 0)
@@ -223,8 +318,8 @@ func (a *app) pcRow(s *section, d parent.DeviceView) {
 	meters := make([]meter, 3) // CPU, memory, storage; the page of the PC has all of them
 	for i := range meters {
 		meters[i] = newMeter()
-		meters[i].box.SetFixedWidth(100)
-		lay.AddWidget(meters[i].box)
+		meters[i].box.SetFixedWidth(96)
+		lay.AddWidget3(meters[i].box, 0, qt.AlignVCenter)
 	}
 	r.lay.InsertWidget(r.lay.Count()-1, loads)
 	a.fresh = append(a.fresh, func() {
@@ -233,30 +328,42 @@ func (a *app) pcRow(s *section, d parent.DeviceView) {
 			return
 		}
 		ds := view.Device(d, a.h.Loc)
-		r.text.SetText(fmt.Sprintf(`<b>%s</b>&nbsp; <span style="color:%s">●</span>`, html.EscapeString(d.Name), ds.Dot()))
+		r.text.SetText(nameText(d.Name, ds.Online, "9pt"))
+		if icon, color := machineIcon(d); kind != icon+color {
+			kind = icon + color
+			tile.SetPixmap(tilePicture(icon, color, 40))
+		}
 		r.setSub(ds.Line)
 		r.frame.SetToolTip(plain(strings.TrimSpace(d.Host + "\n" + ds.Error)))
-		var notes []string
+		var notes []note
 		if ds.Shutdown != "" {
-			notes = append(notes, "⏻ "+ds.Shutdown)
+			notes = append(notes, note{ds.Shutdown, look.link})
 		}
 		active, _ := d.DueWarnings(time.Now())
 		overdue := slices.ContainsFunc(active, func(w parent.Warning) bool { return w.Kind == parent.WarnRestart })
 		if ds.Online && d.Status.Info != nil && d.Status.Info.RebootNeeded && !overdue {
-			notes = append(notes, i18n.T("⟳ restart needed (update installed)"))
+			notes = append(notes, note{i18n.T("Restart needed"), look.orange})
 		}
 		if ds.Warning != "" {
-			notes = append(notes, "⚠ "+ds.Warning)
+			notes = append(notes, note{ds.Warning, look.red})
 		}
 		if texts := view.Warnings(d, a.h.Loc, time.Now()); len(texts) > 2 {
-			notes = append(notes, fmt.Sprintf(i18n.T("⚠ %d warnings"), len(texts)))
+			notes = append(notes, note{fmt.Sprintf(i18n.T("%d warnings"), len(texts)), look.red})
 		} else {
 			for _, t := range texts {
-				notes = append(notes, "⚠ "+t)
+				notes = append(notes, note{t, look.red})
 			}
 		}
-		warn.SetText(strings.Join(notes, "\n"))
-		warn.SetVisible(len(notes) > 0)
+		if !slices.Equal(notes, shown) {
+			if warn != nil {
+				warn.Hide()
+				warn.DeleteLater()
+				warn = nil
+			}
+			if shown = notes; len(notes) > 0 {
+				warn = badges(r.texts, notes)
+			}
+		}
 		var bars []view.LoadBar
 		if d.Status != nil && ds.Online {
 			bars = view.Summary(d.Status)
@@ -372,4 +479,12 @@ func (a *app) settingsPage(page *qt.QVBoxLayout) {
 			a.reload()
 		})
 	}
+	const home = "https://github.com/Woitzi/hearthguard"
+	web := func(address string) func() {
+		return func() { qt.QDesktopServices_OpenUrl(qt.NewQUrl3(address)) }
+	}
+	s = newSection(page, i18n.T("About Hearthguard"), "")
+	s.add("dialog-information", i18n.T("Version"), "").value.SetText(protocol.Version)
+	s.open("applications-development", i18n.T("Source code"), "", web(home)).value.SetText("GitHub")
+	s.open("text-x-log", i18n.T("License"), "", web(home+"/blob/main/LICENSE")).value.SetText("GPL-3.0")
 }

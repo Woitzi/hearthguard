@@ -25,7 +25,7 @@ import (
 )
 
 // Version of the agent (reported to the main app).
-const Version = "0.12.0"
+const Version = protocol.Version
 
 const (
 	saveEvery = time.Minute // write pure counter changes at most this often

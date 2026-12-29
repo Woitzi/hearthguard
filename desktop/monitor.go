@@ -50,14 +50,14 @@ func percent(v float64) string { return fmt.Sprintf("%.0f %%", v) }
 func rate(v float64) string    { return view.Size(v) + "/s" }
 
 func newMonitor() *monitor {
-	m := &monitor{right: map[int]*qt.QLabel{}, side: map[int]*qt.QLabel{}, memParts: newSplitBar(blue)}
+	m := &monitor{right: map[int]*qt.QLabel{}, side: map[int]*qt.QLabel{}, memParts: newSplitBar(green)}
 	m.cpu = newChart(i18n.T("Usage over 1 minute"), blue, 100, percent)
-	m.mem = newChart(i18n.T("Memory use over 1 minute"), blue, 1, view.Size)
+	m.mem = newChart(i18n.T("Memory use over 1 minute"), green, 1, view.Size)
 	m.swap = newChart(i18n.T("Swap use over 1 minute"), green, 1, view.Size)
-	m.gpu = newChart(i18n.T("Usage over 1 minute"), violet, 100, percent)
-	m.vram = newChart(i18n.T("Video memory use over 1 minute"), violet, 1, view.Size)
-	m.disk = newChart(i18n.T("Reading, dashed: writing, over 1 minute"), green, 0, rate)
-	m.net = newChart(i18n.T("Receiving, dashed: sending, over 1 minute"), orange, 0, rate)
+	m.gpu = newChart(i18n.T("Usage over 1 minute"), indigo, 100, percent)
+	m.vram = newChart(i18n.T("Video memory use over 1 minute"), indigo, 1, view.Size)
+	m.disk = newChart(i18n.T("Reading, dashed: writing, over 1 minute"), orange, 0, rate)
+	m.net = newChart(i18n.T("Receiving, dashed: sending, over 1 minute"), violet, 0, rate)
 	return m
 }
 
@@ -66,7 +66,7 @@ func newMonitor() *monitor {
 func (m *monitor) resource(section int, title string, below *qt.QWidget, graphs ...*chart) *qt.QWidget {
 	w := qt.NewQWidget2()
 	lay := qt.NewQVBoxLayout(w)
-	lay.SetContentsMargins(20, 14, 20, 14)
+	lay.SetContentsMargins(0, 0, 0, 0)
 	lay.SetSpacing(10)
 	head := qt.NewQHBoxLayout2()
 	m.right[section] = plainLabel()
@@ -97,13 +97,13 @@ func (m *monitor) resource(section int, title string, below *qt.QWidget, graphs 
 	body.AddLayout2(left.QLayout, 1)
 	body.AddWidget(side.QWidget)
 	lay.AddLayout2(body.QLayout, 1)
-	return w
+	return column(w, 0, 14)
 }
 
 func pageTitle(s string) *qt.QLabel {
 	l := plainLabel()
 	l.SetText(s)
-	l.SetStyleSheet("font-size: 18pt; font-weight: 700;")
+	l.SetStyleSheet("font-size: 20pt; font-weight: 700;")
 	return l
 }
 
@@ -150,7 +150,7 @@ func (t tile) show(text string, small ...string) {
 func (m *monitor) overviewPage(open func(section int)) *qt.QWidget {
 	w := qt.NewQWidget2()
 	lay := qt.NewQVBoxLayout(w)
-	lay.SetContentsMargins(20, 14, 20, 14)
+	lay.SetContentsMargins(0, 0, 0, 0)
 	lay.SetSpacing(12)
 	m.waiting = plainLabel()
 	m.waiting.SetText(i18n.T("Loading …"))
@@ -171,10 +171,10 @@ func (m *monitor) overviewPage(open func(section int)) *qt.QWidget {
 		box.SetContentsMargins(16, 12, 16, 12)
 		box.SetSpacing(4)
 		label := qt.NewQLabel3(name)
-		label.SetStyleSheet("color: gray; font-size: 8pt;")
+		label.SetStyleSheet(gray + " font-size: 8.5pt;")
 		t := tile{box: frame.QWidget, text: plainLabel(), small: plainLabel()}
 		t.text.SetStyleSheet("font-size: 12pt; font-weight: 600;")
-		t.small.SetStyleSheet("color: gray;")
+		t.small.SetStyleSheet(gray)
 		for _, l := range []*qt.QLabel{label, t.text, t.small} {
 			l.SetWordWrap(true)
 			box.AddWidget(l.QWidget)
@@ -191,7 +191,7 @@ func (m *monitor) overviewPage(open func(section int)) *qt.QWidget {
 	m.tiles.network, m.tiles.accounts = add(i18n.T("Network"), secNetwork), add(i18n.T("Accounts"), 0)
 	lay.AddLayout(grid.QLayout)
 	lay.AddStretch()
-	return scrolled(w)
+	return scrolled(column(w, 0, 14))
 }
 
 func (m *monitor) showOverview() {
@@ -257,7 +257,7 @@ func (a *app) poll(p *pcPage) {
 				if err != nil {
 					m.next, m.last = time.Now().Add(sampleRetry), remote.Sample{}
 					for _, t := range p.usage.all() {
-						t.setNow("–")
+						t.setNow("–", "")
 					}
 					p.usage.refresh() // the graphs move on, with a gap
 					return
@@ -307,18 +307,25 @@ func (m *monitor) show(p *pcPage, s remote.Sample) {
 		m.gpu.add(at, s.GPU)
 		m.vram.add(at, float64(s.VRAMUsed))
 		m.vram.box.SetVisible(s.VRAMTotal > 0)
-		u.gpu.setNow(percent(s.GPU))
+		video := ""
+		if s.VRAMTotal > 0 {
+			video = view.Size(float64(s.VRAMUsed)) + " " + i18n.T("video memory")
+		}
+		u.gpu.setNow(percent(s.GPU), video)
 	}
 	if s.MemTotal > 0 {
-		u.memory.setNow(percent(100 * float64(used) / float64(s.MemTotal)))
+		u.memory.setNow(view.Size(float64(used)), fmt.Sprintf(i18n.T("of %s"), view.Size(float64(s.MemTotal))))
 	}
 	if ok {
 		m.cpu.add(at, r.CPU)
 		m.disk.add(at, r.DiskRead, r.DiskWritten)
 		m.net.add(at, r.Received, r.Sent)
-		u.cpu.setNow(percent(r.CPU))
-		u.received.setNow(rate(r.Received))
-		u.sent.setNow(rate(r.Sent))
+		threads := ""
+		if m.info.Cores > 0 {
+			threads = fmt.Sprintf(i18n.T("%d threads"), m.info.Cores)
+		}
+		u.cpu.setNow(percent(r.CPU), threads)
+		u.net.setNow(rate(r.Received+r.Sent), "↓ "+view.Size(r.Received)+" · ↑ "+view.Size(r.Sent))
 	}
 	if p.section == secHome && time.Since(u.at) >= historyPoll {
 		u.refresh()
@@ -397,7 +404,7 @@ func factsHTML(large, small []fact) string {
 	b.WriteString(`</table><table cellspacing="0" cellpadding="3">`)
 	for _, r := range small {
 		if r.value != "" {
-			fmt.Fprintf(&b, `<tr><td style="color:gray">%s&nbsp;&nbsp;</td><td>%s</td></tr>`, html.EscapeString(r.label), lines(r.value))
+			fmt.Fprintf(&b, `<tr><td style="color:%s">%s&nbsp;&nbsp;</td><td>%s</td></tr>`, look.muted, html.EscapeString(r.label), lines(r.value))
 		}
 	}
 	b.WriteString("</table>")

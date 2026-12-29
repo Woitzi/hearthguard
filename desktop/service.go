@@ -32,6 +32,16 @@ type serviceFilter struct {
 	hide bool
 }
 
+// mark turns the sign of the state before a name (see view.Service) into a colored dot.
+func (r *row) mark(name string) string {
+	sign, rest, _ := strings.Cut(name, " ")
+	r.dot(map[string]string{"●": tileGreen, "✕": tileRed, "○": tileGray}[sign])
+	if r.line != nil {
+		r.line.SetStyleSheet(lineStyle("") + ".QFrame { margin-left: 34px; }")
+	}
+	return rest
+}
+
 func (a *app) serviceRows(page *qt.QVBoxLayout, id string, list []remote.Service, filter *serviceFilter, reload func()) {
 	if len(list) == 0 {
 		newSection(page, "", "").add("dialog-information", i18n.T("This PC does not use systemd, so its services cannot be shown."), "")
@@ -51,10 +61,11 @@ func (a *app) serviceRows(page *qt.QVBoxLayout, id string, list []remote.Service
 	for i, x := range list {
 		name, sub, state := view.Service(x)
 		r := (*row)(nil)
-		r = s.clickable("", name, sub, func() { a.popup(r, func(menu *qt.QMenu) { a.serviceMenu(menu, id, x, reload) }) })
+		r = s.more("", name, sub, func() { a.popup(r, func(menu *qt.QMenu) { a.serviceMenu(menu, id, x, reload) }) })
+		r.text.SetText(r.mark(name))
 		r.value.SetText(state)
 		if x.Failed {
-			r.value.SetStyleSheet("color: " + view.Blocked.Color() + ";")
+			r.value.SetStyleSheet("color: " + look.red + ";")
 		}
 		rows[i] = r
 	}
@@ -178,6 +189,28 @@ func (a *app) dockerRows(page *qt.QVBoxLayout, l *dockerList) {
 		newSection(page, "", "").add("dialog-information", i18n.T("There are no containers on this PC."), "")
 		return
 	}
+	running := containerIDs(l.all, remote.Container.Running)
+	state := plainLabel()
+	state.SetStyleSheet(gray)
+	state.SetText(fmt.Sprintf(i18n.T("%d containers running, %d stopped"), len(running), len(l.all)-len(running)))
+	top := qt.NewQHBoxLayout2()
+	top.SetContentsMargins(0, 0, 0, 14)
+	top.AddWidget2(state.QWidget, 1)
+	top.AddWidget(mainButton("edit-find", i18n.T("Search for updates"), "", l.search).QWidget)
+	page.AddLayout(top.QLayout)
+	if l.searched {
+		newer := containerIDs(l.all, func(c remote.Container) bool { return c.Newer })
+		icon, found, missing := "dialog-ok", i18n.T("All images are up to date"), ""
+		if len(newer) > 0 {
+			icon, found = "system-software-update", fmt.Sprintf(i18n.T("Newer versions found: %d"), len(newer))
+		} else if len(l.unknown) > 0 {
+			icon, found = "dialog-information", i18n.T("No newer versions found")
+		}
+		if len(l.unknown) > 0 {
+			missing = i18n.T("Could not be checked: ") + strings.Join(l.unknown, ", ")
+		}
+		newSection(page, "", "").add(icon, found, missing)
+	}
 	names, groups := view.Projects(l.all)
 	for _, name := range names {
 		list, note := groups[name], ""
@@ -190,49 +223,38 @@ func (a *app) dockerRows(page *qt.QVBoxLayout, l *dockerList) {
 		head.SetContentsMargins(14, 0, 4, 0)
 		label := plainLabel()
 		label.SetText(caption)
-		label.SetStyleSheet(gray)
+		label.SetStyleSheet(gray + captions)
 		head.AddWidget2(label.QWidget, 1)
 		if ids := containerIDs(list, remote.Container.Running); len(ids) > 0 && name != "" {
-			head.AddWidget(button("view-refresh", i18n.T("Restart"), "", func() { a.restartContainers(l, caption, ids) }).QWidget)
+			head.AddWidget(linkButton("system-reboot", i18n.T("Restart"), "", func() { a.restartContainers(l, caption, ids) }).QWidget)
 		}
 		if ids := containerIDs(list, renewable); len(ids) > 0 {
-			head.AddWidget(button("system-software-update", i18n.T("Update"), "", func() { a.updateContainers(l, caption, ids, false) }).QWidget)
+			head.AddWidget(linkButton("system-software-update", i18n.T("Update"), "", func() { a.updateContainers(l, caption, ids, false) }).QWidget)
 		}
 		page.AddLayout(head.QLayout)
 		s := newSection(page, "", note)
 		for _, c := range list {
 			title, sub, state, bad := view.Container(c, time.Now())
-			if c.Newer {
-				sub += " · " + i18n.T("newer version available")
-			}
 			r := (*row)(nil)
-			r = s.clickable("", title, sub, func() { a.popup(r, func(menu *qt.QMenu) { a.containerMenu(menu, l, c) }) })
+			r = s.more("", title, sub, func() { a.popup(r, func(menu *qt.QMenu) { a.containerMenu(menu, l, c) }) })
+			r.text.SetText(r.mark(title))
+			if c.Newer {
+				r.badge(i18n.T("New version"), look.link)
+			}
 			r.value.SetText(state)
 			if bad {
-				r.value.SetStyleSheet("color: " + view.Blocked.Color() + ";")
+				r.value.SetStyleSheet("color: " + look.red + ";")
 			}
-		}
-	}
-	found := ""
-	if l.searched {
-		newer := containerIDs(l.all, func(c remote.Container) bool { return c.Newer })
-		if found = i18n.T("All images are up to date"); len(newer) > 0 {
-			found = fmt.Sprintf(i18n.T("Newer versions found: %d"), len(newer))
-		} else if len(l.unknown) > 0 {
-			found = i18n.T("No newer versions found")
-		}
-		if len(l.unknown) > 0 {
-			found += "\n" + i18n.T("Could not be checked: ") + strings.Join(l.unknown, ", ")
 		}
 	}
 	s := newSection(page, i18n.T("All containers"), i18n.T("Updating fetches the newest image and makes the container again. What it stored in volumes or folders of the PC stays, everything else in it is lost. Some programs convert their data then and cannot go back, so please make a backup first. The old images stay on the PC."))
-	s.action("view-refresh", i18n.T("Search for updates"), found, l.search)
-	if ids := containerIDs(l.all, remote.Container.Running); len(ids) > 0 {
-		s.action("system-reboot", i18n.T("Restart all"), "", func() { a.restartContainers(l, i18n.T("All containers"), ids) })
+	if len(running) > 0 {
+		s.action("system-reboot", i18n.T("Restart all"), "", func() { a.restartContainers(l, i18n.T("All containers"), running) })
 	}
 	if ids := containerIDs(l.all, renewable); len(ids) > 0 {
 		s.action("system-software-update", i18n.T("Update all"), "", func() { a.updateContainers(l, i18n.T("All containers"), ids, false) })
 	}
+	s.box.SetVisible(s.count > 0)
 }
 
 func (a *app) containerMenu(menu *qt.QMenu, l *dockerList, c remote.Container) {

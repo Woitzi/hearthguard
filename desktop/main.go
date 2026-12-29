@@ -59,11 +59,16 @@ type app struct {
 	span      int             // of the graphs on the page of a PC, index of parent.Spans
 	prev      []parent.ChildView
 	syncing   bool
-	polling   bool                     // load is being queried right now
-	running   int                      // parent actions in the background
-	restoring int                      // of these: PCs being brought back
-	restart   bool                     // start again after quitting (new language)
-	pages     *qt.QStackedWidget       // a.scroll, page of a PC
+	polling   bool               // load is being queried right now
+	running   int                // parent actions in the background
+	restoring int                // of these: PCs being brought back
+	restart   bool               // start again after quitting (new language)
+	pages     *qt.QStackedWidget // a.scroll, page of a PC
+	bar       *qt.QStatusBar
+	sideBox   *qt.QFrame
+	recolor   func()                   // after a switch between light and dark
+	later     *qt.QTimer               // looks again whether that is possible
+	alarms    *qt.QLabel               // number of warnings in the list on the left
 	page      *pcPage                  // nil = a.place is shown
 	jobs      map[string]*job          // programs and updates being installed, by jobKey
 	screens   map[string]*screenWindow // open remote screens, by device
@@ -89,9 +94,9 @@ func main() {
 	flag.Parse()
 	sysLanguage := os.Getenv("LANGUAGE")
 	os.Setenv("LANGUAGE", i18n.Lang()) // the desktop theme (KDE) loads its own button texts
-	qt.NewQApplication(os.Args)
+	qApp := qt.NewQApplication(os.Args)
 	qt.QGuiApplication_SetQuitOnLastWindowClosed(false)
-	matchIcons()
+	startLook(qApp)
 	if i18n.Lang() == "de" { // standard buttons: Yes, Cancel, Close …
 		tr := qt.NewQTranslator()
 		dirs := []string{qt.QLibraryInfo_Path(qt.QLibraryInfo__TranslationsPath)}
@@ -170,9 +175,9 @@ func (a *app) build() {
 	a.win = qt.NewQMainWindow2()
 	a.win.SetWindowTitle(title)
 	a.win.SetWindowIcon(icon)
-	a.win.Resize(1080, 760)
+	a.win.Resize(1120, 800)
 	if a.shot != "" {
-		a.win.Resize(1080, 860) // docs/*.png
+		a.win.Resize(1120, 900) // docs/*.png
 	}
 
 	a.scroll = newScroll()
@@ -183,17 +188,28 @@ func (a *app) build() {
 	lay.SetContentsMargins(0, 0, 0, 0)
 	lay.SetSpacing(0)
 	lay.AddWidget(a.sidebar())
-	line := qt.NewQFrame2()
-	line.SetFrameShape(qt.QFrame__VLine)
-	line.SetFrameShadow(qt.QFrame__Sunken)
-	lay.AddWidget(line.QWidget)
-	lay.AddWidget2(a.pages.QWidget, 1)
+	a.bar = qt.NewQStatusBar2()
+	a.bar.SetSizeGripEnabled(false)
+	right := qt.NewQVBoxLayout2()
+	right.SetSpacing(0)
+	right.AddWidget2(a.pages.QWidget, 1)
+	right.AddWidget(a.bar.QWidget)
+	lay.AddLayout2(right.QLayout, 1)
 	a.win.SetCentralWidget(center)
 
+	a.later = qt.NewQTimer2(a.win.QObject)
+	a.later.SetSingleShot(true)
+	a.later.OnTimeout(a.followDesktop)
 	a.retry = qt.NewQTimer2(a.win.QObject)
 	a.retry.SetSingleShot(true)
 	a.retry.OnTimeout(a.render)
 
+	a.win.OnEvent(func(super func(*qt.QEvent) bool, ev *qt.QEvent) bool {
+		if ev.Type() == qt.QEvent__ThemeChange {
+			a.later.Start(0) // not in the middle of the event
+		}
+		return super(ev)
+	})
 	// closing the window = minimize to the system tray
 	a.win.OnCloseEvent(func(super func(*qt.QCloseEvent), ev *qt.QCloseEvent) {
 		if !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
@@ -245,12 +261,15 @@ func (a *app) build() {
 }
 
 func (a *app) showWindow() {
+	if !a.win.IsVisible() { // it is not told about a switch before it was shown once
+		a.followDesktop()
+	}
 	a.win.ShowNormal()
 	a.win.Raise()
 	a.win.ActivateWindow()
 }
 
-func (a *app) status(msg string, ms int) { a.win.StatusBar().ShowMessage2(msg, ms) }
+func (a *app) status(msg string, ms int) { a.bar.ShowMessage2(msg, ms) }
 
 // ── Background work ──
 
@@ -470,7 +489,7 @@ func (a *app) child(id string) (parent.ChildView, bool) {
 
 // button: button with icon (if the theme has it), text, tooltip and action.
 func button(icon, text, tip string, fn func()) *qt.QPushButton {
-	b := qt.NewQPushButton4(qt.QIcon_FromTheme(icon), text)
+	b := qt.NewQPushButton4(iconOf(icon), text)
 	if tip != "" {
 		b.SetToolTip(tip)
 	}

@@ -54,7 +54,7 @@ func (a *app) snapshotRows(page *qt.QVBoxLayout, id string, list []remote.System
 		snapshot := x.ID
 		when, sub := view.SystemSnapshot(x, a.h.Loc)
 		r := (*row)(nil)
-		r = s.clickable("camera-photo", when, sub, func() {
+		r = s.more("camera-photo", when, sub, func() {
 			a.popup(r, func(menu *qt.QMenu) { a.snapshotMenu(menu, id, snapshot, when, reload) })
 		})
 	}

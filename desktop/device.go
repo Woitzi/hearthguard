@@ -31,8 +31,8 @@ func cardFrame(name string, fn func()) *qt.QFrame {
 }
 
 func meterStyle(color string) string {
-	return `QProgressBar { border: none; border-radius: 3px; background: palette(midlight); }
-QProgressBar::chunk { border-radius: 3px; background: ` + color + `; }`
+	return `QProgressBar { border: none; border-radius: 2px; background: palette(mid); }
+QProgressBar::chunk { border-radius: 2px; background: ` + color + `; }`
 }
 
 func newMeter() meter {
@@ -40,10 +40,10 @@ func newMeter() meter {
 	lay := qt.NewQVBoxLayout(m.box)
 	lay.SetContentsMargins(0, 0, 0, 0)
 	lay.SetSpacing(4)
-	m.label.SetStyleSheet("color: gray; font-size: 8pt;")
+	m.label.SetStyleSheet(gray + " font-size: 8.5pt;")
 	m.bar.SetRange(0, 100)
 	m.bar.SetTextVisible(false)
-	m.bar.SetFixedHeight(6)
+	m.bar.SetFixedHeight(5)
 	m.bar.SetStyleSheet(meterStyle("palette(highlight)"))
 	for _, w := range []*qt.QWidget{m.label.QWidget, m.text.QWidget, m.bar.QWidget} {
 		lay.AddWidget(w)
@@ -57,13 +57,13 @@ func (m *meter) show(b view.LoadBar) {
 	m.bar.SetValue(b.Percent)
 	if full := b.Percent >= 90; full != m.full {
 		m.full = full
-		m.bar.SetStyleSheet(meterStyle(map[bool]string{true: view.Low.Color(), false: "palette(highlight)"}[full]))
+		m.bar.SetStyleSheet(meterStyle(map[bool]string{true: tileOrange, false: "palette(highlight)"}[full]))
 	}
 }
 
 // menuButton: button that opens a menu.
 func menuButton(icon, text, tip string) (*qt.QPushButton, *qt.QMenu) {
-	b := qt.NewQPushButton4(qt.QIcon_FromTheme(icon), text)
+	b := qt.NewQPushButton4(iconOf(icon), text)
 	b.SetToolTip(tip)
 	menu := qt.NewQMenu(b.QWidget)
 	b.SetMenu(menu)

@@ -14,10 +14,11 @@ const chartSpan = time.Minute
 type rgb struct{ r, g, b int }
 
 var (
-	blue   = rgb{98, 160, 234}
-	green  = rgb{46, 194, 126}
-	orange = rgb{230, 145, 56}
-	violet = rgb{170, 120, 220}
+	blue   = rgb{10, 132, 255}
+	green  = rgb{48, 177, 88}
+	orange = rgb{255, 149, 0}
+	violet = rgb{162, 89, 230}
+	indigo = rgb{94, 92, 230}
 )
 
 func (c rgb) color(alpha int) *qt.QColor {

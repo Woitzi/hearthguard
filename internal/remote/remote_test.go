@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Woitzi/hearthguard/internal/protocol"
 )
 
 // local: a "managed PC" that is a local shell with fake system programs. Every call of
@@ -183,5 +185,16 @@ func TestProbeHere(t *testing.T) {
 	st, _, err := pc.Probe(context.Background())
 	if err != nil || st.Hostname == "" || st.Load.MemTotal == 0 {
 		t.Errorf("%+v %v", st, err)
+	}
+}
+
+func TestMachineKind(t *testing.T) {
+	for _, c := range [][3]string{
+		{"10", "graphical.target", protocol.KindLaptop}, {"10", "multi-user.target", protocol.KindLaptop}, {"3", "graphical.target", ""},
+		{"3", "multi-user.target", protocol.KindServer}, {"23", "graphical.target", protocol.KindServer}, {"", "", ""},
+	} {
+		if got := machineKind(c[0], c[1]); got != c[2] {
+			t.Errorf("chassis %q, %q: %q, not %q", c[0], c[1], got, c[2])
+		}
 	}
 }

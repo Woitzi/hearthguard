@@ -41,7 +41,7 @@ func (c *appIcons) get(p catalog.App) *qt.QIcon {
 	if ic := c.known[key]; ic != nil {
 		return ic
 	}
-	ic := qt.QIcon_FromTheme("application-x-executable")
+	ic := qt.NewQIcon2(tilePicture("application-x-executable", "", 48))
 	if f := parent.IconFile(c.pc, p); f != "" {
 		if own := qt.NewQIcon4(f); len(own.AvailableSizes()) > 0 {
 			ic = own
@@ -62,7 +62,7 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	search.SetPlaceholderText(i18n.T("Search programs"))
 	search.SetClearButtonEnabled(true)
 	state := plainLabel()
-	state.SetStyleSheet("color: gray;")
+	state.SetStyleSheet(gray)
 	areas, tiles := qt.NewQListWidget2(), qt.NewQListWidget2()
 	areas.SetFixedWidth(180)
 	areas.SetFrameShape(qt.QFrame__NoFrame)
@@ -163,10 +163,10 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	})
 	tiles.VerticalScrollBar().OnValueChanged(func(int) { scrolled.Start(150) })
 
-	areas.AddItemWithItem(qt.NewQListWidgetItem3(qt.QIcon_FromTheme("view-calendar-upcoming"), i18n.T("New versions")))
-	areas.AddItemWithItem(qt.NewQListWidgetItem3(qt.QIcon_FromTheme("checkmark"), i18n.T("Installed")))
+	areas.AddItemWithItem(qt.NewQListWidgetItem3(tileIcon("view-calendar-upcoming", ""), i18n.T("New versions")))
+	areas.AddItemWithItem(qt.NewQListWidgetItem3(tileIcon("checkmark", ""), i18n.T("Installed")))
 	for _, s := range catalog.Sections {
-		areas.AddItemWithItem(qt.NewQListWidgetItem3(qt.QIcon_FromTheme(sectionIcons[s.ID]), sectionNames()[s.ID]))
+		areas.AddItemWithItem(qt.NewQListWidgetItem3(tileIcon(sectionIcons[s.ID], ""), sectionNames()[s.ID]))
 	}
 	areas.SetCurrentRow(0)
 
@@ -335,7 +335,7 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 		who = strings.TrimSpace(who + " ✓ " + i18n.T("verified"))
 	}
 	by.SetText(who)
-	by.SetStyleSheet("color: gray;")
+	by.SetStyleSheet(gray)
 	titles := qt.NewQVBoxLayout2()
 	titles.SetSpacing(2)
 	titles.AddWidget(name.QWidget)
@@ -390,7 +390,7 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	lay.AddLayout(head.QLayout)
 
 	info, text := plainLabel(), plainLabel()
-	info.SetStyleSheet("color: gray;")
+	info.SetStyleSheet(gray)
 	describe := func(x catalog.App) {
 		info.SetText(strings.Join(programFacts(x), "  ·  "))
 		text.SetText(strings.TrimSpace(x.Summary + "\n\n" + x.Description))

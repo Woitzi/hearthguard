@@ -37,7 +37,7 @@ func (a *app) backupRows(page *qt.QVBoxLayout, id string, list []parent.Backup, 
 		}
 		target, name := b.Target, b.Name
 		r := (*row)(nil)
-		r = s.clickable(icon, name, text, func() {
+		r = s.more(icon, name, text, func() {
 			a.popup(r, func(menu *qt.QMenu) { a.backupMenu(menu, id, target, name, whole, reload) })
 		})
 	}
@@ -242,7 +242,7 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 			sub += "\n" + state
 		}
 		r := (*row)(nil)
-		r = s.clickable("network-server", name, sub, func() {
+		r = s.more("network-server", name, sub, func() {
 			a.popup(r, func(menu *qt.QMenu) { a.targetActions(menu, id, name, hasKey, isBox, canClean) })
 		})
 		if n == 1 {

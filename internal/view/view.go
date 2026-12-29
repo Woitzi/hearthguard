@@ -102,14 +102,6 @@ type DeviceState struct {
 	Info     string // "Bazzite 45 · 120 of 476 GB free · …" or ""
 }
 
-// Dot: color of the dot behind the name.
-func (s DeviceState) Dot() string {
-	if s.Online {
-		return OK.Color()
-	}
-	return "#9e9e9e"
-}
-
 // Device describes a device.
 func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	var s DeviceState
@@ -185,16 +177,24 @@ func info(i *protocol.SysInfo) string {
 	if i.DiskTotal > 0 {
 		parts = append(parts, fmt.Sprintf(i18n.T("%d of %d GB free"), i.DiskFree/1e9, i.DiskTotal/1e9))
 	}
-	switch h := i.UptimeSeconds / 3600; {
-	case h >= 48:
-		parts = append(parts, fmt.Sprintf(i18n.T("running for %d days"), h/24))
-	case i.UptimeSeconds > 0:
-		parts = append(parts, fmt.Sprintf(i18n.T("running for %d h"), h))
+	if up := Uptime(i); up != "" {
+		parts = append(parts, up)
 	}
 	if i.RebootNeeded {
 		parts = append(parts, i18n.T("⟳ restart needed (update installed)"))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// Uptime: "running for 3 days", "" = not known.
+func Uptime(i *protocol.SysInfo) string {
+	switch h := i.UptimeSeconds / 3600; {
+	case h >= 48:
+		return fmt.Sprintf(i18n.T("running for %d days"), h/24)
+	case i.UptimeSeconds > 0:
+		return fmt.Sprintf(i18n.T("running for %d h"), h)
+	}
+	return ""
 }
 
 // Warning: what is wrong, and what helps.

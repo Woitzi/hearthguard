@@ -20,28 +20,37 @@ type spark struct {
 	frame  *qt.QFrame
 	area   *qt.QWidget
 	value  *qt.QLabel
-	kind   int // parent.HistCPU …
+	sub    *qt.QLabel // what belongs to the value, or the time under the mouse
+	color  string
+	kinds  []int // parent.HistCPU …; several are added up
 	format func(float64) string
 	top    float64 // value at the upper edge, 0 = follows the values
 	now    string  // the current value as text
+	about  string  // text of sub
 	points []parent.Point
 	span   parent.Span
 	until  time.Time // right edge
 	mouse  int       // x of the mouse, -1 = elsewhere
 }
 
-func newSpark(caption string, kind int, top float64, format func(float64) string, open func()) *spark {
-	s := &spark{frame: cardFrame(caption, open), area: qt.NewQWidget2(), value: plainLabel(), kind: kind, top: top, format: format, now: "–", mouse: -1}
+func newSpark(caption, color string, top float64, format func(float64) string, open func(), kinds ...int) *spark {
+	s := &spark{frame: cardFrame(caption, open), area: qt.NewQWidget2(), value: plainLabel(), sub: plainLabel(), color: color, kinds: kinds, top: top, format: format, now: "–", mouse: -1}
 	lay := qt.NewQVBoxLayout(s.frame.QWidget)
-	lay.SetContentsMargins(16, 12, 16, 12)
-	name := qt.NewQLabel3(caption)
-	name.SetStyleSheet("font-weight: 600;")
-	s.value.SetWordWrap(false)
-	head := qt.NewQHBoxLayout2()
-	head.AddWidget2(name.QWidget, 1)
-	head.AddWidget(s.value.QWidget)
-	lay.AddLayout(head.QLayout)
-	s.area.SetFixedHeight(72)
+	lay.SetContentsMargins(1, 11, 1, 1)
+	lay.SetSpacing(1)
+	name := plainLabel()
+	name.SetText(caption)
+	name.SetStyleSheet(small)
+	s.sub.SetStyleSheet(small)
+	s.value.SetStyleSheet("font-size: 15pt; font-weight: 600;")
+	for _, l := range []*qt.QLabel{name, s.value, s.sub} {
+		l.SetWordWrap(false)
+		l.SetSizePolicy2(qt.QSizePolicy__Ignored, qt.QSizePolicy__Fixed) // all tiles are equally wide
+		l.SetContentsMargins(13, 0, 8, 0)
+		lay.AddWidget(l.QWidget)
+	}
+	lay.AddSpacing(6)
+	s.area.SetFixedHeight(46)
 	s.area.SetMouseTracking(true)
 	s.area.OnPaintEvent(func(_ func(*qt.QPaintEvent), _ *qt.QPaintEvent) { s.paint() })
 	s.area.OnMouseMoveEvent(func(super func(*qt.QMouseEvent), ev *qt.QMouseEvent) {
@@ -62,7 +71,7 @@ func newSpark(caption string, kind int, top float64, format func(float64) string
 func (s *spark) set(points []parent.Point, span parent.Span) {
 	s.points = nil
 	for _, p := range points {
-		if p.V[s.kind] >= 0 {
+		if s.v(p) >= 0 {
 			s.points = append(s.points, p)
 		}
 	}
@@ -70,15 +79,26 @@ func (s *spark) set(points []parent.Point, span parent.Span) {
 	s.show()
 }
 
-func (s *spark) setNow(text string) {
-	s.now = text
+// v is the value of a point, negative = not measured.
+func (s *spark) v(p parent.Point) (sum float64) {
+	for _, k := range s.kinds {
+		if p.V[k] < 0 {
+			return -1
+		}
+		sum += p.V[k]
+	}
+	return sum
+}
+
+func (s *spark) setNow(text, about string) {
+	s.now, s.about = text, about
 	s.show()
 }
 
 // x of a point; the newest step ends at the right edge.
 func (s *spark) x(p parent.Point) float64 {
 	ago := s.until.Sub(time.Unix(p.At, 0).Add(s.span.Step))
-	return float64(s.area.Width()-4) * (1 - max(float64(ago), 0)/float64(s.span.Length))
+	return float64(s.area.Width()) * (1 - max(float64(ago), 0)/float64(s.span.Length))
 }
 
 // under returns the point under the mouse.
@@ -94,9 +114,11 @@ func (s *spark) under() (best parent.Point, ok bool) {
 
 func (s *spark) show() {
 	if p, ok := s.under(); ok {
-		s.value.SetText(s.when(p) + "  " + s.format(p.V[s.kind]))
+		s.value.SetText(s.format(s.v(p)))
+		s.sub.SetText(s.when(p))
 	} else {
 		s.value.SetText(s.now)
+		s.sub.SetText(s.about)
 	}
 	s.area.Update()
 }
@@ -114,26 +136,33 @@ func (s *spark) when(p parent.Point) string {
 }
 
 func (s *spark) paint() {
-	ink := func(alpha int) *qt.QColor { return ink(s.area, alpha) }
+	color := func(alpha int) *qt.QColor {
+		c := qt.NewQColor6(s.color)
+		c.GoGC()
+		c.SetAlpha(alpha)
+		return c
+	}
 	p := qt.NewQPainter2(s.area.QPaintDevice)
 	defer p.Delete()
 	defer p.End()
 	p.SetRenderHint(qt.QPainter__Antialiasing)
-	w, h := s.area.Width(), s.area.Height()-6
-	p.SetPen(ink(50))
-	p.DrawLine2(0, h, w, h)
+	w, h := s.area.Width(), s.area.Height()
+	corners := qt.NewQPainterPath() // the graph ends where the tile does
+	defer corners.Delete()
+	corners.AddRoundedRect2(0, -20, float64(w), float64(h+20), 11, 11)
+	p.SetClipPath(corners)
 	top := s.top
 	if top == 0 {
 		top = 1024 // bytes per second; less is only noise
 		for _, pt := range s.points {
-			top = max(top, pt.V[s.kind])
+			top = max(top, s.v(pt))
 		}
 	}
-	y := func(pt parent.Point) float64 { return 4 + float64(h-4)*(1-min(pt.V[s.kind]/top, 1)) }
-	pen := qt.NewQPen3(ink(150))
-	pen.SetWidthF(1.6)
+	y := func(pt parent.Point) float64 { return 4 + float64(h-6)*(1-min(s.v(pt)/top, 1)) }
+	pen := qt.NewQPen3(color(255))
+	pen.SetWidthF(1.8)
 	defer pen.Delete()
-	fillBrush := qt.NewQBrush3(ink(24))
+	fillBrush := qt.NewQBrush3(color(40))
 	defer fillBrush.Delete()
 	// the points in pieces: where nothing was measured there is no line
 	for from := 0; from < len(s.points); {
@@ -162,10 +191,10 @@ func (s *spark) paint() {
 		fill.Delete()
 	}
 	if pt, ok := s.under(); ok {
-		p.SetPen(ink(110))
+		p.SetPen(color(150))
 		p.DrawLine2(int(s.x(pt)), 0, int(s.x(pt)), h)
 		p.SetPenWithStyle(qt.NoPen)
-		dot := qt.NewQBrush3(ink(255))
+		dot := qt.NewQBrush3(color(255))
 		p.SetBrush(dot)
 		p.DrawEllipse2(int(s.x(pt))-3, int(y(pt))-3, 7, 7)
 		dot.Delete()
@@ -174,24 +203,21 @@ func (s *spark) paint() {
 
 // usage: all tiles of a PC and the choice of the span.
 type usage struct {
-	cpu, memory, received, sent, disk, gpu *spark
-	refresh                                func()    // reads the history again
-	at                                     time.Time // of the last time
+	cpu, memory, net, disk, gpu *spark
+	refresh                     func()    // reads the history again
+	at                          time.Time // of the last time
 }
 
-func (u *usage) all() []*spark {
-	return []*spark{u.cpu, u.memory, u.received, u.sent, u.disk, u.gpu}
-}
+func (u *usage) all() []*spark { return []*spark{u.cpu, u.memory, u.gpu, u.disk, u.net} }
 
 func (a *app) usageTiles(page *qt.QVBoxLayout, id string, open func(section int)) *usage {
 	to := func(section int) func() { return func() { open(section) } }
 	u := &usage{
-		cpu:      newSpark(i18n.T("CPU"), parent.HistCPU, 100, percent, to(secCPU)),
-		memory:   newSpark(i18n.T("Memory"), parent.HistMemory, 100, percent, to(secMemory)),
-		received: newSpark(i18n.T("Receiving")+" ↓", parent.HistReceived, 0, rate, to(secNetwork)),
-		sent:     newSpark(i18n.T("Sending")+" ↑", parent.HistSent, 0, rate, to(secNetwork)),
-		disk:     newSpark(i18n.T("Storage"), parent.HistDisk, 100, percent, to(secStorage)),
-		gpu:      newSpark(i18n.T("Graphics card"), parent.HistGPU, 100, percent, to(secGPU)),
+		cpu:    newSpark(i18n.T("CPU"), tileBlue, 100, percent, to(secCPU), parent.HistCPU),
+		memory: newSpark(i18n.T("Memory"), tileGreen, 100, percent, to(secMemory), parent.HistMemory),
+		gpu:    newSpark(i18n.T("Graphics card"), tileIndigo, 100, percent, to(secGPU), parent.HistGPU),
+		disk:   newSpark(i18n.T("Storage"), tileOrange, 100, percent, to(secStorage), parent.HistDisk),
+		net:    newSpark(i18n.T("Network"), tilePurple, 0, rate, to(secNetwork), parent.HistReceived, parent.HistSent),
 	}
 	u.refresh = func() {
 		u.at = time.Now()
@@ -203,12 +229,12 @@ func (a *app) usageTiles(page *qt.QVBoxLayout, id string, open func(section int)
 
 	// like the segments of a switch
 	choice := qt.NewQFrame2()
-	choice.SetStyleSheet(`.QFrame { background: palette(midlight); border: none; border-radius: 8px; }
-QPushButton { border: 1px solid transparent; border-radius: 6px; padding: 5px 12px; background: transparent; }
-QPushButton:checked { background: palette(base); font-weight: 600; }
+	choice.SetStyleSheet(`.QFrame { background: palette(mid); border: none; border-radius: 8px; }
+QPushButton { border: 1px solid transparent; border-radius: 6px; padding: 3px 11px; background: transparent; font-size: 9pt; }
+QPushButton:checked { background: palette(button); font-weight: 600; }
 QPushButton:focus { border-color: palette(highlight); }`)
 	row := qt.NewQHBoxLayout(choice.QWidget)
-	row.SetContentsMargins(3, 3, 3, 3)
+	row.SetContentsMargins(2, 2, 2, 2)
 	row.SetSpacing(2)
 	group := qt.NewQButtonGroup2(choice.QObject)
 	for i, text := range []string{i18n.T("10 minutes"), i18n.T("24 hours"), i18n.T("7 days"), i18n.T("30 days")} { // parent.Spans
@@ -222,23 +248,21 @@ QPushButton:focus { border-color: palette(highlight); }`)
 		group.AddButton(b.QAbstractButton)
 		row.AddWidget(b.QWidget)
 	}
-	middle := qt.NewQHBoxLayout2()
-	middle.AddStretch()
-	middle.AddWidget(choice.QWidget)
-	middle.AddStretch()
-	page.AddLayout(middle.QLayout)
-	page.AddSpacing(6)
-	for _, pair := range [][2]*spark{{u.cpu, u.memory}, {u.received, u.sent}, {u.gpu, u.disk}} {
-		line := qt.NewQHBoxLayout2()
-		line.SetSpacing(10)
-		line.AddWidget2(pair[0].frame.QWidget, 1)
-		line.AddWidget2(pair[1].frame.QWidget, 1)
-		page.AddLayout(line.QLayout)
-		page.AddSpacing(6)
+	head, caption := qt.NewQHBoxLayout2(), qt.NewQLabel3(i18n.T("Usage"))
+	head.SetContentsMargins(14, 0, 0, 3)
+	caption.SetStyleSheet(gray + captions)
+	head.AddWidget2(caption.QWidget, 1)
+	head.AddWidget(choice.QWidget)
+	page.AddLayout(head.QLayout)
+	line := qt.NewQHBoxLayout2()
+	line.SetSpacing(10)
+	for _, s := range u.all() {
+		line.AddWidget2(s.frame.QWidget, 1)
 	}
-	// without a graphics card that reports something the storage has the whole line
+	page.AddLayout(line.QLayout)
+	// only for a graphics card that reports something
 	u.gpu.frame.SetVisible(slices.ContainsFunc(a.h.History(id, len(parent.Spans)-1), func(p parent.Point) bool { return p.V[parent.HistGPU] >= 0 }))
-	page.AddSpacing(8)
+	page.AddSpacing(14)
 	u.refresh()
 	return u
 }

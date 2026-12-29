@@ -121,6 +121,15 @@ type Status struct {
 	Containers int  `json:"containers,omitempty"`
 }
 
+// Version of Hearthguard, the app and the agent.
+const Version = "0.12.0"
+
+// Kinds of PCs, "" = an ordinary one.
+const (
+	KindLaptop = "laptop"
+	KindServer = "server"
+)
+
 // SysInfo: overview of the PC.
 type SysInfo struct {
 	OS            string   `json:"os,omitempty"`
@@ -130,6 +139,7 @@ type SysInfo struct {
 	DiskTotal     uint64   `json:"disk_total,omitempty"`
 	UptimeSeconds int64    `json:"uptime_seconds,omitempty"`
 	RebootNeeded  bool     `json:"reboot_needed,omitempty"` // an update waits for a restart
+	Kind          string   `json:"kind,omitempty"`          // KindLaptop …
 }
 
 // KeepDays: how long daily values are kept (agent and main app).

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,8 +14,26 @@ import (
 
 // The page with the warnings of all PCs.
 
-// warningsText: the entry in the list on the left, with the number of warnings.
-func (a *app) warningsText() string {
+// addAlarms puts the number of warnings beside their entry in the list on the left.
+func (a *app) addAlarms(row int) {
+	w := qt.NewQWidget2()
+	w.SetAttribute(qt.WA_TransparentForMouseEvents)
+	a.alarms = plainLabel()
+	a.alarms.SetWordWrap(false)
+	a.alarms.SetStyleSheet("color: white; background: " + tileRed + "; border-radius: 8px; padding: 1px 6px; font-size: 8.5pt; font-weight: 600;")
+	lay := qt.NewQHBoxLayout(w)
+	lay.SetContentsMargins(0, 0, 9, 0)
+	lay.AddStretch()
+	lay.AddWidget3(a.alarms.QWidget, 0, qt.AlignVCenter)
+	a.side.SetItemWidget(a.side.Item(row), w)
+	a.markWarnings()
+}
+
+// markWarnings refreshes the number in the list on the left.
+func (a *app) markWarnings() {
+	if a.alarms == nil {
+		return
+	}
 	n := 0
 	for _, c := range a.prev {
 		for _, d := range c.Devices {
@@ -24,21 +41,8 @@ func (a *app) warningsText() string {
 			n += len(active)
 		}
 	}
-	if n == 0 {
-		return i18n.T("Warnings")
-	}
-	return fmt.Sprintf("%s (%d)", i18n.T("Warnings"), n)
-}
-
-// markWarnings refreshes the number in the list on the left.
-func (a *app) markWarnings() {
-	i := slices.IndexFunc(a.places, func(p *place) bool { return p != nil && p.area == atWarnings })
-	if i < 0 {
-		return
-	}
-	if text := a.warningsText(); a.side.Item(i).Text() != text {
-		a.side.Item(i).SetText(text)
-	}
+	a.alarms.SetText(fmt.Sprint(n))
+	a.alarms.SetVisible(n > 0)
 }
 
 // warningsKey changes with what the page shows.
@@ -88,7 +92,7 @@ func (a *app) warningsPage(page *qt.QVBoxLayout) {
 		newSection(page, "", note).add("dialog-ok", i18n.T("No warnings"), "")
 	} else {
 		l := plainLabel()
-		l.SetStyleSheet(gray)
+		l.SetStyleSheet(small)
 		l.SetContentsMargins(14, 0, 14, 14)
 		l.SetText(note)
 		page.AddWidget(l.QWidget)

@@ -46,7 +46,7 @@ func (a *app) runGroup(devices []parent.DeviceView, act groupAction) {
 		if open {
 			rows[id].SetText(1, text)
 			rows[id].SetToolTip(1, plain(text))
-			rows[id].SetIcon(1, qt.QIcon_FromTheme(icon))
+			rows[id].SetIcon(1, iconOf(icon))
 		}
 	}
 	jobs := map[string]*job{}

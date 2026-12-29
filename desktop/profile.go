@@ -175,7 +175,7 @@ func (a *app) addProgramDialog(p parent.Profile) {
 		search := qt.NewQLineEdit2()
 		search.SetPlaceholderText(i18n.T("Search programs"))
 		state, list := plainLabel(), qt.NewQListWidget2()
-		state.SetStyleSheet("color: gray;")
+		state.SetStyleSheet(gray)
 		list.SetAlternatingRowColors(true)
 		list.SetWordWrap(true)
 		have := map[string]bool{}
@@ -351,7 +351,7 @@ func (a *app) profileButton(x catalog.App) *qt.QPushButton {
 			menu.AddActionWithText(strings.ReplaceAll(p.Name, "&", "&&")).OnTriggered(func() { put(p.ID, p.Name) })
 		}
 		menu.AddSeparator()
-		menu.AddAction2(qt.QIcon_FromTheme("list-add"), i18n.T("New …")).OnTriggered(func() {
+		menu.AddAction2(iconOf("list-add"), i18n.T("New …")).OnTriggered(func() {
 			if id, ok := a.newProfile(); ok {
 				put(id, i18n.T("Program profile"))
 			}

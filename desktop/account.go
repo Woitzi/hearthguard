@@ -32,11 +32,11 @@ func (a *app) accountRows(page *qt.QVBoxLayout, id string, accounts []remote.Acc
 	for _, acc := range accounts {
 		name, sub, state := view.Account(acc)
 		r := (*row)(nil)
-		r = s.clickable("user-identity", name, sub, func() {
+		r = s.more("user-identity", name, sub, func() {
 			a.popup(r, func(menu *qt.QMenu) { a.accountMenu(menu, id, acc, reload) })
 		})
 		r.value.SetText(state)
-		r.value.SetStyleSheet("color: " + view.Blocked.Color() + ";")
+		r.value.SetStyleSheet("color: " + look.red + ";")
 	}
 	s = newSection(page, "", "")
 	s.action("list-add-user", i18n.T("New account …"), "", func() { a.newAccount(id, reload) })
