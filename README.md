@@ -259,6 +259,30 @@ restic -r REPOSITORY restore latest --target ./restored
 
 </details>
 
+### Delete old backups (rest-server)
+
+Without this, the server keeps every backup. Once it is set up, these stay: **everything of the last 7 days**, then the last backup of each week for **4 weeks** and of each month
+for **6 months**, and **all backups with a name**. The backups of the whole PC count separately.
+
+The PCs still cannot delete anything. That takes a **second rest-server** for the same folder, whose password only your main PC knows:
+
+```sh
+docker run -d --name rest-server-delete --restart unless-stopped -p 8001:8000 -v /path/for/backups:/data \
+  -e PASSWORD_FILE=/data/.htpasswd-delete -e OPTIONS="--private-repos" restic/rest-server
+docker exec -it rest-server-delete create_user hearthguard     # same user, but a DIFFERENT password
+```
+
+On Unraid, add a second container like the first one: a free host port, the **same** host path, `OPTIONS` with only `--private-repos`, and one more variable
+`PASSWORD_FILE` with the value `/data/.htpasswd-delete`. Then `create_user hearthguard` in the console of this container.
+
+Then in Hearthguard: *Settings* → *Backup destinations* → click the destination → *Delete old backups …*. Enter the address of the second server and its password.
+Hearthguard first **shows what would be deleted** and asks. After that it happens every week while Hearthguard is running on your main PC.
+
+- Hearthguard refuses a login that the PCs could use as well.
+- Backups that malicious software adds with an old date do not push out the real ones: what counts is when your main PC first saw a backup.
+- Still, whoever controls a PC for months fills its backups with their own data. Make a backup with a name now and then, those are never deleted.
+- With SFTP, Nextcloud and S3, Hearthguard does not delete old backups yet.
+
 ### Back up a whole PC and bring it back
 
 Page of the PC → *Backup* → click the destination → *Save the whole PC as well …*. In addition to the home folders, the system, programs and settings are then

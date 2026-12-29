@@ -101,3 +101,31 @@ func BringBack(name string, s remote.Snapshot, d remote.LiveDisk, loc *time.Loca
 func BroughtBack() string {
 	return i18n.T("The PC is back. Please shut down the live system, remove the stick and start the PC.")
 }
+
+// CleanRules says which backups stay.
+func CleanRules() string {
+	return fmt.Sprintf(i18n.T("These stay: everything of the last %d days, then the last backup of each week for %d weeks and of each month for %d months, and all backups with a name. The backups of the whole PC count separately."),
+		parent.KeepDays, parent.KeepWeeks, parent.KeepMonths)
+}
+
+// CleanPlan lists what would be deleted, for each PC.
+func CleanPlan(list []parent.CleanPC, loc *time.Location) (out []string) {
+	for _, p := range list {
+		out = append(out, fmt.Sprintf(i18n.T("%s: %d of %d backups are deleted"), p.Name, len(p.Drop), p.All))
+		for _, s := range p.Drop {
+			out = append(out, "    "+Snapshot(s, loc))
+		}
+	}
+	return out
+}
+
+// CleanState says whether old backups are deleted there, "" = nobody has set it up.
+func CleanState(t parent.BackupTarget) string {
+	switch {
+	case t.CleanError != "":
+		return i18n.T("Old backups could not be deleted:") + " " + t.CleanError
+	case t.Clean:
+		return i18n.T("Old backups are deleted every week.")
+	}
+	return ""
+}

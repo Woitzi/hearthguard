@@ -310,6 +310,9 @@ func (a *app) syncNow() {
 			mainthread.Start(a.render)
 		}
 		a.checkWarnings()
+		ctx, cancel = context.WithTimeout(context.Background(), parent.CleanTime)
+		defer cancel()
+		a.h.CleanDue(ctx) // does nothing if one is still running
 	}()
 }
 

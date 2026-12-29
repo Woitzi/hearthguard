@@ -125,6 +125,9 @@ func (r Repo) Location() string {
 	return r.rest(url.User(r.User))
 }
 
+// login is Location with the password, for a rest-server.
+func (r Repo) login() string { return r.rest(url.UserPassword(r.User, r.Password)) }
+
 func (r Repo) rest(login *url.Userinfo) string {
 	u, err := url.Parse(r.Address)
 	if err != nil {
@@ -153,9 +156,7 @@ func (r Repo) settings() (string, error) {
 	set := func(name, value string) { vars = append(vars, [2]string{name, value}) }
 	switch r.Kind {
 	case KindREST:
-		if r.User != "" {
-			set("RESTIC_REPOSITORY", r.rest(url.UserPassword(r.User, r.Password)))
-		}
+		set("RESTIC_REPOSITORY", r.login())
 	case KindSFTP:
 		if err := CheckBackupUser(r.Kind, r.User); err != nil {
 			return "", err
@@ -239,6 +240,20 @@ said() { r=$?; [ $r = 0 ] || [ ! -s "$log" ] || cat "$log" >&2; rm -f "$log"; re
 rs() { "$restic" ${HG_OPTION:+-o "$HG_OPTION"} "$@"; said; }
 `
 
+// unlockOld removes the locks that a power cut left behind. restic renews those of a running
+// program every few minutes. "restic unlock" alone goes by the name of the PC and the process,
+// so it would also remove the lock of another PC with the same name.
+const unlockOld = `unlock_old() {
+  old=
+  for l in $(rs list locks --no-lock -q 2>/dev/null | grep -xE '[0-9a-f]{64}'); do
+    t=$(rs cat lock "$l" --no-lock 2>/dev/null | sed -n 's/.*"time": *"\([^"]*\)".*/\1/p')
+    [ -n "$t" ] && t=$(date -d "$t" +%s) && [ $(($(date +%s) - t)) -gt 2400 ] || return 0
+    old=1
+  done
+  [ -z "$old" ] || rs unlock
+}
+`
+
 // useRestic: every script below gets the settings as the first line of its input.
 var useRestic = findRestic + `IFS= read -r conf
 set -a; eval "$(printf '%s' "$conf" | base64 -d)"; set +a
@@ -263,14 +278,22 @@ find_tools
 `
 }
 
-// installTools ends with an error that plainError knows.
-var installTools = detect + `as_root() { "$@"; }
-fetch() { # URL, file, amd64 sum, arm64 sum, name; leaves the file in $tmp
+const (
+	fetchTool = `fetch() { # URL, file, amd64 sum, arm64 sum, name; leaves the file in $tmp
   case $(uname -m) in x86_64) arch=amd64 sum=$3 ;; aarch64) arch=arm64 sum=$4 ;; esac
   tmp=$(mktemp -d) || exit 1
   curl -fsSL --max-time 300 -o "$tmp/f" "$1$arch$2" && [ "$(sha256sum < "$tmp/f" | cut -d' ' -f1)" = "$sum" ]
 }
-own() { # program in $tmp, where it goes
+`
+	// leaves the program in $tmp/p
+	fetchRestic = `  fetch ` + resticURL + ` .bz2 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef &&
+    bunzip2 -c "$tmp/f" > "$tmp/p"
+`
+)
+
+// installTools ends with an error that plainError knows.
+var installTools = detect + `as_root() { "$@"; }
+` + fetchTool + `own() { # program in $tmp, where it goes
   [ -s "$1" ] && mkdir -p /usr/local/bin && chmod 755 "$1" && mv "$1" "$2" && { ! command -v restorecon >/dev/null || restorecon "$2"; }; r=$?
   rm -rf "$tmp"; return $r
 }
@@ -279,9 +302,7 @@ if ! [ -x "$restic" ]; then
 if ! [ -x "$restic" ]; then
   command -v curl >/dev/null || {
 ` + packages("curl", "curl") + `  }
-  fetch ` + resticURL + ` .bz2 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef &&
-    bunzip2 -c "$tmp/f" > "$tmp/p"
-  own "$tmp/p" "$restic" || { echo @no-restic >&2; exit 1; }
+` + fetchRestic + `  own "$tmp/p" "$restic" || { echo @no-restic >&2; exit 1; }
 fi
 if [ "$HG_TOOL" = ssh ] && ! command -v ssh >/dev/null; then
 ` + packages("openssh-client", "openssh-clients") + `  command -v ssh >/dev/null || { echo @no-ssh >&2; exit 1; }

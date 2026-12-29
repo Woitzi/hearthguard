@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
@@ -36,6 +37,11 @@ type BackupTarget struct {
 	// for the snapshots of a Hetzner Storage Box. Stays on this PC: with it, the snapshots
 	// that protect the backups can be deleted.
 	HetznerToken string `json:"hetzner_token,omitempty"`
+	// for deleting old backups, see clean.go. Stays on this PC as well.
+	CleanAddress  string `json:"clean_address,omitempty"`
+	CleanPassword string `json:"clean_password,omitempty"`
+	Clean         bool   `json:"clean,omitempty"`       // every week
+	CleanError    string `json:"clean_error,omitempty"` // of the last time
 	// PCs by device ID. They stay when a PC is removed: its backups are still there, and
 	// nobody can read them without the key.
 	PCs map[string]BackupPC `json:"pcs,omitempty"`
@@ -47,6 +53,11 @@ type BackupPC struct {
 	Key    string    `json:"key"`
 	On     bool      `json:"on,omitempty"`
 	Since  time.Time `json:"since,omitzero"` // switched on
+
+	Cleaned time.Time `json:"cleaned,omitzero"` // old backups deleted; zero = not finished
+	// when this PC looked for backups to delete, and when each of them had arrived
+	Looked  time.Time            `json:"looked,omitzero"`
+	Arrived map[string]time.Time `json:"arrived,omitempty"`
 }
 
 func (t BackupTarget) repo(id string) remote.Repo {
@@ -146,6 +157,10 @@ func (h *Household) SaveBackupTarget(t BackupTarget) (string, error) {
 		}
 		if o.Kind != t.Kind {
 			return errors.New("the kind of a destination cannot be changed")
+		}
+		// the PCs get the new one; without --append-only it was the same all along
+		if o.CleanPassword != "" && t.Password == o.CleanPassword && o.CleanAddress != o.Address {
+			return errSamePassword
 		}
 		t.PCs = o.PCs
 		*o = t
@@ -371,6 +386,11 @@ func (h *Household) Restore(ctx context.Context, id, target, source, snapshot, a
 	if err != nil {
 		return "", err
 	}
+	f, err := h.holdBackups(syscall.LOCK_SH)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
 	err = h.on(id, func(pc remote.PC, pw string) (err error) {
 		folder, err = pc.Restore(ctx, pw, repo, snapshot, account, file)
 		return err

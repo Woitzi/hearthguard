@@ -259,6 +259,30 @@ restic -r REPOSITORY restore latest --target ./wiederhergestellt
 
 </details>
 
+### Alte Sicherungen löschen (rest-server)
+
+Ohne das behält der Server jede Sicherung. Ist es eingerichtet, bleiben: **alles aus den letzten 7 Tagen**, danach die letzte Sicherung jeder Woche für **4 Wochen** und jedes Monats
+für **6 Monate**, dazu **alle Sicherungen mit Namen**. Die Sicherungen des ganzen PCs zählen getrennt.
+
+Die PCs können weiterhin nichts löschen. Dafür braucht es einen **zweiten rest-server** für denselben Ordner, dessen Passwort nur Ihr Haupt-PC kennt:
+
+```sh
+docker run -d --name rest-server-delete --restart unless-stopped -p 8001:8000 -v /pfad/für/sicherungen:/data \
+  -e PASSWORD_FILE=/data/.htpasswd-delete -e OPTIONS="--private-repos" restic/rest-server
+docker exec -it rest-server-delete create_user hearthguard     # derselbe Benutzer, aber ein ANDERES Passwort
+```
+
+Unter Unraid legen Sie einen zweiten Container wie den ersten an: ein freier Host Port, **derselbe** Host Path, `OPTIONS` nur mit `--private-repos` und eine weitere Variable
+`PASSWORD_FILE` mit dem Wert `/data/.htpasswd-delete`. Danach `create_user hearthguard` in der Konsole dieses Containers.
+
+Dann in Hearthguard: *Einstellungen* → *Sicherungsziele* → auf das Ziel klicken → *Alte Sicherungen löschen …*. Dort die Adresse des zweiten Servers und sein Passwort eintragen.
+Hearthguard **zeigt zuerst, was gelöscht würde**, und fragt nach. Danach passiert es jede Woche, solange Hearthguard auf Ihrem Haupt-PC läuft.
+
+- Einen Zugang, den auch die PCs benutzen könnten, lehnt Hearthguard ab.
+- Sicherungen, die Schadsoftware mit einem alten Datum anlegt, verdrängen die echten nicht: Es zählt, wann Ihr Haupt-PC eine Sicherung zum ersten Mal gesehen hat.
+- Wer einen PC monatelang beherrscht, füllt dessen Sicherungen trotzdem mit eigenen Daten. Machen Sie ab und zu eine Sicherung mit Namen, die wird nie gelöscht.
+- Bei SFTP, Nextcloud und S3 löscht Hearthguard noch keine alten Sicherungen.
+
 ### Ganzen PC sichern und zurückspielen
 
 Seite des PCs → *Sicherung* → auf das Ziel klicken → *Auch den ganzen PC sichern …*. Zusätzlich zu den Benutzerordnern kommen dann täglich System, Programme

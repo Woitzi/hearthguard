@@ -128,6 +128,8 @@ type Household struct {
 	checks     map[string]nextCheck     // see CheckWarnings
 	checking   sync.Mutex               // one check at a time
 	histFiles  sync.Mutex               // held while writing or deleting them; before mu
+	cleaning   sync.Mutex               // held while old backups are deleted; before mu
+	cleanPause time.Time                // no attempt before; guarded by cleaning
 	iconLocks  sync.Map                 // device ID → *sync.Mutex
 	pc         func(d Device) remote.PC // nil = real ssh; replaced in tests
 }

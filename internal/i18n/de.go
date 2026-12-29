@@ -77,6 +77,8 @@ var de = map[string]string{
   hearthguard system-snapshots DEVICE     show the snapshots of the system (btrfs only)
   hearthguard system-snapshot DEVICE [NAME] | system-snapshot-delete DEVICE ID  make or delete one
   hearthguard system-back DEVICE ID       go back to a snapshot and restart
+  hearthguard clean-login TARGET ADDRESS  rest-server: enter the login that may delete old backups
+  hearthguard clean-on TARGET [yes] | clean-off TARGET  delete old backups every week; without "yes" it only shows which
   hearthguard box-token TARGET            enter the API token of Hetzner, for snapshots of a Storage Box
   hearthguard box-snapshots TARGET | box-snapshot TARGET [NAME]  show the snapshots or make one
   hearthguard backup DEVICE               show how the backups are going
@@ -139,6 +141,8 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard system-snapshots-zeigen GERÄT  Snapshots des Systems zeigen (nur mit btrfs)
   hearthguard system-snapshot-neu GERÄT [NAME] | system-snapshot-weg GERÄT ID  anlegen oder löschen
   hearthguard system-zurueck GERÄT ID     zu einem Snapshot zurückkehren und neu starten
+  hearthguard aufraeumen-zugang ZIEL ADRESSE  rest-server: Zugang eingeben, der alte Sicherungen löschen darf
+  hearthguard aufraeumen-an ZIEL [ja] | aufraeumen-aus ZIEL  alte Sicherungen jede Woche löschen; ohne „ja“ nur zeigen, welche
   hearthguard box-schluessel ZIEL         API-Token von Hetzner eingeben, für Snapshots einer Storage Box
   hearthguard box-snapshots-zeigen ZIEL | box-snapshot-neu ZIEL [NAME]  Snapshots zeigen oder anlegen
   hearthguard sicherung GERÄT             zeigen, wie es um die Sicherungen steht
@@ -1037,6 +1041,32 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Press Enter to close this window.": "Zum Schließen dieses Fensters Enter drücken.",
 	"This PC has a different SSH key than the last time. If it was set up again, connect it once more with a code. Otherwise something else may be answering at its address.": "Dieser PC hat einen anderen SSH-Schlüssel als beim letzten Mal. Falls er neu eingerichtet wurde, verbinden Sie ihn noch einmal per Code. Sonst antwortet unter seiner Adresse vielleicht etwas anderes.",
 	"The PC is back, only its SSH key could not be recorded on this PC: %w":                                                                                                   "Der PC ist zurück, nur sein SSH-Schlüssel ließ sich auf diesem PC nicht eintragen: %w",
+	"The PCs know this password, so malicious software there could delete the backups. Please choose a different one for deleting.":                                           "Dieses Passwort kennen auch die PCs, Schadsoftware dort könnte die Sicherungen also löschen. Bitte wählen Sie zum Löschen ein anderes.",
+	"Backups are being brought back or deleted right now. Please try again later.":                                                                                            "Gerade werden Sicherungen zurückgespielt oder gelöscht. Bitte versuchen Sie es später noch einmal.",
+	"The login for deleting is missing.":                       "Der Zugang zum Löschen fehlt.",
+	"Old backups can only be deleted on a rest-server so far.": "Alte Sicherungen lassen sich bisher nur auf einem rest-server löschen.",
+	"Nothing can be deleted at this address either: that server runs with --append-only. Deleting needs the second one without it.":                                                                          "Auch unter dieser Adresse lässt sich nichts löschen: Der Server dort läuft mit --append-only. Zum Löschen braucht es den zweiten ohne diese Option.",
+	"This does not seem to be a rest-server (answer %d).":                                                                                                                                                    "Das scheint kein rest-server zu sein (Antwort %d).",
+	"The password of the PCs works at this address, too, so malicious software there could delete the backups. The second server needs a password file of its own.":                                          "Unter dieser Adresse gilt auch das Passwort der PCs, Schadsoftware dort könnte die Sicherungen also löschen. Der zweite Server braucht eine eigene Passwortdatei.",
+	"Something else is working with these backups right now. Please try again later.":                                                                                                                        "Mit diesen Sicherungen arbeitet gerade etwas anderes. Bitte versuchen Sie es später noch einmal.",
+	"These stay: everything of the last %d days, then the last backup of each week for %d weeks and of each month for %d months, and all backups with a name. The backups of the whole PC count separately.": "Es bleiben: alles aus den letzten %d Tagen, danach die letzte Sicherung jeder Woche für %d Wochen und jedes Monats für %d Monate, dazu alle Sicherungen mit Namen. Die Sicherungen des ganzen PCs zählen getrennt.",
+	"%s: %d of %d backups are deleted":                              "%s: %d von %d Sicherungen werden gelöscht",
+	"Old backups could not be deleted:":                             "Alte Sicherungen ließen sich nicht löschen:",
+	"Old backups are deleted every week.":                           "Alte Sicherungen werden jede Woche gelöscht.",
+	"To delete them and do so every week from now on, add \"yes\".": "Um sie zu löschen, auch künftig jede Woche, hängen Sie „ja“ an.",
+	"There are no backups yet.":                                     "Es gibt noch keine Sicherungen.",
+	"Delete old backups …":                                          "Alte Sicherungen löschen …",
+	"Login for deleting":                                            "Zugang zum Löschen",
+	"The PCs cannot delete backups, and it stays that way. Deleting needs a second rest-server for the same folder, without --append-only and with a password of its own for the user \"%s\". The guide in the README shows how to set it up. The password stays on this PC, the managed PCs never get it.": "Die PCs können keine Sicherungen löschen, und so bleibt es auch. Zum Löschen braucht es einen zweiten rest-server für denselben Ordner, ohne --append-only und mit einem eigenen Passwort für den Benutzer „%s“. Wie das geht, steht in der Anleitung (README). Das Passwort bleibt auf diesem PC, die verwalteten PCs bekommen es nie.",
+	"Check the login":           "Zugang prüfen",
+	"Look for old backups":      "Alte Sicherungen suchen",
+	"Old backups on \"%s\"":     "Alte Sicherungen auf „%s“",
+	"Delete now":                "Jetzt löschen",
+	"Delete now and every week": "Jetzt und jede Woche löschen",
+	"No longer every week":      "Nicht mehr jede Woche",
+	"Change login …":            "Zugang ändern …",
+	"Delete old backups":        "Alte Sicherungen löschen",
+	"Delete the old backups on \"%s\" now, and from now on every week while Hearthguard is running? Nobody can bring them back.": "Die alten Sicherungen auf „%s“ jetzt löschen, und künftig jede Woche, solange Hearthguard läuft? Niemand kann sie zurückholen.",
 	"Address of this PC: ": "Adresse dieses PCs: ",
 	"Done: this PC is managed by \"%s\" now.\n\nHearthguard is not needed on this PC any more, you can close it.": "Fertig: Diesen PC verwaltet jetzt „%s“.\n\nHearthguard wird auf diesem PC nicht mehr gebraucht, Sie können es schließen.",
 }

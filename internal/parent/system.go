@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/remote"
@@ -77,6 +78,11 @@ func (h *Household) RestoreSystem(ctx context.Context, l *LiveSystem, target, so
 	if err != nil {
 		return err
 	}
+	f, err := h.holdBackups(syscall.LOCK_SH)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	pc := l.pc
 	pc.Live = live
 	keys, err := pc.RestoreSystem(ctx, l.password, repo, snapshot, disk)

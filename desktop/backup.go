@@ -236,10 +236,14 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 				n++
 			}
 		}
-		id, name, hasKey, isBox := t.ID, t.Name, t.SSHPublic != "", t.IsStorageBox()
+		id, name, hasKey, isBox, canClean := t.ID, t.Name, t.SSHPublic != "", t.IsStorageBox(), t.CanClean()
+		sub := t.Address
+		if state := view.CleanState(t); state != "" {
+			sub += "\n" + state
+		}
 		r := (*row)(nil)
-		r = s.clickable("network-server", name, t.Address, func() {
-			a.popup(r, func(menu *qt.QMenu) { a.targetActions(menu, id, name, hasKey, isBox) })
+		r = s.clickable("network-server", name, sub, func() {
+			a.popup(r, func(menu *qt.QMenu) { a.targetActions(menu, id, name, hasKey, isBox, canClean) })
 		})
 		if n == 1 {
 			r.value.SetText("1 PC")
@@ -255,7 +259,7 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 	s.action("computer", i18n.T("Bring back a whole PC …"), "", func() { a.bringBack() })
 }
 
-func (a *app) targetActions(menu *qt.QMenu, id, name string, hasKey, isBox bool) {
+func (a *app) targetActions(menu *qt.QMenu, id, name string, hasKey, isBox, canClean bool) {
 	with := func(fn func(t parent.BackupTarget)) func() { // looked up only then, see targetMenu
 		return func() {
 			for _, t := range a.h.BackupTargets() {
@@ -267,6 +271,9 @@ func (a *app) targetActions(menu *qt.QMenu, id, name string, hasKey, isBox bool)
 	}
 	if isBox {
 		menuItem(menu, "camera-photo", i18n.T("Snapshots of the Storage Box …"), func() { a.boxSnapshots(id) })
+	}
+	if canClean {
+		menuItem(menu, "edit-clear-history", i18n.T("Delete old backups …"), with(a.cleanTarget))
 	}
 	menuItem(menu, "dialog-password", i18n.T("Show recovery data"), with(func(t parent.BackupTarget) {
 		a.showText(t.Name, "", t.Recovery())

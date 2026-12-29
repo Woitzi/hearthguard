@@ -124,3 +124,29 @@ func TestRestoreRefuses(t *testing.T) {
 		t.Error(log())
 	}
 }
+
+// Only locks that nobody renews any more may go, whatever the name of the PC is.
+func TestUnlockOld(t *testing.T) {
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, x := range []struct{ locks, a, b, want string }{
+		{"", "", "", ""},
+		{a, "1 minute ago", "", ""},
+		{a, "2 hours ago", "", "unlock"},
+		{a + " " + b, "2 hours ago", "1 minute ago", ""},
+		{a, "", "", ""}, // gone meanwhile
+	} {
+		out, err := exec.Command("sh", "-c", unlockOld+`rs() {
+  case "$1 $2 $3" in
+  "list locks "*) printf '%s\n' `+x.locks+` ;;
+  "cat lock `+a+`") at='`+x.a+`' ;;
+  "cat lock `+b+`") at='`+x.b+`' ;;
+  *) echo "$1" ;;
+  esac
+  [ "$1" != cat ] || [ -z "$at" ] || printf '{\n  "time": "%s",\n  "exclusive": true\n}\n' "$(date -d "$at" +%Y-%m-%dT%H:%M:%S.%N%:z)"
+}
+unlock_old`).CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != x.want {
+			t.Errorf("%+v: %s %v", x, out, err)
+		}
+	}
+}

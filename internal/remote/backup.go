@@ -2,7 +2,6 @@ package remote
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"path"
 	"regexp"
@@ -28,7 +27,7 @@ const backupRun = `#!/bin/sh
 # Hearthguard: backs up the home folders, see /etc/systemd/system/hearthguard-backup@.timer
 LC_ALL=C.UTF-8 RESTIC_PROGRESS_FPS=0.02
 export LC_ALL RESTIC_PROGRESS_FPS
-` + findRestic + people + systemPlan + `
+` + findRestic + unlockOld + people + systemPlan + `
 state=` + backupState + `/$1
 set -a; . "` + backupDir + `/$1/env" || exit 1; set +a
 prepare
@@ -65,8 +64,12 @@ save() {
   chmod 644 "$state.new" && mv "$state.new" "$state"
 }
 attempt() {
-  out=$({ rs backup --json --one-file-system "$@" 2>"$errors"; echo $?; } | tail -n 2)
-  rc=$(printf '%s\n' "$out" | tail -n 1)
+  for locked in 1 2 3 4 5 6 7 8 9 10 11 12 13; do # an hour, for the main PC to delete old ones
+    out=$({ rs backup --json --one-file-system "$@" 2>"$errors"; echo $?; } | tail -n 2)
+    rc=$(printf '%s\n' "$out" | tail -n 1)
+    grep -q 'already locked' "$errors" && [ $locked != 13 ] || break
+    sleep 300; unlock_old >/dev/null 2>&1
+  done
 }
 while :; do
   name=$(cat "$named" 2>/dev/null)
@@ -175,6 +178,7 @@ func plainError(text string) string {
 		{"does not match the signature you provided", i18n.T("The backup server refused the user or the password.")},
 		{"The specified key does not exist", i18n.T("There is no backup yet.")},
 		{"401 Unauthorized", i18n.T("The backup server refused the user or the password.")},
+		{"already locked", i18n.T("Something else is working with these backups right now. Please try again later.")},
 		{"config file already exists", i18n.T("There are backups of this PC on the server already, made with a different key.")},
 		{"@timeout", i18n.T("The backup server does not answer at this address.")},
 		{"connection refused", i18n.T("The backup server does not answer at this address.")},
@@ -336,12 +340,7 @@ func (p PC) Snapshots(ctx context.Context, password string, repo Repo) ([]Snapsh
 	if err != nil {
 		return nil, err
 	}
-	var list []Snapshot
-	if err := json.Unmarshal([]byte(out), &list); err != nil {
-		return nil, err
-	}
-	slices.SortFunc(list, func(a, b Snapshot) int { return b.Time.Compare(a.Time) })
-	return list, nil
+	return parseSnapshots(out)
 }
 
 var snapshotID = regexp.MustCompile(`^[0-9a-f]{8,64}$`)

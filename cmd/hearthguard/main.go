@@ -56,6 +56,8 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard system-snapshots DEVICE     show the snapshots of the system (btrfs only)
   hearthguard system-snapshot DEVICE [NAME] | system-snapshot-delete DEVICE ID  make or delete one
   hearthguard system-back DEVICE ID       go back to a snapshot and restart
+  hearthguard clean-login TARGET ADDRESS  rest-server: enter the login that may delete old backups
+  hearthguard clean-on TARGET [yes] | clean-off TARGET  delete old backups every week; without "yes" it only shows which
   hearthguard box-token TARGET            enter the API token of Hetzner, for snapshots of a Storage Box
   hearthguard box-snapshots TARGET | box-snapshot TARGET [NAME]  show the snapshots or make one
   hearthguard backup DEVICE               show how the backups are going
@@ -111,6 +113,7 @@ var german = map[string]string{
 	"sicherungen": "backups", "sicherungsziel": "backup-target", "sicherungsziel-weg": "backup-target-remove", "sicherung": "backup", "sicherung-an": "backup-on", "sicherung-aus": "backup-off", "vollsicherung-an": "system-backup-on", "vollsicherung-aus": "system-backup-off", "pc-zurueckspielen": "bring-back",
 	"sicherung-jetzt": "backup-now", "sicherungsstaende": "snapshots", "wiederherstellen": "restore",
 	"system-snapshots-zeigen": "system-snapshots", "system-snapshot-neu": "system-snapshot", "system-snapshot-weg": "system-snapshot-delete", "system-zurueck": "system-back",
+	"aufraeumen-zugang": "clean-login", "aufraeumen-an": "clean-on", "aufraeumen-aus": "clean-off",
 	"box-schluessel": "box-token", "box-snapshots-zeigen": "box-snapshots", "box-snapshot-neu": "box-snapshot",
 	"verbinden": "connect", "koppeln": "pair", "code-zeigen": "show-code", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
@@ -220,11 +223,14 @@ func run(cmdline []string) error {
 	}
 	limit := time.Minute
 	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "pair", "backup-on", "system-backup-on", "snapshots",
-		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot"}, cmd) {
+		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login"}, cmd) {
 		limit = parent.LongAction
 	}
 	if cmd == "restore" || cmd == "bring-back" {
 		limit = parent.RestoreTime
+	}
+	if cmd == "clean-on" {
+		limit = parent.CleanTime
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer func() { cancel() }()
@@ -712,6 +718,39 @@ func run(cmdline []string) error {
 			fmt.Println(view.BoxSnapshot(s, h.Loc))
 		}
 		return nil
+	case "clean-login", "clean-on", "clean-off":
+		target, err := backupTarget(1)
+		if err != nil {
+			return err
+		}
+		switch {
+		case cmd == "clean-off":
+			return h.SetClean(target, false)
+		case cmd == "clean-login":
+			address, err := a.at(2)
+			if err != nil {
+				return err
+			}
+			password, err := readHidden(i18n.T("Password:") + " ")
+			if err != nil {
+				return err
+			}
+			return h.SetCleanLogin(ctx, target, address, password)
+		case len(a) > 2 && (a[2] == "yes" || a[2] == "ja"):
+			if err := h.SetClean(target, true); err != nil {
+				return err
+			}
+			return h.Clean(ctx, target)
+		}
+		list, err := h.CleanPlan(ctx, target)
+		fmt.Println(view.CleanRules())
+		for _, l := range view.CleanPlan(list, h.Loc) {
+			fmt.Println(l)
+		}
+		if err == nil {
+			fmt.Println(i18n.T("To delete them and do so every week from now on, add \"yes\"."))
+		}
+		return err
 	case "backup":
 		return withDevice(func(id string) error {
 			list, err := h.Backups(ctx, id)
