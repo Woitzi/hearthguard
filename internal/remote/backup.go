@@ -2,10 +2,8 @@ package remote
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -20,101 +18,22 @@ import (
 // Backups of the home folders with restic (encrypted, only changes are transferred). The PC
 // does them by itself every day; this PC only sets that up and reads how it went.
 
-// Repo is where one PC keeps its backups: a folder on a rest-server.
-type Repo struct {
-	ID             string // of the destination, also the name of the settings on the PC
-	Address        string // http(s)://host:port
-	User, Password string // of the server
-	Folder         string // of the PC
-	Key            string // encrypts the backups; without it they are lost
-}
-
-var backupID = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
-
-// CheckBackupServer returns the address in the form Repo needs.
-func CheckBackupServer(address string) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(address))
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New(i18n.T("The address must look like http://192.168.1.10:8000"))
-	}
-	return strings.TrimRight(u.String(), "/"), nil
-}
-
-// settings for restic as shell variables, base64 in one line.
-func (r Repo) settings() (string, error) {
-	u, err := url.Parse(r.Address)
-	if err != nil {
-		return "", err
-	}
-	if !backupID.MatchString(r.ID) || r.Folder == "" || r.Key == "" || strings.ContainsFunc(r.Key, unicode.IsControl) {
-		return "", errors.New("invalid backup settings")
-	}
-	if r.User != "" {
-		u.User = url.UserPassword(r.User, r.Password)
-	}
-	u = u.JoinPath(r.User, r.Folder) // a user may only write below a folder with their name
-	return base64.StdEncoding.EncodeToString([]byte("RESTIC_REPOSITORY=" + Quote("rest:"+u.String()+"/") + "\nRESTIC_PASSWORD=" + Quote(r.Key) + "\n")), nil
-}
-
 const (
 	backupDir   = "/etc/hearthguard-backup"
 	backupState = "/var/lib/hearthguard-backup"
-	resticOwn   = "/usr/local/bin/hearthguard-restic"
-	// for PCs whose system has no package of it, e.g. Bazzite
-	resticURL = "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_"
 )
-
-// findRestic sets restic. Versions before 0.14 cannot read what newer ones write.
-const findRestic = `PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin; export PATH
-find_restic() {
-  restic=$(command -v restic) && "$restic" version 2>/dev/null | grep -qE '^restic (0\.(1[4-9]|[2-9][0-9])|[1-9])' || restic=` + resticOwn + `
-}
-find_restic
-`
-
-// useRestic: every script below gets the settings as the first line of its input.
-const useRestic = findRestic + `umask 077
-IFS= read -r conf
-XDG_CACHE_HOME=/var/cache/hearthguard-backup; export XDG_CACHE_HOME; mkdir -p $XDG_CACHE_HOME
-# newer versions of restic keep trying for a quarter of an hour, but somebody is waiting here
-exec 3>&2
-soon() { timeout 45 "$@"; r=$?; [ $r != 124 ] || { echo @timeout >&3; exit 1; }; return $r; }
-load() { set -a; eval "$(printf '%s' "$conf" | base64 -d)"; set +a; }
-`
-
-// installRestic ends with an error that backupError knows. The package comes from a unit of
-// its own, so that it is not installed halfway if the connection breaks.
-var installRestic = detect + `as_root() { "$@"; }
-if ! [ -x "$restic" ]; then
-  case $pm in
-  apt) ( ` + job("sh -c "+Quote("export DEBIAN_FRONTEND=noninteractive; "+apt+"update; "+apt+"--no-remove install restic")) + ` ) ;;
-  dnf) ( ` + job("dnf -y install restic") + ` ) ;;
-  esac
-  find_restic
-fi
-if ! [ -x "$restic" ]; then
-  case $(uname -m) in
-  x86_64) arch=amd64 sum=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 ;;
-  aarch64) arch=arm64 sum=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef ;;
-  esac
-  tmp=$(mktemp -d) || exit 1
-  curl -fsSL --max-time 300 -o "$tmp/r.bz2" ` + resticURL + `$arch.bz2 &&
-    [ "$(sha256sum < "$tmp/r.bz2" | cut -d' ' -f1)" = "$sum" ] && bunzip2 "$tmp/r.bz2" && chmod 755 "$tmp/r" && mkdir -p /usr/local/bin && mv "$tmp/r" "$restic"; rc=$?
-  rm -rf "$tmp"
-  [ $rc = 0 ] || { echo @no-restic >&2; exit 1; }
-  ! command -v restorecon >/dev/null || restorecon "$restic"
-fi
-`
 
 // backupRun is the daily backup: run ID. What it leaves in backupState is all others see.
 const backupRun = `#!/bin/sh
 # Hearthguard: backs up the home folders, see /etc/systemd/system/hearthguard-backup@.timer
-LC_ALL=C.UTF-8 XDG_CACHE_HOME=/var/cache/hearthguard-backup RESTIC_PROGRESS_FPS=0.02
-export LC_ALL XDG_CACHE_HOME RESTIC_PROGRESS_FPS
+LC_ALL=C.UTF-8 RESTIC_PROGRESS_FPS=0.02
+export LC_ALL RESTIC_PROGRESS_FPS
 ` + findRestic + people + `
 state=` + backupState + `/$1
 set -a; . "` + backupDir + `/$1/env" || exit 1; set +a
-mkdir -p "$XDG_CACHE_HOME" ` + backupState + `; chmod 755 ` + backupState + `
+prepare
+named=` + backupDir + `/$1/name
+mkdir -p ` + backupState + `; chmod 755 ` + backupState + `
 errors=$(mktemp) || exit 1
 trap 'rm -f "$errors"' EXIT
 # What lies directly in /home, and every home folder, one by one: restic stays on the file
@@ -145,13 +64,19 @@ save() {
   } > "$state.new"
   chmod 644 "$state.new" && mv "$state.new" "$state"
 }
-for wait in 60 300 0; do # just woken up, the network may still be missing
-  out=$({ "$restic" backup --json --one-file-system --exclude-caches --exclude-file ` + backupDir + `/exclude -- "$@" 2>"$errors"; echo $?; } | tail -n 2)
-  rc=$(printf '%s\n' "$out" | tail -n 1)
-  cat "$errors" >&2
-  save
-  case $rc in 0|3) break ;; esac
-  sleep $wait
+while :; do
+  name=$(cat "$named" 2>/dev/null)
+  for wait in 60 300 0; do # just woken up, the network may still be missing
+    out=$({ rs backup --json --one-file-system --exclude-caches --exclude-file ` + backupDir + `/exclude ${name:+"--tag=$name"} -- "$@" 2>"$errors"; echo $?; } | tail -n 2)
+    rc=$(printf '%s\n' "$out" | tail -n 1)
+    cat "$errors" >&2
+    save
+    case $rc in 0|3) break ;; esac
+    sleep $wait
+  done
+  case $rc in 0|3) ;; *) break ;; esac # the next backup gets the name
+  [ "$(cat "$named" 2>/dev/null)" != "$name" ] || rm -f "$named"
+  [ -e "$named" ] || break # somebody asked for another one in the meantime
 done
 exit 0 # a failure is in the state; a failed service would be reported a second time
 `
@@ -210,13 +135,17 @@ func (p PC) backup(ctx context.Context, password string, repo Repo, script strin
 
 // StartBackup sets up the daily backup and starts the first one, which goes on by itself.
 func (p PC) StartBackup(ctx context.Context, password string, repo Repo) error {
-	_, err := p.backup(ctx, password, repo, useRestic+installRestic+`load
-# look first whether it is there: a new one must not cover up a wrong key
-if ! soon "$restic" --no-lock cat config >/dev/null 2>&1; then soon "$restic" init >/dev/null || exit 1; fi
+	_, err := p.backup(ctx, password, repo, useRestic+`# look first whether it is there: a new one must not cover up a wrong key
+why=$(timeout 45 "$restic" ${HG_OPTION:+-o "$HG_OPTION"} --no-lock cat config 2>&1 >/dev/null); rc=$?
+[ $rc != 124 ] || { printf '%s\n@timeout\n' "$why" >&2; exit 1; } # it tried again and again, the reason is in there
+[ $rc = 0 ] || soon init >/dev/null || exit 1
+# Whoever syncs this Nextcloud folder to a PC must not back it up again: restic leaves out
+# folders with this file. Only in the folder of this PC, others may contain documents.
+[ -z "$HG_REMOTE" ] || printf 'Signature: 8a477f597d28d172789f06886806bc55\n' | timeout 45 "$rclone" rcat "$HG_REMOTE/CACHEDIR.TAG"
 d=`+backupDir+`; s=/etc/systemd/system/hearthguard-backup@
 mkdir -p $d/"$1" && chmod 755 $d || exit 1 # which destinations there are is no secret, the settings are
 printf '%s' "$conf" | base64 -d > $d/"$1"/env &&
-printf '%s' "$2" > $d/run && printf '%s' "$3" > $d/exclude &&
+printf '%s' "$2" | put $d/run 644 && printf '%s' "$3" | put $d/exclude 644 &&
 printf '%s' "$4" > ${s}.service && printf '%s' "$5" > ${s}.timer && chmod 644 ${s}.service ${s}.timer || exit 1
 ! command -v restorecon >/dev/null || restorecon -R $d ${s}.service ${s}.timer
 systemctl daemon-reload && systemctl -q enable --now "hearthguard-backup@$1.timer" && systemctl start --no-block "hearthguard-backup@$1.service"`,
@@ -228,10 +157,20 @@ systemctl daemon-reload && systemctl -q enable --now "hearthguard-backup@$1.time
 func plainError(text string) string {
 	for _, x := range [][2]string{
 		{"@no-restic", i18n.T("restic, the program for the backup, could not be downloaded")},
+		{"@no-rclone", i18n.T("rclone, the program for the connection to Nextcloud, could not be downloaded")},
+		{"@no-ssh", i18n.T("the program ssh is missing on this PC and could not be installed")},
+		{"HOST IDENTIFICATION HAS CHANGED", i18n.T("The backup server has a different key than before. If that is intended, delete /var/cache/hearthguard-backup/known_hosts on the PC.")},
+		{"Permission denied (", i18n.T("The backup server refused the user or the password.")}, // of ssh
+		{"NoSuchBucket", i18n.T("This bucket does not exist.")},
+		{"InvalidAccessKeyId", i18n.T("The backup server refused the user or the password.")},
+		{"SignatureDoesNotMatch", i18n.T("The backup server refused the user or the password.")},
+		{"does not match the signature you provided", i18n.T("The backup server refused the user or the password.")},
+		{"The specified key does not exist", i18n.T("There is no backup yet.")},
 		{"401 Unauthorized", i18n.T("The backup server refused the user or the password.")},
 		{"config file already exists", i18n.T("There are backups of this PC on the server already, made with a different key.")},
 		{"@timeout", i18n.T("The backup server does not answer at this address.")},
 		{"connection refused", i18n.T("The backup server does not answer at this address.")},
+		{"Could not resolve hostname", i18n.T("The backup server does not answer at this address.")},
 		{"no such host", i18n.T("The backup server does not answer at this address.")},
 	} {
 		if strings.Contains(text, x[0]) {
@@ -248,19 +187,36 @@ func (p PC) StopBackup(ctx context.Context, password, id string) error {
 	}
 	_, err := p.root(ctx, password, `as_root sh -c 'd=`+backupDir+`; s=/etc/systemd/system/hearthguard-backup@
 if [ -e $s.timer ]; then systemctl -q disable --now "hearthguard-backup@$1.timer"; systemctl stop "hearthguard-backup@$1.service"; fi
-rm -rf "$d/$1" "`+backupState+`/$1"
+rm -rf "$d/$1" "`+backupState+`/$1" "`+backupCache+`/key-$1"
 for x in $d/*/env; do [ ! -e "$x" ] || exit 0; done # there is another destination
-rm -rf $d `+backupState+` /var/cache/hearthguard-backup; rm -f $s.service $s.timer `+resticOwn+`
+rm -rf $d `+backupState+` `+backupCache+`; rm -f $s.service $s.timer `+resticOwn+` `+rcloneOwn+`
 systemctl daemon-reload' sh `+id)
 	return err
 }
 
-// BackupNow starts a backup; its result is in the state later.
-func (p PC) BackupNow(ctx context.Context, password, id string) error {
+// CheckBackupName: a name for a backup, "" = none.
+func CheckBackupName(name string) (string, error) {
+	name = strings.Join(strings.Fields(strings.ReplaceAll(name, ",", " ")), " ") // restic takes a comma for the next name
+	if strings.ContainsFunc(name, unicode.IsControl) || len(name) > 100 {
+		return "", errors.New(i18n.T("the name is too long or contains invalid characters"))
+	}
+	return name, nil
+}
+
+// BackupNow starts a backup, with a name to find it again if there is one; its result is in
+// the state later. A PC that was set up by an older version gets the current script.
+func (p PC) BackupNow(ctx context.Context, password, id, name string) error {
+	name, err := CheckBackupName(name)
+	if err != nil {
+		return err
+	}
 	if !backupID.MatchString(id) {
 		return errors.New("invalid backup settings")
 	}
-	_, err := p.root(ctx, password, "as_root systemctl start --no-block hearthguard-backup@"+id+".service")
+	_, err = p.root(ctx, password, "as_root sh -c "+Quote(`umask 077; d=`+backupDir+`; [ -e "$d/$1/env" ] || exit 1
+printf '%s' "$3" > $d/run.new && chmod 644 $d/run.new && mv $d/run.new $d/run || exit 1
+[ -z "$2" ] || printf '%s\n' "$2" > "$d/$1/name" || exit 1
+systemctl start --no-block "hearthguard-backup@$1.service"`)+" sh "+id+" "+Quote(name)+" "+Quote(backupRun))
 	return err
 }
 
@@ -329,11 +285,15 @@ func parseBackups(text string) (out []BackupState) {
 type Snapshot struct {
 	ID   string    `json:"id"`
 	Time time.Time `json:"time"`
+	Tags []string  `json:"tags"`
 }
+
+// Name is the one from BackupNow, or "".
+func (s Snapshot) Name() string { return strings.Join(s.Tags, ", ") }
 
 // Snapshots lists the backups in a repository, the newest first. It may belong to another PC.
 func (p PC) Snapshots(ctx context.Context, password string, repo Repo) ([]Snapshot, error) {
-	out, err := p.backup(ctx, password, repo, useRestic+installRestic+`load; soon "$restic" snapshots --no-lock --json`)
+	out, err := p.backup(ctx, password, repo, useRestic+`soon snapshots --no-lock --json`)
 	if err != nil {
 		return nil, err
 	}
@@ -361,18 +321,16 @@ func (p PC) Restore(ctx context.Context, password string, repo Repo, snapshot, a
 	pattern := regexp.MustCompile(`[\\*?\[]`).ReplaceAllString(file, `\$0`)
 	// First into a folder only root can enter: the user could redirect one in their home
 	// while root writes to it.
-	out, err := p.backup(ctx, password, repo, useRestic+installRestic+`load
-home=$(getent passwd "$2" | cut -d: -f6); home=$(readlink -f "$home") && [ -d "$home" ] && [ "$home" != / ] || { echo "$2: no home folder" >&2; exit 1; }
+	out, err := p.backup(ctx, password, repo, useRestic+`home=$(getent passwd "$2" | cut -d: -f6); home=$(readlink -f "$home") && [ -d "$home" ] && [ "$home" != / ] || { echo "$2: no home folder" >&2; exit 1; }
 stage=$(mktemp -d "${home%/*}/.hearthguard-restore-XXXXXX") || exit 1
-trap 'rm -rf "$stage"' EXIT
-trap 'exit 1' HUP INT TERM
+trap 'rm -rf "$stage"; forget' EXIT
 in= # where the account was in the backup: atomic systems have /var/home
-there=$("$restic" ls --no-lock "$1" "$home" "/home/$2" "/var/home/$2" 2>/dev/null | grep -xF -e "$home" -e "/home/$2" -e "/var/home/$2")
+there=$(rs ls --no-lock "$1" "$home" "/home/$2" "/var/home/$2" 2>/dev/null | grep -xF -e "$home" -e "/home/$2" -e "/var/home/$2")
 for h in "$home" "/home/$2" "/var/home/$2"; do
   if printf '%s\n' "$there" | grep -qxF -e "$h"; then in=$h; break; fi
 done
 [ -n "$in" ] || { echo "$6" >&2; exit 1; }
-why=$("$restic" restore --no-lock "$1" --target "$stage" --include "$in$4" 2>&1); rc=$?
+why=$(rs restore --no-lock "$1" --target "$stage" --include "$in$4" 2>&1); rc=$?
 [ $rc = 0 ] || [ -e "$stage$in$3" ] || { printf '%s\n' "$why" | tail -n 15 >&2; exit 1; }
 [ -e "$stage$in$3" ] || [ -L "$stage$in$3" ] || { echo "$7" >&2; exit 1; }
 new="$home/$5 $(date '+%Y-%m-%d %H-%M-%S')"

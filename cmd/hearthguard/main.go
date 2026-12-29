@@ -48,10 +48,11 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard account-password DEVICE ACCOUNT  set a new password and show it
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
+      [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
   hearthguard backup-target-remove NAME   forget a destination and its keys
   hearthguard backup DEVICE               show how the backups are going
   hearthguard backup-on DEVICE TARGET | backup-off DEVICE TARGET  back up the home folders daily
-  hearthguard backup-now DEVICE TARGET    back up right away
+  hearthguard backup-now DEVICE TARGET [NAME]  back up right away, NAME helps to find it again
   hearthguard snapshots DEVICE TARGET     show the backups on the server
   hearthguard restore DEVICE TARGET BACKUP|latest ACCOUNT [FILE]  into a new folder in the home folder
   hearthguard update-group GROUP          install updates on all PCs of a group
@@ -597,7 +598,20 @@ func run(cmdline []string) error {
 		if err != nil {
 			return err
 		}
-		_, err = h.SaveBackupTarget(parent.BackupTarget{Name: a[1], Address: a[2], User: a[3], Password: pw})
+		t := parent.BackupTarget{Name: a[1], Address: a[2], User: a[3], Password: pw}
+		if len(a) > 4 && a[4] != "rest" {
+			t.Kind = a[4]
+			if !slices.Contains(remote.Kinds, t.Kind) {
+				return fmt.Errorf(i18n.T("unknown kind \"%s\": rest, sftp, nextcloud or s3"), t.Kind)
+			}
+			t.Path = strings.Join(a[5:], " ")
+		}
+		id, err := h.SaveBackupTarget(t)
+		for _, t := range h.BackupTargets() {
+			if t.ID == id && t.SSHPublic != "" {
+				fmt.Println(i18n.T("Please enter this SSH key at the server:") + "\n" + t.SSHPublic)
+			}
+		}
 		return err
 	case "backup-target-remove":
 		target, err := backupTarget(1)
@@ -629,12 +643,12 @@ func run(cmdline []string) error {
 			case "backup-off":
 				return h.StopBackup(ctx, id, target)
 			case "backup-now":
-				return h.BackupNow(ctx, id, target)
+				return h.BackupNow(ctx, id, target, strings.Join(a[3:], " "))
 			}
 			if cmd == "snapshots" {
 				list, err := h.Snapshots(ctx, id, target, id)
 				for _, s := range list {
-					fmt.Println(s.ID[:8], s.Time.In(h.Loc).Format("2006-01-02 15:04"))
+					fmt.Println(s.ID[:8], s.Time.In(h.Loc).Format("2006-01-02 15:04"), s.Name())
 				}
 				return err
 			}

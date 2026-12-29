@@ -101,3 +101,28 @@ func TestBackupWarnings(t *testing.T) {
 		t.Error("not remembered", w)
 	}
 }
+
+func TestBackupTargetSSHKey(t *testing.T) {
+	h, _ := Open(filepath.Join(t.TempDir(), "h.json"), time.Local, noAgent{t})
+	id, err := h.SaveBackupTarget(BackupTarget{Kind: remote.KindSFTP, Name: "Box", Address: "u1.your-storagebox.de", Path: "hg", User: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := h.BackupTargets()[0]
+	if !strings.Contains(x.SSHKey, "PRIVATE KEY") || !strings.HasPrefix(x.SSHPublic, "ssh-ed25519 ") || !strings.Contains(x.Recovery(), x.SSHKey) {
+		t.Errorf("%+v", x)
+	}
+	key := x.SSHKey
+	x.Name = "Box 2"
+	if _, err := h.SaveBackupTarget(x); err != nil || h.BackupTargets()[0].SSHKey != key {
+		t.Error("the key changed", err)
+	}
+	x.Password = "pw"
+	if _, err := h.SaveBackupTarget(x); err != nil || h.BackupTargets()[0].SSHKey != "" {
+		t.Error("the key is still there", err)
+	}
+	x.Kind = remote.KindS3
+	if _, err := h.SaveBackupTarget(x); err == nil || h.BackupTargets()[0].ID != id {
+		t.Error("another kind")
+	}
+}

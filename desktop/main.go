@@ -624,6 +624,7 @@ func formHint(f *qt.QFormLayout, text string) {
 	l := plainLabel()
 	l.SetStyleSheet(gray)
 	l.SetText(text)
+	l.SetMinimumSize2(480, l.HeightForWidth(480)) // otherwise long texts are cut off
 	f.AddRowWithWidget(l.QWidget)
 }
 

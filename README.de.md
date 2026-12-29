@@ -51,14 +51,14 @@
 | 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian und Ubuntu auch alle apt-Pakete und Snaps |
 | ⬆️ **Updates** | Sehen, was neu ist, und mit Fortschrittsbalken und laufendem Protokoll installieren – für rpm-ostree, dnf, apt, Flatpak und Snap |
 | ⚠️ **Warnungen** | Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, Sicherung fehlt, PC lange nicht gesehen |
-| 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS; mit Status und Wiederherstellen |
+| 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS, eine Hetzner Storage Box (SFTP), Nextcloud oder S3; mit Status und Wiederherstellen |
 | 👤 **Benutzerkonten** | Konten anlegen und sperren, neues Passwort setzen |
 | 🏢 **Gruppen** | Alle PCs einer Gruppe aktualisieren, sichern, neu starten oder ausschalten; Programmprofile legen fest, was jeder PC haben soll |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
 | 🌍 **Deutsch und Englisch** | App und Kommandozeile |
 
 Alles läuft über **SSH**, ohne Cloud, Konto oder Server. Auf den verwalteten PCs muss **nichts installiert** werden.
-Nur die Sicherung braucht mehr: einen Server oder ein NAS als Ziel und das Programm restic, das Hearthguard dort von selbst installiert.
+Nur die Sicherung braucht mehr: einen Server, ein NAS oder Cloud-Speicher als Ziel und das Programm restic, das Hearthguard dort von selbst installiert.
 
 > [!NOTE]
 > Hearthguard ist noch jung. Erprobt ist es auf Bazzite, Fedora, Debian und Ubuntu. Nutzung auf eigene Verantwortung.
@@ -108,9 +108,23 @@ Jeder PC sichert seine Benutzerordner **einmal täglich von selbst**, auch wenn 
 
 **Ausgelassen** werden Zwischenspeicher, der Papierkorb, installierte Steam-Spiele, Container-Abbilder (nicht deren Volumes) und andere Laufwerke.
 
-### 1. Das Ziel einrichten
+### 1. Das Ziel wählen
 
-Nötig ist ein Server oder NAS mit [rest-server](https://github.com/restic/rest-server), zum Beispiel mit Docker:
+| Ziel | Gut zu wissen |
+|---|---|
+| **Eigener Server oder NAS** mit [rest-server](https://github.com/restic/rest-server) | am sichersten: Die PCs können Sicherungen hinzufügen, aber nie welche löschen |
+| **Hetzner Storage Box** oder ein anderer Server mit SSH (**SFTP**) | außer Haus, also auch bei Brand und Diebstahl sicher |
+| **Nextcloud** | die eigene oder eine gemietete |
+| **S3-Cloud-Speicher** | Hetzner Object Storage, Backblaze B2, Wasabi, MinIO, Amazon … |
+
+Mehrere zugleich sind möglich, zum Beispiel das NAS und eine Storage Box. SFTP, Nextcloud, S3 und Sicherungen mit Namen sind neuer als Version 0.11.0.
+
+> [!WARNING]
+> Bei SFTP, Nextcloud und S3 könnte Schadsoftware, die auf einem PC volle Rechte hat, die Sicherungen dort auch **löschen**. Lesen kann sie trotzdem niemand.
+> Davor schützt ein zweites Ziel oder ein Snapshot beim Anbieter.
+
+<details>
+<summary><b>Eigener Server oder NAS: rest-server mit Docker</b></summary>
 
 ```sh
 docker run -d --name rest-server --restart unless-stopped -p 8000:8000 -v /pfad/für/sicherungen:/data \
@@ -123,8 +137,10 @@ Der neue Benutzer gilt nach etwa einer halben Minute.
 - `--append-only`: Die PCs können Sicherungen hinzufügen, aber **nie welche löschen**. Ein Verschlüsselungstrojaner auf einem PC kann dessen Sicherungen nicht zerstören.
 - `--private-repos`: Ein Benutzer kommt nur an den Ordner mit seinem eigenen Namen.
 
+</details>
+
 <details>
-<summary><b>Dasselbe unter Unraid</b></summary>
+<summary><b>rest-server unter Unraid</b></summary>
 
 1. *Docker* → *Add Container*, Name `rest-server`, Repository `restic/rest-server`.
 2. Dreimal *Add another Path, Port, Variable …*:
@@ -135,13 +151,45 @@ Der neue Benutzer gilt nach etwa einer halben Minute.
 
 </details>
 
+<details>
+<summary><b>Hetzner Storage Box oder ein anderer Server mit SFTP</b></summary>
+
+1. In der Hetzner-Konsole die Storage Box öffnen und *SSH-Support* und *Externe Erreichbarkeit* einschalten. Bei einem eigenen Server genügt SSH.
+2. Am besten für Hearthguard einen **Unterbenutzer** mit eigenem Ordner anlegen, dann kommen die PCs dort an nichts anderes heran.
+3. In Hearthguard: Adresse `u12345.your-storagebox.de`, Benutzer und Passwort wie bei Hetzner angezeigt. Den Port einer Storage Box (23) trägt Hearthguard selbst ein; bei anderen Servern `SERVER:PORT`, falls es nicht 22 ist.
+
+Bleibt das Passwort leer, legt Hearthguard einen SSH-Schlüssel an und zeigt die Zeile, die am Server in `.ssh/authorized_keys` gehört.
+Der Ordner beginnt im Benutzerordner; mit einem `/` davor beginnt er ganz oben.
+
+</details>
+
+<details>
+<summary><b>Nextcloud</b></summary>
+
+1. In der Nextcloud: *Einstellungen* → *Sicherheit* → *Neues App-Passwort erstellen*. Am besten einen **eigenen Nextcloud-Benutzer** dafür nehmen, denn mit dem App-Passwort kommt man an alle seine Dateien.
+2. In Hearthguard: Adresse `https://cloud.example.org`, dazu Benutzer und App-Passwort, wie dort angezeigt.
+
+**Gleicht ein PC diese Nextcloud ab**, nehmen Sie den Ordner `hearthguard` dort aus dem Abgleich, sonst lädt dieser PC alle Sicherungen herunter. Die Verbindung
+macht [rclone](https://rclone.org), das Hearthguard von selbst installiert.
+
+</details>
+
+<details>
+<summary><b>S3-Cloud-Speicher</b></summary>
+
+Beim Anbieter einen Bucket und einen Zugriffsschlüssel anlegen. In Hearthguard: die Adresse des Anbieters (z. B. `https://fsn1.your-objectstorage.com`), den Bucket,
+auf Wunsch mit Ordner (`BUCKET/ORDNER`), und beide Teile des Schlüssels.
+
+</details>
+
 ### 2. In Hearthguard einschalten
 
-- **Ein PC:** Seite des PCs → *Sicherung* → *Sichern nach …* → *Neues Ziel …*
+- **Ein PC:** Seite des PCs → *Sicherung* → *Sichern nach …* → *Neu: …*
 - **Eine ganze Gruppe:** Seite der Gruppe → *Alle sichern*
 
-Adresse (`http://SERVER:8000`), den Benutzer `hearthguard` und sein Passwort eintragen. Die erste Sicherung startet sofort und kann eine Weile dauern.
-Mehrere Ziele zugleich sind möglich.
+Adresse (bei rest-server `http://SERVER:8000`), Benutzer und Passwort eintragen. Die erste Sicherung startet sofort und kann eine Weile dauern.
+
+**Sicherungen mit Namen:** auf der Seite *Sicherung* das Ziel anklicken → *Jetzt sichern mit Namen …*, zum Beispiel „vor dem Umzug“. Beim Wiederherstellen finden Sie sie unter diesem Namen.
 
 ### 3. Rettungsdaten aufbewahren
 
@@ -162,16 +210,19 @@ Mit den Werten aus den Rettungsdaten:
 
 ```sh
 export RESTIC_PASSWORD='SCHLÜSSEL'
-restic -r 'rest:http://hearthguard:PASSWORT@SERVER:8000/ORDNER/' snapshots
-restic -r 'rest:http://hearthguard:PASSWORT@SERVER:8000/ORDNER/' restore latest --target ./wiederhergestellt
+restic -r REPOSITORY snapshots
+restic -r REPOSITORY restore latest --target ./wiederhergestellt
 ```
 
-`ORDNER` ist die ganze Angabe samt `hearthguard/`. Sonderzeichen im Passwort müssen wie in Webadressen geschrieben werden (`@` als `%40`).
+- **rest-server:** Das Passwort kommt in die Adresse: `rest:http://hearthguard:PASSWORT@SERVER:8000/…`. Sonderzeichen müssen wie in Webadressen geschrieben werden (`@` als `%40`).
+- **SFTP:** restic fragt nach dem Passwort. Einen SSH-Schlüssel als Datei ablegen und für diesen Server in `~/.ssh/config` eintragen.
+- **S3:** vorher `export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…`.
+- **Nextcloud:** vorher mit `rclone config` eine WebDAV-Verbindung namens `HG` anlegen (Adresse `https://cloud.example.org/remote.php/dav/files/BENUTZER/`).
 
 </details>
 
 **Bisherige Grenzen:** Alte Sicherungen werden noch nicht gelöscht, der Platzbedarf wächst also mit den Änderungen. Mit `http://` geht das
-Passwort des Servers unverschlüsselt durchs Netz; außerhalb des eigenen Netzes `https://` verwenden. Cloud-Speicher über SFTP ist geplant.
+Passwort des Servers unverschlüsselt durchs Netz; außerhalb des eigenen Netzes `https://` verwenden.
 
 ## Benutzerkonten
 
@@ -383,6 +434,8 @@ hearthguard warnungen                    # alle PCs jetzt prüfen
 hearthguard konten buero-pc              # auch konto-neu, konto-sperren, konto-freigeben, konto-passwort
 hearthguard sicherungsziel NAS http://192.168.1.10:8000 hearthguard   # Ziel anlegen
 hearthguard sicherung-an buero-pc NAS    # täglich sichern; „sicherung buero-pc“ zeigt den Stand
+hearthguard sicherungsziel Box u12345.your-storagebox.de u12345 sftp hearthguard   # auch nextcloud, s3
+hearthguard sicherung-jetzt buero-pc NAS vor dem Umzug   # mit Namen
 hearthguard wiederherstellen buero-pc NAS latest anna Dokumente/Brief.odt   # eine Datei zurückholen
 ```
 

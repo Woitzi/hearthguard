@@ -70,10 +70,11 @@ var de = map[string]string{
   hearthguard account-password DEVICE ACCOUNT  set a new password and show it
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
+      [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
   hearthguard backup-target-remove NAME   forget a destination and its keys
   hearthguard backup DEVICE               show how the backups are going
   hearthguard backup-on DEVICE TARGET | backup-off DEVICE TARGET  back up the home folders daily
-  hearthguard backup-now DEVICE TARGET    back up right away
+  hearthguard backup-now DEVICE TARGET [NAME]  back up right away, NAME helps to find it again
   hearthguard snapshots DEVICE TARGET     show the backups on the server
   hearthguard restore DEVICE TARGET BACKUP|latest ACCOUNT [FILE]  into a new folder in the home folder
   hearthguard update-group GROUP          install updates on all PCs of a group
@@ -121,10 +122,11 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard konto-passwort GERÄT KONTO  neues Passwort setzen und anzeigen
   hearthguard sicherungen                 Sicherungsziele mit den Schlüsseln zeigen
   hearthguard sicherungsziel NAME ADRESSE BENUTZER  Ziel anlegen, fragt nach dem Passwort
+      [sftp|nextcloud|s3 ORDNER]          S3: BUCKET/ORDNER; SFTP ohne Passwort: mit SSH-Schlüssel
   hearthguard sicherungsziel-weg NAME     Ziel samt Schlüsseln vergessen
   hearthguard sicherung GERÄT             zeigen, wie es um die Sicherungen steht
   hearthguard sicherung-an GERÄT ZIEL | sicherung-aus GERÄT ZIEL  Benutzerordner täglich sichern
-  hearthguard sicherung-jetzt GERÄT ZIEL  sofort sichern
+  hearthguard sicherung-jetzt GERÄT ZIEL [NAME]  sofort sichern, unter NAME leicht wiederzufinden
   hearthguard sicherungsstaende GERÄT ZIEL  Sicherungen auf dem Server zeigen
   hearthguard wiederherstellen GERÄT ZIEL SICHERUNG|latest KONTO [DATEI]  in einen neuen Ordner im Benutzerordner
   hearthguard gruppe-aktualisieren GRUPPE Updates auf allen PCs einer Gruppe installieren
@@ -769,7 +771,6 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Usage":                "Auslastung",
 	"of":                   "von",
 	"Cache":                "Im Cache",
-	"The address must look like http://192.168.1.10:8000":                            "Die Adresse muss so aussehen: http://192.168.1.10:8000",
 	"restic, the program for the backup, could not be downloaded":                    "restic, das Programm für die Sicherung, ließ sich nicht herunterladen",
 	"The backup server refused the user or the password.":                            "Der Sicherungsserver hat Benutzer oder Passwort abgelehnt.",
 	"There are backups of this PC on the server already, made with a different key.": "Auf dem Server liegen schon Sicherungen dieses PCs, aber mit einem anderen Schlüssel.",
@@ -779,7 +780,6 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"This backup contains nothing of this account.":                                  "Diese Sicherung enthält nichts von diesem Konto.",
 	"This file or folder is not in the backup.":                                      "Diese Datei oder dieser Ordner ist nicht in der Sicherung.",
 	"Server: %s\nUser: %s\nPassword: %s\n":                                           "Server: %s\nBenutzer: %s\nPasswort: %s\n",
-	"\n%s\n  Folder: %s\n  Key: %s\n":                                                "\n%s\n  Ordner: %s\n  Schlüssel: %s\n",
 	"Name, user and password are needed.":                                            "Name, Benutzer und Passwort werden gebraucht.",
 	"There is already a destination called \"%s\".":                                  "Es gibt schon ein Ziel namens „%s“.",
 	"%s still saves its backups there. Please switch that off first.":                "%s sichert noch dorthin. Bitte zuerst dort abschalten.",
@@ -795,13 +795,49 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Not everything could be restored! What came back is here:":                                             "Es ließ sich nicht alles wiederherstellen! Was zurückkam, liegt hier:",
 	"Set up again": "Neu einrichten",
 	"Remove it anyway? The PC then keeps saving its daily backups, with the password of the backup server.": "Trotzdem entfernen? Der PC sichert dann weiter täglich, mit dem Passwort des Sicherungsservers.",
-	"Failed on %s:":                                     "Fehlgeschlagen am %s:",
-	"NAME, ADDRESS and USER are needed":                 "NAME, ADRESSE und BENUTZER werden gebraucht",
-	"Password of the backup server: ":                   "Passwort des Sicherungsservers: ",
-	"No backup is set up.":                              "Keine Sicherung eingerichtet.",
-	"Backup":                                            "Sicherung",
-	"Save the home folders every day and restore them":  "Benutzerordner täglich sichern und wiederherstellen",
-	"Back up all":                                       "Alle sichern",
+	"Failed on %s:":                     "Fehlgeschlagen am %s:",
+	"NAME, ADDRESS and USER are needed": "NAME, ADRESSE und BENUTZER werden gebraucht",
+	"Password of the backup server: ":   "Passwort des Sicherungsservers: ",
+	"Unlike with rest-server, malicious software with full rights on a PC could also delete the backups there.":                           "Anders als bei rest-server könnte Schadsoftware mit vollen Rechten auf einem PC die Sicherungen dort auch löschen.",
+	"With the name you find this state again under \"Restore files …\".":                                                                  "Unter dem Namen finden Sie diesen Stand bei „Dateien wiederherstellen …“ wieder.",
+	"The user is missing or contains invalid characters.":                                                                                 "Der Benutzer fehlt oder enthält ungültige Zeichen.",
+	"rclone, the program for the connection to Nextcloud, could not be downloaded":                                                        "rclone, das Programm für die Verbindung zur Nextcloud, ließ sich nicht herunterladen",
+	"The backup server has a different key than before. If that is intended, delete /var/cache/hearthguard-backup/known_hosts on the PC.": "Der Sicherungsserver hat einen anderen Schlüssel als bisher. Ist das so gewollt, löschen Sie auf dem PC /var/cache/hearthguard-backup/known_hosts.",
+	"A Hetzner Storage Box or any other server with SSH. For a Storage Box, \"SSH support\" and \"External reachability\" have to be on in the Hetzner console. Without a password, Hearthguard creates an SSH key and shows what to enter at the server.": "Eine Hetzner Storage Box oder ein anderer Server mit SSH. Bei einer Storage Box müssen in der Hetzner-Konsole „SSH-Support“ und „Externe Erreichbarkeit“ an sein. Ohne Passwort legt Hearthguard einen SSH-Schlüssel an und zeigt, was am Server einzutragen ist.",
+	"New: Nextcloud …": "Neu: Nextcloud …",
+	"Cloud storage that works like Amazon S3, e.g. Hetzner Object Storage, Backblaze B2, Wasabi or MinIO.": "Cloud-Speicher, der wie Amazon S3 arbeitet, z. B. Hetzner Object Storage, Backblaze B2, Wasabi oder MinIO.",
+	"Please enter this SSH key at the server before you continue, there in the file .ssh/authorized_keys.": "Bitte tragen Sie diesen SSH-Schlüssel am Server ein, bevor Sie weitermachen, dort in der Datei .ssh/authorized_keys.",
+	"Folder there:": "Ordner dort:",
+	"Please enter this SSH key at the server:":                                            "Bitte diesen SSH-Schlüssel am Server eintragen:",
+	"unknown kind \"%s\": rest, sftp, nextcloud or s3":                                    "unbekannte Art „%s“: rest, sftp, nextcloud oder s3",
+	"The snapshots of a Storage Box protect against that.":                                "Davor schützen die Snapshots einer Storage Box.",
+	"The folder may only contain letters, digits, spaces and . _ - /":                     "Der Ordner darf nur Buchstaben, Ziffern, Leerzeichen und . _ - / enthalten",
+	"the program ssh is missing on this PC and could not be installed":                    "auf diesem PC fehlt das Programm ssh, und es ließ sich nicht installieren",
+	"This bucket does not exist.":                                                         "Diesen Bucket gibt es nicht.",
+	"e.g. before the move":                                                                "z. B. vor dem Umzug",
+	"New: Hetzner Storage Box or SFTP server …":                                           "Neu: Hetzner Storage Box oder SFTP-Server …",
+	"New: server or NAS with rest-server …":                                               "Neu: Server oder NAS mit rest-server …",
+	"restic needs rclone for this, with a WebDAV connection called HG to this Nextcloud.": "restic braucht dafür rclone mit einer WebDAV-Verbindung namens HG zu dieser Nextcloud.",
+	"e.g. Nextcloud":                      "z. B. Nextcloud",
+	"App password:":                       "App-Passwort:",
+	"Show SSH key for the server":         "SSH-Schlüssel für den Server anzeigen",
+	"\n%s\n  Repository: %s\n  Key: %s\n": "\n%s\n  Repository: %s\n  Schlüssel: %s\n",
+	"Secret key:":                         "Geheimer Schlüssel:",
+	"Access key:":                         "Zugriffsschlüssel:",
+	"New: S3 cloud storage …":             "Neu: S3-Cloud-Speicher …",
+	"e.g. Storage Box":                    "z. B. Storage Box",
+	"Bucket:":                             "Bucket:",
+	"e.g. Cloud":                          "z. B. Cloud",
+	"the name is too long or contains invalid characters": "der Name ist zu lang oder enthält ungültige Zeichen",
+	"empty = with an SSH key":                             "leer = mit SSH-Schlüssel",
+	"Back up now with a name …":                           "Jetzt sichern mit Namen …",
+	"Use an app password: in Nextcloud under Settings → Security → \"Create new app password\". The user is the one shown there. If a PC syncs this Nextcloud, take the folder out of the sync there, otherwise it downloads all backups.": "Nehmen Sie ein App-Passwort: in der Nextcloud unter Einstellungen → Sicherheit → „Neues App-Passwort erstellen“. Als Benutzer gilt der dort angezeigte. Gleicht ein PC diese Nextcloud ab, nehmen Sie den Ordner dort aus dem Abgleich, sonst lädt er alle Sicherungen herunter.",
+	"The address must look like this:": "Die Adresse muss so aussehen:",
+	"SSH key:":                         "SSH-Schlüssel:",
+	"No backup is set up.":             "Keine Sicherung eingerichtet.",
+	"Backup":                           "Sicherung",
+	"Save the home folders every day and restore them": "Benutzerordner täglich sichern und wiederherstellen",
+	"Back up all": "Alle sichern",
 	"Save the home folders of all PCs every day":        "Die Benutzerordner aller PCs täglich sichern",
 	"Back up all %d PCs of \"%s\" to \"%s\" every day?": "Alle %d PCs von „%s“ täglich nach „%s“ sichern?",
 	"switched on, the first backup is running":          "eingeschaltet, die erste Sicherung läuft",

@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -21,10 +24,15 @@ import (
 // encrypted with a key of their own.
 type BackupTarget struct {
 	ID       string `json:"id"`
+	Kind     string `json:"kind,omitempty"` // remote.Kind…
 	Name     string `json:"name"`
 	Address  string `json:"address"`
+	Path     string `json:"path,omitempty"` // folder there, or the bucket
 	User     string `json:"user"`
 	Password string `json:"password"`
+	// SFTP without a password: the PCs log in with this key, the server has to know it
+	SSHKey    string `json:"ssh_key,omitempty"`
+	SSHPublic string `json:"ssh_public,omitempty"`
 	// PCs by device ID. They stay when a PC is removed: its backups are still there, and
 	// nobody can read them without the key.
 	PCs map[string]BackupPC `json:"pcs,omitempty"`
@@ -39,15 +47,22 @@ type BackupPC struct {
 }
 
 func (t BackupTarget) repo(id string) remote.Repo {
-	return remote.Repo{ID: t.ID, Address: t.Address, User: t.User, Password: t.Password, Folder: t.PCs[id].Folder, Key: t.PCs[id].Key}
+	return remote.Repo{ID: t.ID, Kind: t.Kind, Address: t.Address, Path: t.Path, User: t.User, Password: t.Password, SSHKey: t.SSHKey,
+		Folder: t.PCs[id].Folder, Key: t.PCs[id].Key}
 }
 
 // Recovery: everything needed to get at the backups without Hearthguard, with restic.
 func (t BackupTarget) Recovery() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, i18n.T("Server: %s\nUser: %s\nPassword: %s\n"), t.Address, t.User, t.Password)
+	if t.Kind == remote.KindNextcloud {
+		b.WriteString(i18n.T("restic needs rclone for this, with a WebDAV connection called HG to this Nextcloud.") + "\n")
+	}
+	if t.SSHKey != "" {
+		b.WriteString(i18n.T("SSH key:") + "\n" + t.SSHKey + "\n")
+	}
 	for _, id := range slices.SortedFunc(maps.Keys(t.PCs), func(a, b string) int { return cmp.Compare(t.PCs[a].Name, t.PCs[b].Name) }) {
-		fmt.Fprintf(&b, i18n.T("\n%s\n  Folder: %s\n  Key: %s\n"), t.PCs[id].Name, t.User+"/"+t.PCs[id].Folder, t.PCs[id].Key)
+		fmt.Fprintf(&b, i18n.T("\n%s\n  Repository: %s\n  Key: %s\n"), t.PCs[id].Name, t.repo(id).Location(), t.PCs[id].Key)
 	}
 	return b.String()
 }
@@ -87,13 +102,29 @@ func (h *Household) BackupTargets() []BackupTarget {
 // SaveBackupTarget adds a destination (ID "") or changes one. PCs that use it already keep
 // the old data until the backup is switched on there again.
 func (h *Household) SaveBackupTarget(t BackupTarget) (string, error) {
-	address, err := remote.CheckBackupServer(t.Address)
-	if err != nil {
+	var err error
+	if !slices.Contains(remote.Kinds, t.Kind) {
+		return "", errors.New("unknown kind of backup destination")
+	}
+	if t.Address, err = remote.CheckBackupServer(t.Kind, t.Address); err != nil {
 		return "", err
 	}
-	t.Address, t.Name, t.User = address, cleanName(t.Name), strings.TrimSpace(t.User)
-	if t.Name == "" || t.User == "" || t.Password == "" || strings.ContainsAny(t.User, "/:") {
+	if t.Path, err = remote.CheckBackupPath(t.Kind, t.Path); err != nil {
+		return "", err
+	}
+	t.Name, t.User = cleanName(t.Name), strings.TrimSpace(t.User)
+	if err := remote.CheckBackupUser(t.Kind, t.User); err != nil {
+		return "", err
+	}
+	switch {
+	case t.Name == "", t.Password == "" && t.Kind != remote.KindSFTP:
 		return "", errors.New(i18n.T("Name, user and password are needed."))
+	case t.Password != "":
+		t.SSHKey, t.SSHPublic = "", ""
+	case t.SSHKey == "":
+		if t.SSHKey, t.SSHPublic, err = newSSHKey(); err != nil {
+			return "", err
+		}
 	}
 	err = h.change(func() error {
 		for _, o := range h.d.Backups {
@@ -110,10 +141,33 @@ func (h *Household) SaveBackupTarget(t BackupTarget) (string, error) {
 		if o == nil {
 			return ErrNotFound
 		}
-		o.Name, o.Address, o.User, o.Password = t.Name, t.Address, t.User, t.Password
+		if o.Kind != t.Kind {
+			return errors.New("the kind of a destination cannot be changed")
+		}
+		t.PCs = o.PCs
+		*o = t
 		return nil
 	})
 	return t.ID, err
+}
+
+// newSSHKey returns a private key and the line for authorized_keys.
+func newSSHKey() (private, public string, err error) {
+	dir, err := os.MkdirTemp("", "hearthguard-key-")
+	if err != nil {
+		return "", "", err
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "key")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "hearthguard-backup", "-f", file).CombinedOutput(); err != nil {
+		return "", "", fmt.Errorf("ssh-keygen: %s", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+	}
+	a, err := os.ReadFile(file)
+	if err != nil {
+		return "", "", err
+	}
+	b, err := os.ReadFile(file + ".pub")
+	return strings.TrimSpace(string(a)), strings.TrimSpace(string(b)), err
 }
 
 // RemoveBackupTarget forgets a destination that no PC uses any more, together with the keys.
@@ -227,8 +281,9 @@ func (h *Household) StopBackup(ctx context.Context, id, target string) error {
 	})
 }
 
-func (h *Household) BackupNow(ctx context.Context, id, target string) error {
-	return h.on(id, func(pc remote.PC, pw string) error { return pc.BackupNow(ctx, pw, target) })
+// BackupNow starts a backup; name (may be "") helps to find it again.
+func (h *Household) BackupNow(ctx context.Context, id, target, name string) error {
+	return h.on(id, func(pc remote.PC, pw string) error { return pc.BackupNow(ctx, pw, target, name) })
 }
 
 // Backup: a destination of a PC and how it is going there.

@@ -51,14 +51,14 @@
 | 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian and Ubuntu also all apt packages and snaps |
 | ⬆️ **Updates** | See what is new, then install it with a progress bar and a live log – for rpm-ostree, dnf, apt, Flatpak and Snap |
 | ⚠️ **Warnings** | Storage almost full, security updates waiting, restart overdue, service crashed, backup missing, PC not seen for long |
-| 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS; with status and restore |
+| 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS, a Hetzner Storage Box (SFTP), Nextcloud or S3; with status and restore |
 | 👤 **User accounts** | Create and lock accounts, set a new password |
 | 🏢 **Groups** | Update, back up, restart or shut down all PCs of a group; program profiles say what every PC should have |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
 | 🌍 **English and German** | App and command line |
 
 Everything runs over **SSH**, without a cloud, an account or a server. **Nothing needs to be installed** on the managed PCs.
-Only the backup needs more: a server or NAS as the destination, and the program restic, which Hearthguard installs there by itself.
+Only the backup needs more: a server, a NAS or cloud storage as the destination, and the program restic, which Hearthguard installs there by itself.
 
 > [!NOTE]
 > Hearthguard is still young. It has been tried on Bazzite, Fedora, Debian and Ubuntu. Use it at your own risk.
@@ -108,9 +108,23 @@ changes are transferred, and everything is encrypted before it leaves the PC. Th
 
 **Left out** are caches, the trash, installed Steam games, images of containers (not their volumes) and other drives.
 
-### 1. Set up the destination
+### 1. Choose the destination
 
-You need a server or NAS with [rest-server](https://github.com/restic/rest-server), for example with Docker:
+| Destination | Good to know |
+|---|---|
+| **Your own server or NAS** with [rest-server](https://github.com/restic/rest-server) | the safest: the PCs can add backups but never delete any |
+| **Hetzner Storage Box** or any other server with SSH (**SFTP**) | outside your home, so also safe from fire and theft |
+| **Nextcloud** | your own or one you rent |
+| **S3 cloud storage** | Hetzner Object Storage, Backblaze B2, Wasabi, MinIO, Amazon … |
+
+Several at once are possible, for example the NAS and a Storage Box. SFTP, Nextcloud, S3 and backups with a name are newer than version 0.11.0.
+
+> [!WARNING]
+> With SFTP, Nextcloud and S3, malicious software that has full rights on a PC could also **delete the backups there**. Nobody can read them, though.
+> Protect yourself with a second destination or with snapshots at the provider.
+
+<details>
+<summary><b>Your own server or NAS: rest-server with Docker</b></summary>
 
 ```sh
 docker run -d --name rest-server --restart unless-stopped -p 8000:8000 -v /path/for/backups:/data \
@@ -123,8 +137,10 @@ The new user works after about half a minute.
 - `--append-only`: the PCs can add backups, but **never delete any**. Malicious software that encrypts a PC cannot destroy its backups.
 - `--private-repos`: a user only gets at the folder with their own name.
 
+</details>
+
 <details>
-<summary><b>The same on Unraid</b></summary>
+<summary><b>rest-server on Unraid</b></summary>
 
 1. *Docker* → *Add Container*, name `rest-server`, repository `restic/rest-server`.
 2. *Add another Path, Port, Variable …* three times:
@@ -135,13 +151,45 @@ The new user works after about half a minute.
 
 </details>
 
+<details>
+<summary><b>Hetzner Storage Box or another server with SFTP</b></summary>
+
+1. In the Hetzner console, open the Storage Box and switch on *SSH support* and *External reachability*. For a server of your own, SSH is enough.
+2. Best create a **sub-account** for Hearthguard with a folder of its own, so that the PCs cannot get at anything else there.
+3. In Hearthguard: address `u12345.your-storagebox.de`, user and password as shown by Hetzner. The port of a Storage Box (23) is filled in by itself; for other servers use `SERVER:PORT` if it is not 22.
+
+If you leave the password empty, Hearthguard creates an SSH key and shows the line that belongs into `.ssh/authorized_keys` on the server.
+The folder starts in the home folder of the user; with a `/` in front it starts at the very top.
+
+</details>
+
+<details>
+<summary><b>Nextcloud</b></summary>
+
+1. In Nextcloud: *Settings* → *Security* → *Create new app password*. Best use a **separate Nextcloud user**, because the app password gives access to all of its files.
+2. In Hearthguard: address `https://cloud.example.org`, the user and the app password shown there.
+
+**If a PC syncs this Nextcloud**, take the folder `hearthguard` out of the sync there, otherwise that PC downloads all backups. The connection is made by
+[rclone](https://rclone.org), which Hearthguard installs by itself.
+
+</details>
+
+<details>
+<summary><b>S3 cloud storage</b></summary>
+
+Create a bucket and an access key at the provider. In Hearthguard: the address of the provider (e.g. `https://fsn1.your-objectstorage.com`), the bucket,
+optionally with a folder (`BUCKET/FOLDER`), and both parts of the key.
+
+</details>
+
 ### 2. Switch it on in Hearthguard
 
-- **One PC:** page of the PC → *Backup* → *Back up to …* → *New destination …*
+- **One PC:** page of the PC → *Backup* → *Back up to …* → *New: …*
 - **A whole group:** page of the group → *Back up all*
 
-Enter the address (`http://SERVER:8000`), the user `hearthguard` and its password. The first backup starts right away and may take a while.
-Several destinations at once are possible.
+Enter the address (for rest-server `http://SERVER:8000`), the user and the password. The first backup starts right away and may take a while.
+
+**Backups with a name:** click the destination on the *Backup* page → *Back up now with a name …*, for example "before the move". You find it again under that name when restoring.
 
 ### 3. Keep the recovery data
 
@@ -162,16 +210,19 @@ With the values from the recovery data:
 
 ```sh
 export RESTIC_PASSWORD='KEY'
-restic -r 'rest:http://hearthguard:PASSWORD@SERVER:8000/FOLDER/' snapshots
-restic -r 'rest:http://hearthguard:PASSWORD@SERVER:8000/FOLDER/' restore latest --target ./restored
+restic -r REPOSITORY snapshots
+restic -r REPOSITORY restore latest --target ./restored
 ```
 
-`FOLDER` is the whole entry including `hearthguard/`. Special characters in the password have to be written as in web addresses (`@` as `%40`).
+- **rest-server:** put the password into the address: `rest:http://hearthguard:PASSWORD@SERVER:8000/…`. Special characters have to be written as in web addresses (`@` as `%40`).
+- **SFTP:** restic asks for the password. With an SSH key, store it as a file and enter it for this server in `~/.ssh/config`.
+- **S3:** `export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…` first.
+- **Nextcloud:** set up a WebDAV connection called `HG` with `rclone config` first (address `https://cloud.example.org/remote.php/dav/files/USER/`).
 
 </details>
 
 **Limits so far:** old backups are not deleted yet, so the space needed grows with the changes. With `http://` the server's password
-crosses the network unencrypted; outside your own network use `https://`. Cloud storage over SFTP is planned.
+crosses the network unencrypted; outside your own network use `https://`.
 
 ## User accounts
 
@@ -381,6 +432,8 @@ hearthguard warnings                     # check all PCs now
 hearthguard accounts office-pc           # also account-new, account-lock, account-unlock, account-password
 hearthguard backup-target NAS http://192.168.1.10:8000 hearthguard   # add a destination
 hearthguard backup-on office-pc NAS      # back up daily; "backup office-pc" shows how it is going
+hearthguard backup-target Box u12345.your-storagebox.de u12345 sftp hearthguard   # also nextcloud, s3
+hearthguard backup-now office-pc NAS before the move   # with a name
 hearthguard restore office-pc NAS latest anna Documents/Letter.odt   # get back one file
 ```
 

@@ -7,7 +7,17 @@ import (
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
+
+// Snapshot names a state of the backup.
+func Snapshot(s remote.Snapshot, loc *time.Location) string {
+	text := s.Time.In(loc).Format(i18n.T("Jan 2 15:04"))
+	if name := s.Name(); name != "" {
+		text += " · " + name
+	}
+	return text
+}
 
 // Backup returns how the backup to a destination is going, and whether that is fine.
 func Backup(b parent.Backup, loc *time.Location) (text string, ok bool) {

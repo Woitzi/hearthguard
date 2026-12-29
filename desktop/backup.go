@@ -64,8 +64,20 @@ func (a *app) startBackup(id, target string, reload func()) {
 }
 
 func (a *app) backupMenu(menu *qt.QMenu, id, target, name string, reload func()) {
-	menuItem(menu, "media-playback-start", i18n.T("Back up now"), func() {
-		a.start(i18n.T("Start backup"), "", actionTime, func(ctx context.Context) error { return a.h.BackupNow(ctx, id, target) }, func(error) { reload() })
+	now := func(name string) {
+		a.start(i18n.T("Start backup"), "", actionTime, func(ctx context.Context) error { return a.h.BackupNow(ctx, id, target, name) }, func(error) { reload() })
+	}
+	menuItem(menu, "media-playback-start", i18n.T("Back up now"), func() { now("") })
+	menuItem(menu, "bookmark-new", i18n.T("Back up now with a name …"), func() {
+		var e *qt.QLineEdit
+		if a.form(i18n.T("Back up now with a name …"), func(f *qt.QFormLayout) {
+			e = qt.NewQLineEdit2()
+			e.SetPlaceholderText(i18n.T("e.g. before the move"))
+			f.AddRow3(i18n.T("Name:"), e.QWidget)
+			formHint(f, i18n.T("With the name you find this state again under \"Restore files …\"."))
+		}) {
+			now(e.Text())
+		}
 	})
 	menuItem(menu, "view-refresh", i18n.T("Set up again"), func() { // e.g. with a new password of the server
 		a.startBackup(id, target, reload)
@@ -85,11 +97,48 @@ func (a *app) targetMenu(menu *qt.QMenu, fits func(id string) bool, chosen func(
 			menuItem(menu, "network-server", name, func() { chosen(id, name) })
 		}
 	}
-	menuItem(menu, "list-add", i18n.T("New destination …"), func() {
-		if t, ok := a.targetDialog(parent.BackupTarget{}); ok {
-			chosen(t.ID, t.Name)
-		}
-	})
+	menu.AddSeparator()
+	a.newTargetItems(menu, func(t parent.BackupTarget) { chosen(t.ID, t.Name) })
+}
+
+// newTargetItems offers one new destination of each kind.
+func (a *app) newTargetItems(menu *qt.QMenu, added func(t parent.BackupTarget)) {
+	for _, x := range [][3]string{
+		{remote.KindREST, "network-server", i18n.T("New: server or NAS with rest-server …")},
+		{remote.KindSFTP, "folder-remote", i18n.T("New: Hetzner Storage Box or SFTP server …")},
+		{remote.KindNextcloud, "folder-cloud", i18n.T("New: Nextcloud …")},
+		{remote.KindS3, "folder-cloud", i18n.T("New: S3 cloud storage …")},
+	} {
+		kind := x[0]
+		menuItem(menu, x[1], x[2], func() {
+			t := parent.BackupTarget{Kind: kind}
+			if kind == remote.KindSFTP || kind == remote.KindNextcloud {
+				t.Path = "hearthguard"
+			}
+			if t, ok := a.targetDialog(t); ok {
+				added(t)
+			}
+		})
+	}
+}
+
+// targetTexts: what the fields of a destination are called.
+func targetTexts(kind string) (hint, name, address, path, user, password string) {
+	path, user, password = i18n.T("Folder there:"), i18n.T("User:"), i18n.T("Password:")
+	risk := "\n\n" + i18n.T("Unlike with rest-server, malicious software with full rights on a PC could also delete the backups there.")
+	switch kind {
+	case remote.KindSFTP:
+		return i18n.T("A Hetzner Storage Box or any other server with SSH. For a Storage Box, \"SSH support\" and \"External reachability\" have to be on in the Hetzner console. Without a password, Hearthguard creates an SSH key and shows what to enter at the server.") +
+			risk + " " + i18n.T("The snapshots of a Storage Box protect against that."), i18n.T("e.g. Storage Box"), "u12345.your-storagebox.de", path, user, password
+	case remote.KindNextcloud:
+		return i18n.T("Use an app password: in Nextcloud under Settings → Security → \"Create new app password\". The user is the one shown there. If a PC syncs this Nextcloud, take the folder out of the sync there, otherwise it downloads all backups.") + risk,
+			i18n.T("e.g. Nextcloud"), "https://cloud.example.org", path, user, i18n.T("App password:")
+	case remote.KindS3:
+		return i18n.T("Cloud storage that works like Amazon S3, e.g. Hetzner Object Storage, Backblaze B2, Wasabi or MinIO.") + risk,
+			i18n.T("e.g. Cloud"), "https://fsn1.your-objectstorage.com", i18n.T("Bucket:"), i18n.T("Access key:"), i18n.T("Secret key:")
+	}
+	return i18n.T("A server or NAS with \"rest-server\", the server of the backup program restic. How to set it up is in the README."),
+		i18n.T("e.g. NAS"), "http://192.168.1.10:8000", "", user, password
 }
 
 // targetDialog adds or changes a destination.
@@ -98,33 +147,69 @@ func (a *app) targetDialog(t parent.BackupTarget) (parent.BackupTarget, bool) {
 	if t.ID != "" {
 		caption = i18n.T("Change backup destination")
 	}
+	hint, nameHint, addressHint, pathText, userText, passwordText := targetTexts(t.Kind)
+	key := t.SSHPublic
 	for {
-		var name, address, user, pw *qt.QLineEdit
+		var name, address, path, user, pw *qt.QLineEdit
 		if !a.form(caption, func(f *qt.QFormLayout) {
-			formHint(f, i18n.T("A server or NAS with \"rest-server\", the server of the backup program restic. How to set it up is in the README."))
-			name, address, user, pw = qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2()
-			name.SetText(t.Name)
-			name.SetPlaceholderText(i18n.T("e.g. NAS"))
-			address.SetText(t.Address)
-			address.SetPlaceholderText("http://192.168.1.10:8000")
-			user.SetText(t.User)
-			pw.SetText(t.Password)
+			formHint(f, hint)
+			field := func(label, text, placeholder string) *qt.QLineEdit {
+				e := qt.NewQLineEdit2()
+				e.SetText(text)
+				e.SetPlaceholderText(placeholder)
+				f.AddRow3(label, e.QWidget)
+				return e
+			}
+			name = field(i18n.T("Name:"), t.Name, nameHint)
+			address = field(i18n.T("Address:"), t.Address, addressHint)
+			if pathText != "" {
+				path = field(pathText, t.Path, "")
+			}
+			user = field(userText, t.User, "")
+			passwordHint := ""
+			if t.Kind == remote.KindSFTP {
+				passwordHint = i18n.T("empty = with an SSH key")
+			}
+			pw = field(passwordText, t.Password, passwordHint)
 			pw.SetEchoMode(qt.QLineEdit__Password)
-			f.AddRow3(i18n.T("Name:"), name.QWidget)
-			f.AddRow3(i18n.T("Address:"), address.QWidget)
-			f.AddRow3(i18n.T("User:"), user.QWidget)
-			f.AddRow3(i18n.T("Password:"), pw.QWidget)
 		}) {
 			return t, false
 		}
 		t.Name, t.Address, t.User, t.Password = name.Text(), address.Text(), user.Text(), pw.Text()
-		id, err := a.h.SaveBackupTarget(t)
-		if err == nil {
-			t.ID = id
-			return t, true
+		if path != nil {
+			t.Path = path.Text()
 		}
-		qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
+		id, err := a.h.SaveBackupTarget(t)
+		if err != nil {
+			qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
+			continue
+		}
+		for _, saved := range a.h.BackupTargets() {
+			if saved.ID == id {
+				t = saved
+			}
+		}
+		if t.SSHPublic != "" && t.SSHPublic != key {
+			a.showText(t.Name, i18n.T("Please enter this SSH key at the server before you continue, there in the file .ssh/authorized_keys."), t.SSHPublic)
+		}
+		return t, true
 	}
+}
+
+// showText shows something to copy.
+func (a *app) showText(caption, hint, text string) {
+	a.dialog(caption, qt.QDialogButtonBox__Ok, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
+		if hint != "" {
+			l := plainLabel()
+			l.SetText(hint)
+			lay.AddWidget(l.QWidget)
+		}
+		e := qt.NewQPlainTextEdit2()
+		e.SetReadOnly(true)
+		e.SetPlainText(text)
+		lay.AddWidget(e.QWidget)
+		dlg.Resize(560, 360)
+	})
 }
 
 // targetSection: the destinations on the page with the settings.
@@ -137,10 +222,10 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 				n++
 			}
 		}
-		id, name := t.ID, t.Name
+		id, name, hasKey := t.ID, t.Name, t.SSHPublic != ""
 		r := (*row)(nil)
 		r = s.clickable("network-server", name, t.Address, func() {
-			a.popup(r, func(menu *qt.QMenu) { a.targetActions(menu, id, name) })
+			a.popup(r, func(menu *qt.QMenu) { a.targetActions(menu, id, name, hasKey) })
 		})
 		if n == 1 {
 			r.value.SetText("1 PC")
@@ -148,14 +233,13 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 			r.value.SetText(fmt.Sprintf(i18n.T("%d PCs"), n))
 		}
 	}
-	s.action("list-add", i18n.T("New destination …"), "", func() {
-		if _, ok := a.targetDialog(parent.BackupTarget{}); ok {
-			a.reload()
-		}
+	r := (*row)(nil)
+	r = s.action("list-add", i18n.T("New destination …"), "", func() {
+		a.popup(r, func(menu *qt.QMenu) { a.newTargetItems(menu, func(parent.BackupTarget) { a.reload() }) })
 	})
 }
 
-func (a *app) targetActions(menu *qt.QMenu, id, name string) {
+func (a *app) targetActions(menu *qt.QMenu, id, name string, hasKey bool) {
 	with := func(fn func(t parent.BackupTarget)) func() { // looked up only then, see targetMenu
 		return func() {
 			for _, t := range a.h.BackupTargets() {
@@ -166,14 +250,11 @@ func (a *app) targetActions(menu *qt.QMenu, id, name string) {
 		}
 	}
 	menuItem(menu, "dialog-password", i18n.T("Show recovery data"), with(func(t parent.BackupTarget) {
-		a.dialog(t.Name, qt.QDialogButtonBox__Ok, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
-			text := qt.NewQPlainTextEdit2()
-			text.SetReadOnly(true)
-			text.SetPlainText(t.Recovery())
-			lay.AddWidget(text.QWidget)
-			dlg.Resize(560, 360)
-		})
+		a.showText(t.Name, "", t.Recovery())
 	}))
+	if hasKey {
+		menuItem(menu, "document-encrypt", i18n.T("Show SSH key for the server"), with(func(t parent.BackupTarget) { a.showText(t.Name, "", t.SSHPublic) }))
+	}
 	menuItem(menu, "configure", i18n.T("Change …"), with(func(t parent.BackupTarget) {
 		if _, ok := a.targetDialog(t); ok {
 			a.reload()
@@ -218,7 +299,7 @@ func (a *app) restore(id, target, source string) {
 		}
 		when, who, file := qt.NewQComboBox2(), qt.NewQComboBox2(), qt.NewQLineEdit2()
 		for _, s := range list {
-			when.AddItem(s.Time.In(a.h.Loc).Format(i18n.T("Jan 2 15:04")))
+			when.AddItem(view.Snapshot(s, a.h.Loc))
 		}
 		for _, x := range accounts {
 			who.AddItem(x.Name)
