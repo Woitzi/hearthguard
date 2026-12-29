@@ -42,11 +42,12 @@ Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only 
 ### VPN for the home office **[done 29 Dec]**
 WireGuard as a star: one managed PC that is always on is the server, the others connect to it. The main PC is not in the VPN, its SSH connections go through the server (`ProxyCommand`). Only for managing: nftables rules of its own on the server keep everybody in the VPN from reaching the server, the network behind it or each other, even if e.g. Docker has switched on forwarding there. Hearthguard first tries the way that worked last, then the other one. Tested in VMs with Debian 13, Ubuntu 26.04 and Fedora 45, including a restart. Open: pairing PCs that are already in the home office; access to files in the office.
 
-### Remote screen (KVM) **[planned]**
-See and use the screen of a PC, with as little delay as possible.
-- **Only with consent [fixed, 29 Dec]:** the person at the PC has to confirm every connection; no answer means no. During the session a notice with a button to end it stays visible.
-- **Exception per PC [fixed, 29 Dec]:** as long as nobody is logged in, it also works without confirmation. Switched off by default.
-- **[proposal]** A helper that only runs during the session, over SSH: picture from the kernel (DRM/KMS, also the login screen), H.264 on the graphics card, input through uinput. To be measured first: picture, input and delay on AMD/Intel and NVIDIA.
+### Remote screen (KVM) **[done 29 Dec]**
+See and use the screen of a PC with as little delay as possible.
+- **Fixed rules:** only when the person at the PC agrees, and with a visible bar as long as it lasts; no bar, no picture. Exception per PC, off by default: without asking as long as nobody is logged in; whoever logs in is asked.
+- **How:** `hearthguard-screen` (Go) runs there as root only during the connection, started over SSH. It asks, shows the bar (X11/Xwayland, plus a notification), checks every second who is logged in and creates a virtual keyboard and mouse (uinput). `hearthguard-video` (C) reads the picture from DRM/KMS, has the graphics card convert it (EGL) and compresses it with x264; at most three pictures are on their way, so nothing queues up on slow lines. The main PC decodes with FFmpeg into shared memory.
+- **Measured:** 2560×1440 on AMD and NVIDIA about 4 ms for reading and compressing; key to picture about 40 ms in a virtual machine.
+- **Later:** sound, clipboard, rotated monitors.
 - **Limit:** BIOS, boot menu and the password of an encrypted disk need hardware (e.g. JetKVM, PiKVM). Planned: a field per PC that opens its page.
 
 ### Still open (as of 29 Dec)

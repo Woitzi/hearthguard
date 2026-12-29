@@ -58,6 +58,7 @@
 | 📸 **System snapshots** | Keep the system before an update and go back if it goes wrong (btrfs, e.g. Fedora) |
 | 👤 **User accounts** | Create and lock accounts, set a new password |
 | 🏡 **Home office** | Manage PCs outside your network through a VPN of your own (WireGuard) |
+| 🖥️ **Remote screen** | See and control the screen of a PC, once the person there agrees |
 | 🏢 **Groups** | Update, back up, restart or shut down all PCs of a group; program profiles say what every PC should have |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
 | 🌍 **English and German** | App and command line |
@@ -325,6 +326,16 @@ Page of a PC → *System snapshots*. A snapshot keeps the system as it is: progr
 - Data outside the home folders, e.g. of databases, goes back as well, and so does a backup set up in Hearthguard after the snapshot: switch it on again.
 - User accounts, passwords and locks stay as they are now, so nobody who was locked out gets back in.
 - A snapshot is on the same disk. **It does not replace a backup.**
+
+## Remote screen
+
+Open a PC and choose *See and control the screen*. Whoever sits there is asked; only after *Allow* do you see the picture and can use keyboard and mouse. Nothing has to be prepared on that PC.
+
+- **Never in secret:** A red bar stays at the top of the screen there as long as you are connected. *End* on it ends the connection at once, and so does closing it in any other way.
+- **Nobody logged in:** Then nobody can agree, so you do not get in. In the settings of a PC you can allow it for this case, for example to log in there. As soon as somebody logs in, the picture stops until they agree.
+- **Little delay:** The picture comes straight from the graphics card and is sent as H.264 video through the existing SSH connection, also through the VPN.
+- **What it cannot do:** BIOS, boot menu and the password of an encrypted disk come before Linux and need a hardware KVM. It works with AMD, Intel and NVIDIA (with the kernel mode setting of the driver, which is the default today) on 64-bit PCs, and needs a desktop with X11 or Xwayland (KDE, GNOME and most others). There is no sound.
+- **What stays there:** two small programs in `/var/lib/hearthguard-screen`, which only run while you are connected. The system log records who was connected (`journalctl -t hearthguard-screen`).
 
 ## VPN for the home office
 
@@ -599,6 +610,7 @@ Every command also has a German name (`hearthguard sperren Mia`); both always wo
 
 ```sh
 desktop/build.sh          # app + command line + agent into dist/ (Qt part in a Distrobox, see the script)
+screen/build.sh           # the picture part of the remote screen (in a container, needs podman)
 go test ./...
 ```
 

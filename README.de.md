@@ -58,6 +58,7 @@
 | 📸 **System-Snapshots** | Das System vor einem Update festhalten und zurückkehren, wenn es schiefgeht (btrfs, z. B. Fedora) |
 | 👤 **Benutzerkonten** | Konten anlegen und sperren, neues Passwort setzen |
 | 🏡 **Homeoffice** | PCs außerhalb Ihres Netzes über ein eigenes VPN (WireGuard) verwalten |
+| 🖥️ **Bildschirm** | Den Bildschirm eines PCs sehen und steuern, wenn die Person dort zustimmt |
 | 🏢 **Gruppen** | Alle PCs einer Gruppe aktualisieren, sichern, neu starten oder ausschalten; Programmprofile legen fest, was jeder PC haben soll |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
 | 🌍 **Deutsch und Englisch** | App und Kommandozeile |
@@ -326,6 +327,16 @@ bleibt als Snapshot erhalten, Sie können also wieder vor.
 - Auch Daten außerhalb der Benutzerordner, z. B. von Datenbanken, gehen zurück, ebenso eine Sicherung, die erst nach dem Snapshot in Hearthguard eingerichtet wurde: dann neu einschalten.
 - Benutzerkonten, Passwörter und Sperren bleiben, wie sie jetzt sind. Wer gesperrt wurde, kommt also nicht wieder hinein.
 - Ein Snapshot liegt auf derselben Festplatte. **Er ersetzt keine Sicherung.**
+
+## Bildschirm aus der Ferne
+
+Einen PC öffnen und *Bildschirm sehen und steuern* wählen. Wer dort sitzt, wird gefragt; erst nach *Erlauben* sehen Sie das Bild und können Tastatur und Maus benutzen. Auf dem PC muss dafür nichts vorbereitet werden.
+
+- **Nie heimlich:** Oben auf dem Bildschirm steht dort eine rote Leiste, solange Sie verbunden sind. *Beenden* darauf trennt sofort, ebenso jedes andere Schließen der Leiste.
+- **Niemand angemeldet:** Dann kann niemand zustimmen, also kommen Sie nicht hinein. In den Einstellungen eines PCs können Sie es für diesen Fall erlauben, zum Beispiel um sich dort anzumelden. Sobald sich jemand anmeldet, stoppt das Bild, bis diese Person zustimmt.
+- **Wenig Verzögerung:** Das Bild kommt direkt von der Grafikkarte und läuft als H.264-Video durch die vorhandene SSH-Verbindung, auch übers VPN.
+- **Was nicht geht:** BIOS, Bootmenü und das Passwort einer verschlüsselten Platte kommen vor Linux und brauchen ein Hardware-KVM. Es läuft mit AMD, Intel und NVIDIA (mit Kernel Mode Setting des Treibers, heute üblich) auf 64-Bit-PCs und braucht eine Oberfläche mit X11 oder Xwayland (KDE, GNOME und die meisten anderen). Ton wird nicht übertragen.
+- **Was dort bleibt:** zwei kleine Programme in `/var/lib/hearthguard-screen`, die nur laufen, solange Sie verbunden sind. Das Systemprotokoll hält fest, wer verbunden war (`journalctl -t hearthguard-screen`).
 
 ## VPN fürs Homeoffice
 
@@ -602,6 +613,7 @@ Jeder Befehl hat auch einen englischen Namen (`hearthguard lock Mia`); beide fun
 
 ```sh
 desktop/build.sh          # App + Kommandozeile + Agent nach dist/ (Qt-Teil in der Distrobox, siehe Skript)
+screen/build.sh           # der Bildteil des Bildschirms aus der Ferne (im Container, braucht podman)
 go test ./...
 ```
 

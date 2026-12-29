@@ -252,6 +252,9 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 	s = newSection(page, i18n.T("This PC"), "")
 	open(s, secInfo, "documentinfo", i18n.T("Device information"), "")
 	open(s, secSettings, "configure", i18n.T("Settings"), i18n.T("Name, address, group"))
+	if d.SSH {
+		s.action("video-display", i18n.T("See and control the screen"), i18n.T("The person there is asked first"), func() { a.openScreen(id, name) })
+	}
 	s.action("utilities-terminal", i18n.T("Open console"), i18n.T("Terminal with SSH to the admin account"), func() { a.openConsole(id, name) })
 	if !d.SSH { // these belong to the service
 		s = newSection(page, i18n.T("Hearthguard service"), "")
@@ -554,6 +557,16 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 	lay.AddLayout(row.QLayout)
 
 	lay.AddSpacing(14)
+	if d.SSH {
+		s := newSection(lay, "", i18n.T("The person at the PC has to agree every time before you see the screen. If nobody is logged in, nobody can agree; with this exception you still get in then, for example to log in. As soon as somebody logs in, they are asked."))
+		s.toggle("video-display", i18n.T("Open the screen without asking while nobody is logged in"), "", d.ScreenUnattended, func(on bool) bool {
+			if err := a.h.SetScreenUnattended(d.ID, on); err != nil {
+				qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
+				return false
+			}
+			return true
+		})
+	}
 	if v := a.h.VPN(); d.SSH && v.Server != d.ID {
 		s := newSection(lay, "", i18n.T("With this, Hearthguard also reaches the PC when it is not in your network."))
 		if v.On() {

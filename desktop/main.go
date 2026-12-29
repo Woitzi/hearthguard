@@ -59,15 +59,16 @@ type app struct {
 	span      int             // of the graphs on the page of a PC, index of parent.Spans
 	prev      []parent.ChildView
 	syncing   bool
-	polling   bool               // load is being queried right now
-	running   int                // parent actions in the background
-	restoring int                // of these: PCs being brought back
-	restart   bool               // start again after quitting (new language)
-	pages     *qt.QStackedWidget // a.scroll, page of a PC
-	page      *pcPage            // nil = a.place is shown
-	jobs      map[string]*job    // programs and updates being installed, by jobKey
-	trayHint  bool               // the "keeps running in the background" hint was already shown
-	shot      string             // for tests only: picture of the window after the first sync
+	polling   bool                     // load is being queried right now
+	running   int                      // parent actions in the background
+	restoring int                      // of these: PCs being brought back
+	restart   bool                     // start again after quitting (new language)
+	pages     *qt.QStackedWidget       // a.scroll, page of a PC
+	page      *pcPage                  // nil = a.place is shown
+	jobs      map[string]*job          // programs and updates being installed, by jobKey
+	screens   map[string]*screenWindow // open remote screens, by device
+	trayHint  bool                     // the "keeps running in the background" hint was already shown
+	shot      string                   // for tests only: picture of the window after the first sync
 }
 
 const loadPoll = 5 * time.Second // query interval for the load while the window is open
@@ -112,7 +113,7 @@ func main() {
 		qt.QMessageBox_Critical(nil, title, i18n.T("Cannot open the household:\n")+err.Error())
 		os.Exit(1)
 	}
-	a := &app{jobs: map[string]*job{}, h: h, shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
+	a := &app{jobs: map[string]*job{}, screens: map[string]*screenWindow{}, h: h, shot: os.Getenv("HEARTHGUARD_SCREENSHOT")}
 	a.build()
 	if !*hidden || !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 		a.win.Show()

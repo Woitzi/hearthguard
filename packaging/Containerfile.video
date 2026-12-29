@@ -1,0 +1,22 @@
+# Build environment for screen/build.sh: hearthguard-video also runs on managed PCs, so it is
+# built with an old glibc (2.31).
+FROM docker.io/library/ubuntu:20.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl gcc libc6-dev make nasm xz-utils libdrm-dev libegl-dev libgles-dev \
+    && rm -rf /var/lib/apt/lists/*
+# x264 as position-independent code; only 8 bit
+RUN set -e; mkdir /opt/x264-src; cd /opt/x264-src; \
+    curl -fsSL -o ../x264.tar "https://deb.debian.org/debian/pool/main/x/x264/x264_0.164.3095+gitbaee400.orig.tar.gz"; \
+    echo "8b237e94b08c196a1da22f2f25875f10be4cff3648df4eeff21e00da8f683fc2  ../x264.tar" | sha256sum -c -; \
+    tar -xf ../x264.tar --strip-components=1; \
+    ./configure --prefix=/opt/x264 --enable-static --enable-pic --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420; \
+    make -j"$(nproc)" install; cd ..; rm -rf x264-src x264.tar
+# Only the H.264 decoder of FFmpeg, for the remote screen (screen/video.c)
+RUN set -e; cd /opt; \
+    curl -fsSL -o ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz; \
+    echo "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac  ffmpeg.tar.xz" | sha256sum -c -; \
+    tar -xJf ffmpeg.tar.xz; cd ffmpeg-8.1.4; \
+    ./configure --prefix=/opt/ffmpeg --disable-everything --disable-programs --disable-doc --disable-autodetect \
+      --disable-avformat --disable-avfilter --disable-avdevice --disable-swscale --disable-swresample --disable-network \
+      --enable-decoder=h264 --enable-pic --enable-pthreads; \
+    make -j"$(nproc)" install; cd ..; rm -rf ffmpeg-8.1.4 ffmpeg.tar.xz

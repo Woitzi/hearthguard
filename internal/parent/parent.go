@@ -68,6 +68,8 @@ type Device struct {
 	Warnings   []Warning `json:"warnings,omitempty"` // see warning.go
 	Missed     Missed    `json:"missed,omitzero"`
 	VPN        VPNMember `json:"vpn,omitzero"` // see vpn.go
+	// ScreenUnattended: the screen may be opened without asking while nobody is logged in
+	ScreenUnattended bool `json:"screen_unattended,omitempty"`
 }
 
 // live: last state and last error of a device (in memory only). The load comes separately

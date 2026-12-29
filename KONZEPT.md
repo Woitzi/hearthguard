@@ -43,11 +43,12 @@ Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noc
 ### VPN fürs Homeoffice **[fertig 29.12.]**
 WireGuard in Sternform: Ein verwalteter PC, der immer läuft, ist der Server, die anderen wählen sich dort ein. Der Haupt-PC ist nicht im VPN, seine SSH-Verbindungen gehen über den Server (`ProxyCommand`). Nur zum Verwalten: Eigene nftables-Regeln am Server verhindern, dass jemand aus dem VPN den Server, das Netz dahinter oder andere erreicht, auch wenn dort z. B. Docker das Weiterleiten eingeschaltet hat. Hearthguard probiert zuerst den Weg, der zuletzt ging, dann den anderen. In VMs mit Debian 13, Ubuntu 26.04 und Fedora 45 getestet, samt Neustart. Offen: PCs koppeln, die schon im Homeoffice stehen; Zugriff auf Dateien im Büro.
 
-### Bildschirm aus der Ferne (KVM) **[geplant]**
+### Bildschirm aus der Ferne (KVM) **[fertig 29.12.]**
 Den Bildschirm eines PCs sehen und bedienen, mit so wenig Verzögerung wie möglich.
-- **Nur mit Zustimmung [fest, 29.12.]:** Die Person am PC muss jede Verbindung bestätigen; ohne Antwort gilt sie als abgelehnt. Während der Sitzung bleibt eine Meldung mit Beenden-Knopf sichtbar.
-- **Ausnahme je PC [fest, 29.12.]:** Solange niemand angemeldet ist, geht es auch ohne Bestätigung. Ab Werk ausgeschaltet.
-- **[Vorschlag]** Ein Helfer, der nur während der Sitzung über SSH läuft: Bild vom Kernel (DRM/KMS, auch der Anmeldebildschirm), H.264 auf der Grafikkarte, Eingabe über uinput. Als Erstes messen: Bild, Eingabe und Verzögerung auf AMD/Intel und NVIDIA.
+- **Feste Regeln:** nur wenn die Person am PC zustimmt, und mit sichtbarer Leiste, solange es dauert; ohne Leiste kein Bild. Ausnahme je PC, ab Werk aus: ohne Frage, solange niemand angemeldet ist; wer sich anmeldet, wird gefragt.
+- **Aufbau:** `hearthguard-screen` (Go) läuft dort als root nur während der Verbindung, gestartet über SSH. Es fragt, zeigt die Leiste (X11/Xwayland, dazu eine Benachrichtigung), prüft jede Sekunde, wer angemeldet ist, und legt eine virtuelle Tastatur und Maus an (uinput). `hearthguard-video` (C) liest das Bild über DRM/KMS, lässt es die Grafikkarte umrechnen (EGL) und komprimiert es mit x264; höchstens drei Bilder sind unterwegs, damit sich auf langsamen Leitungen nichts staut. Der Haupt-PC entpackt mit FFmpeg in gemeinsamen Speicher.
+- **Gemessen:** 2560×1440 auf AMD und NVIDIA rund 4 ms für Lesen und Komprimieren; Taste bis Bild rund 40 ms in einer virtuellen Maschine.
+- **Später:** Ton, Zwischenablage, gedrehte Monitore.
 - **Grenze:** BIOS, Bootmenü und das Passwort einer verschlüsselten Platte brauchen Hardware (z. B. JetKVM, PiKVM). Geplant ist je PC ein Feld, das deren Seite öffnet.
 
 ### Noch offen (Stand 29.12.)
