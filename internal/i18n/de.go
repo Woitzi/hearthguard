@@ -79,6 +79,9 @@ var de = map[string]string{
   hearthguard box-snapshots TARGET | box-snapshot TARGET [NAME]  show the snapshots or make one
   hearthguard backup DEVICE               show how the backups are going
   hearthguard backup-on DEVICE TARGET | backup-off DEVICE TARGET  back up the home folders daily
+  hearthguard system-backup-on DEVICE TARGET | system-backup-off DEVICE TARGET  save the whole PC there as well
+  hearthguard bring-back TARGET PC ADDRESS ACCOUNT [BACKUP DISK]  bring a whole PC back; it has to run a live system
+      without BACKUP and DISK: shows what there is; with them, the disk is ERASED
   hearthguard backup-now DEVICE TARGET [NAME]  back up right away, NAME helps to find it again
   hearthguard snapshots DEVICE TARGET     show the backups on the server
   hearthguard restore DEVICE TARGET BACKUP|latest ACCOUNT [FILE]  into a new folder in the home folder
@@ -136,6 +139,9 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard box-snapshots-zeigen ZIEL | box-snapshot-neu ZIEL [NAME]  Snapshots zeigen oder anlegen
   hearthguard sicherung GERÄT             zeigen, wie es um die Sicherungen steht
   hearthguard sicherung-an GERÄT ZIEL | sicherung-aus GERÄT ZIEL  Benutzerordner täglich sichern
+  hearthguard vollsicherung-an GERÄT ZIEL | vollsicherung-aus GERÄT ZIEL  dort auch den ganzen PC sichern
+  hearthguard pc-zurueckspielen ZIEL PC ADRESSE KONTO [SICHERUNG PLATTE]  ganzen PC zurückspielen; dort muss ein Live-System laufen
+      ohne SICHERUNG und PLATTE: zeigt, was es gibt; damit wird die Platte GELÖSCHT
   hearthguard sicherung-jetzt GERÄT ZIEL [NAME]  sofort sichern, unter NAME leicht wiederzufinden
   hearthguard sicherungsstaende GERÄT ZIEL  Sicherungen auf dem Server zeigen
   hearthguard wiederherstellen GERÄT ZIEL SICHERUNG|latest KONTO [DATEI]  in einen neuen Ordner im Benutzerordner
@@ -818,14 +824,53 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Cloud storage that works like Amazon S3, e.g. Hetzner Object Storage, Backblaze B2, Wasabi or MinIO.": "Cloud-Speicher, der wie Amazon S3 arbeitet, z. B. Hetzner Object Storage, Backblaze B2, Wasabi oder MinIO.",
 	"Please enter this SSH key at the server before you continue, there in the file .ssh/authorized_keys.": "Bitte tragen Sie diesen SSH-Schlüssel am Server ein, bevor Sie weitermachen, dort in der Datei .ssh/authorized_keys.",
 	"Folder there:": "Ordner dort:",
-	"Please enter this SSH key at the server:":                                            "Bitte diesen SSH-Schlüssel am Server eintragen:",
-	"unknown kind \"%s\": rest, sftp, nextcloud or s3":                                    "unbekannte Art „%s“: rest, sftp, nextcloud oder s3",
-	"The snapshots of a Storage Box protect against that.":                                "Davor schützen die Snapshots einer Storage Box.",
-	"The folder may only contain letters, digits, spaces and . _ - /":                     "Der Ordner darf nur Buchstaben, Ziffern, Leerzeichen und . _ - / enthalten",
-	"the program ssh is missing on this PC and could not be installed":                    "auf diesem PC fehlt das Programm ssh, und es ließ sich nicht installieren",
-	"This bucket does not exist.":                                                         "Diesen Bucket gibt es nicht.",
-	"e.g. before the move":                                                                "z. B. vor dem Umzug",
-	"New: Hetzner Storage Box or SFTP server …":                                           "Neu: Hetzner Storage Box oder SFTP-Server …",
+	"Please enter this SSH key at the server:":                                                     "Bitte diesen SSH-Schlüssel am Server eintragen:",
+	"unknown kind \"%s\": rest, sftp, nextcloud or s3":                                             "unbekannte Art „%s“: rest, sftp, nextcloud oder s3",
+	"The snapshots of a Storage Box protect against that.":                                         "Davor schützen die Snapshots einer Storage Box.",
+	"The folder may only contain letters, digits, spaces and . _ - /":                              "Der Ordner darf nur Buchstaben, Ziffern, Leerzeichen und . _ - / enthalten",
+	"the program ssh is missing on this PC and could not be installed":                             "auf diesem PC fehlt das Programm ssh, und es ließ sich nicht installieren",
+	"This bucket does not exist.":                                                                  "Diesen Bucket gibt es nicht.",
+	"e.g. before the move":                                                                         "z. B. vor dem Umzug",
+	"New: Hetzner Storage Box or SFTP server …":                                                    "Neu: Hetzner Storage Box oder SFTP-Server …",
+	"Bazzite and other atomic systems cannot be backed up as a whole yet. Their home folders can.": "Bazzite und andere Atomic-Systeme lassen sich noch nicht als Ganzes sichern, ihre Benutzerordner schon.",
+	"This PC does not start with UEFI. Only those can be backed up as a whole.":                    "Dieser PC startet nicht mit UEFI. Nur solche lassen sich als Ganzes sichern.",
+	"The disk of this PC is set up in a way that cannot be backed up as a whole yet, e.g. encrypted, with LVM or RAID, or spread over several disks.":                                 "Die Festplatte dieses PCs ist so eingerichtet, dass er sich noch nicht als Ganzes sichern lässt, z. B. verschlüsselt, mit LVM oder RAID oder über mehrere Platten verteilt.",
+	"Only PCs with the file system ext4 can be backed up as a whole. This PC uses a different one.":                                                                                   "Nur PCs mit dem Dateisystem ext4 lassen sich als Ganzes sichern. Dieser PC nutzt ein anderes.",
+	"There is something else on the disk of this PC, e.g. a second system. It would get lost when bringing the PC back, so the whole PC is not backed up.":                            "Auf der Festplatte dieses PCs liegt noch etwas anderes, z. B. ein zweites System. Beim Zurückspielen ginge es verloren, deshalb wird der PC nicht als Ganzes gesichert.",
+	"The live system was not started with UEFI. Please start the PC from the stick again and choose the entry with \"UEFI\" there.":                                                   "Das Live-System wurde nicht mit UEFI gestartet. Bitte den PC noch einmal vom Stick starten und dort den Eintrag mit „UEFI“ wählen.",
+	"No live system is running at this address. So that nothing gets lost, a PC can only be brought back from a live system, e.g. a USB stick with Ubuntu.":                           "Unter dieser Adresse läuft kein Live-System. Damit nichts verloren geht, lässt sich ein PC nur aus einem Live-System zurückspielen, z. B. von einem USB-Stick mit Ubuntu.",
+	"This disk is in use, e.g. by the live system itself. Nothing was changed.":                                                                                                       "Diese Festplatte wird gerade benutzt, z. B. vom Live-System selbst. Es wurde nichts geändert.",
+	"This disk is too small for the backup. Nothing was changed.":                                                                                                                     "Diese Festplatte ist zu klein für die Sicherung. Es wurde nichts geändert.",
+	"This disk works with a different sector size than the old one. Nothing was changed.":                                                                                             "Diese Festplatte arbeitet mit einer anderen Sektorgröße als die alte. Es wurde nichts geändert.",
+	"Bringing the PC back broke off, e.g. because the connection to the backups was lost. The disk is incomplete and does not start. The backups are not affected, please try again.": "Das Zurückspielen ist abgebrochen, z. B. weil die Verbindung zu den Sicherungen verloren ging. Die Festplatte ist unvollständig und startet nicht. Die Sicherungen sind nicht betroffen, bitte noch einmal versuchen.",
+	"A PC is being brought back right now. If Hearthguard is quit, it is left with an incomplete disk that does not start. Quit anyway?":                                              "Gerade wird ein PC zurückgespielt. Wird Hearthguard beendet, bleibt er mit einer unvollständigen Festplatte zurück, die nicht startet. Trotzdem beenden?",
+	"Jan 2 2006 15:04": "02.01.2006 15:04",
+	"Not included, because it is on another disk: %s":       "Nicht dabei, weil auf einer anderen Festplatte: %s",
+	"This backup does not contain a whole PC.":              "Diese Sicherung enthält keinen ganzen PC.",
+	"The PC is back, but not everything could be restored:": "Der PC ist zurück, aber nicht alles ließ sich wiederherstellen:",
+	"There is no backup of the whole PC there.":             "Dort liegt keine Sicherung des ganzen PCs.",
+	"Whole PC:":               "Ganzer PC:",
+	"whole PC":                "ganzer PC",
+	"Bring back a whole PC":   "Ganzen PC zurückspielen",
+	"Bring back a whole PC …": "Ganzen PC zurückspielen …",
+	"No backup of the whole PC for %d days (%s)": "Seit %d Tagen keine Sicherung des ganzen PCs (%s)",
+	"Save the whole PC as well …":                "Auch den ganzen PC sichern …",
+	"Save the whole PC":                          "Ganzen PC sichern",
+	"No longer save the whole PC":                "Den ganzen PC nicht mehr sichern",
+	"Switch off the backup of the whole PC":      "Sicherung des ganzen PCs ausschalten",
+	"To confirm, enter the name of the PC: ":     "Zur Bestätigung den Namen des PCs eingeben: ",
+	"The PC is back. Please shut down the live system, remove the stick and start the PC.": "Der PC ist zurück. Bitte das Live-System herunterfahren, den Stick abziehen und den PC starten.",
+	"The PC is being brought back. Please leave both PCs switched on.":                     "Der PC wird zurückgespielt. Bitte beide PCs eingeschaltet lassen.",
+	"Start the PC from a USB stick with Ubuntu (\"Try Ubuntu\") and connect it to the network. Then enter this in a terminal there; it asks for a new password for this session and shows the address:": "Den PC von einem USB-Stick mit Ubuntu starten („Ubuntu ausprobieren“) und mit dem Netzwerk verbinden. Dann dort in einem Terminal dies eingeben; es fragt nach einem neuen Passwort für diese Sitzung und zeigt die Adresse:",
+	"Everything on this disk is ERASED. To confirm, enter the name of the PC:": "Alles auf dieser Festplatte wird GELÖSCHT. Zur Bestätigung den Namen des PCs eingeben:",
+	"That is not the name. Nothing was changed.":                               "Das ist nicht der Name. Es wurde nichts geändert.",
+	"Everything on the disk %s is ERASED. After that, it has \"%s\" as of %s.": "Alles auf der Festplatte %s wird GELÖSCHT. Danach enthält sie „%s“ mit dem Stand vom %s.",
+	"Onto this disk:": "Auf diese Festplatte:",
+	"Which PC:":       "Welcher PC:",
+	"Save the whole PC to this destination every day, with system, programs and settings? With that, it can be brought back completely, also onto a new disk. The first time takes a while and needs about as much space as is in use on the PC.": "Täglich den ganzen PC an dieses Ziel sichern, mit System, Programmen und Einstellungen? Damit lässt er sich komplett zurückspielen, auch auf eine neue Festplatte. Das erste Mal dauert eine Weile und braucht ungefähr so viel Platz, wie auf dem PC belegt ist.",
+	"There is no disk in this PC that could be used.":                                     "In diesem PC ist keine Festplatte, die sich verwenden lässt.",
+	"TARGET, PC, ADDRESS and ACCOUNT are needed, then BACKUP and DISK":                    "ZIEL, PC, ADRESSE und KONTO sind nötig, danach SICHERUNG und PLATTE",
+	"There is no such backup or disk.":                                                    "Diese Sicherung oder Festplatte gibt es nicht.",
 	"New: server or NAS with rest-server …":                                               "Neu: Server oder NAS mit rest-server …",
 	"restic needs rclone for this, with a WebDAV connection called HG to this Nextcloud.": "restic braucht dafür rclone mit einer WebDAV-Verbindung namens HG zu dieser Nextcloud.",
 	"e.g. Nextcloud":                      "z. B. Nextcloud",

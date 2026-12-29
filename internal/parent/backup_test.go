@@ -102,6 +102,21 @@ func TestBackupWarnings(t *testing.T) {
 	}
 }
 
+func TestSystemBackupWarnings(t *testing.T) {
+	now := time.Now()
+	day := 24 * time.Hour
+	b := Backup{Name: "NAS", Since: now.Add(-90 * day)}
+	b.OK = now
+	b.System = &remote.BackupState{Since: now.Add(-day), Tried: now, Error: "x"}
+	if w := backupWarnings(nil, []Backup{b}, now.Add(-9*day), now); len(w) != 0 {
+		t.Error("just switched on", w)
+	}
+	b.System = &remote.BackupState{Since: now.Add(-5 * day)} // never got to the end
+	if w := backupWarnings(nil, []Backup{b}, now.Add(-9*day), now); len(w) != 1 || w[0].N != 5 || w[0].Kind != WarnWholeBackup {
+		t.Error("never finished", w)
+	}
+}
+
 func TestBackupTargetSSHKey(t *testing.T) {
 	h, _ := Open(filepath.Join(t.TempDir(), "h.json"), time.Local, noAgent{t})
 	id, err := h.SaveBackupTarget(BackupTarget{Kind: remote.KindSFTP, Name: "Box", Address: "u1.your-storagebox.de", Path: "hg", User: "u1"})

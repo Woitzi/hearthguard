@@ -108,7 +108,7 @@ func (a *app) warningRow(s *section, d parent.DeviceView, w parent.Warning, pref
 		icon, section = "drive-harddisk", secStorage
 	case parent.WarnSecurity, parent.WarnLists, parent.WarnSystem:
 		icon, section = "system-software-update", secUpdates
-	case parent.WarnBackup:
+	case parent.WarnBackup, parent.WarnWholeBackup:
 		icon, section = "folder-sync", secBackup
 	case parent.WarnRestart:
 		icon = "system-reboot"

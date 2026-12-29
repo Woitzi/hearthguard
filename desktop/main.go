@@ -41,32 +41,33 @@ const (
 // All fields are used only on the Qt main thread (background work reports back through
 // mainthread.Start).
 type app struct {
-	h        *parent.Household
-	win      *qt.QMainWindow
-	scroll   *qt.QScrollArea
-	tray     *qt.QSystemTrayIcon
-	retry    *qt.QTimer      // catches up on a postponed rebuild
-	side     *qt.QListWidget // the areas, see nav.go
-	places   []*place        // what the rows of side lead to, nil = caption
-	place    place           // the current page
-	shown    place           // the one that was built last
-	pageKey  func() string   // if the page has to be built again when this changes
-	pageWas  string          // pageKey of the page currently shown
-	stale    bool            // it has to be built again
-	fresh    []func()        // refresh the values on it
-	layout   string          // view.Layout of the content currently shown
-	auto     *qt.QAction     // "Start at login" in the tray menu
-	span     int             // of the graphs on the page of a PC, index of parent.Spans
-	prev     []parent.ChildView
-	syncing  bool
-	polling  bool               // load is being queried right now
-	running  int                // parent actions in the background
-	restart  bool               // start again after quitting (new language)
-	pages    *qt.QStackedWidget // a.scroll, page of a PC
-	page     *pcPage            // nil = a.place is shown
-	jobs     map[string]*job    // programs and updates being installed, by jobKey
-	trayHint bool               // the "keeps running in the background" hint was already shown
-	shot     string             // for tests only: picture of the window after the first sync
+	h         *parent.Household
+	win       *qt.QMainWindow
+	scroll    *qt.QScrollArea
+	tray      *qt.QSystemTrayIcon
+	retry     *qt.QTimer      // catches up on a postponed rebuild
+	side      *qt.QListWidget // the areas, see nav.go
+	places    []*place        // what the rows of side lead to, nil = caption
+	place     place           // the current page
+	shown     place           // the one that was built last
+	pageKey   func() string   // if the page has to be built again when this changes
+	pageWas   string          // pageKey of the page currently shown
+	stale     bool            // it has to be built again
+	fresh     []func()        // refresh the values on it
+	layout    string          // view.Layout of the content currently shown
+	auto      *qt.QAction     // "Start at login" in the tray menu
+	span      int             // of the graphs on the page of a PC, index of parent.Spans
+	prev      []parent.ChildView
+	syncing   bool
+	polling   bool               // load is being queried right now
+	running   int                // parent actions in the background
+	restoring int                // of these: PCs being brought back
+	restart   bool               // start again after quitting (new language)
+	pages     *qt.QStackedWidget // a.scroll, page of a PC
+	page      *pcPage            // nil = a.place is shown
+	jobs      map[string]*job    // programs and updates being installed, by jobKey
+	trayHint  bool               // the "keeps running in the background" hint was already shown
+	shot      string             // for tests only: picture of the window after the first sync
 }
 
 const loadPoll = 5 * time.Second // query interval for the load while the window is open
@@ -195,6 +196,10 @@ func (a *app) build() {
 	// closing the window = minimize to the system tray
 	a.win.OnCloseEvent(func(super func(*qt.QCloseEvent), ev *qt.QCloseEvent) {
 		if !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
+			if !a.mayQuit() {
+				ev.Ignore()
+				return
+			}
 			super(ev)
 			qt.QCoreApplication_Exit()
 			return
@@ -218,7 +223,11 @@ func (a *app) build() {
 		a.reload() // the switch in the settings
 	})
 	menu.AddSeparator()
-	menu.AddActionWithText(i18n.T("Quit")).OnTriggered(qt.QCoreApplication_Exit)
+	menu.AddActionWithText(i18n.T("Quit")).OnTriggered(func() {
+		if a.mayQuit() {
+			qt.QCoreApplication_Exit()
+		}
+	})
 	a.tray = qt.NewQSystemTrayIcon4(icon, a.win.QObject)
 	a.tray.SetContextMenu(menu)
 	a.tray.OnActivated(func(r qt.QSystemTrayIcon__ActivationReason) {

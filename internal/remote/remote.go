@@ -53,7 +53,10 @@ type PC struct {
 	// Root: root accepts the key as well (see AllowRoot); RootShell is Shell for root.
 	Root      bool
 	RootShell func(ctx context.Context, script string) (stdout, stderr string, err error)
-	Live      func(line string) // receives the output of an update while it runs (may be nil)
+	// KnownHosts: a file for the key of the host instead of the usual one; a live system has a
+	// different key than the PC that usually answers at this address.
+	KnownHosts string
+	Live       func(line string) // receives the output of an update while it runs (may be nil)
 }
 
 // asRoot defines as_root for the scripts. The password is a shell variable that is not
@@ -175,7 +178,9 @@ func (p PC) elevate(ctx context.Context, password, helper, rule, script string) 
 func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15",
 		"-o", "StrictHostKeyChecking=accept-new", "-l", p.Admin}
-	if path := controlPath(); path != "" { // reuse the connection for 2 minutes
+	if p.KnownHosts != "" {
+		args = append(args, append(KnownHostsOptions(p.KnownHosts), "-o", "ControlPath=none")...)
+	} else if path := controlPath(); path != "" { // reuse the connection for 2 minutes
 		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120", "-o", "ControlPath="+path)
 	}
 	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", p.Host, "sh -s")...)
@@ -192,6 +197,11 @@ func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 		err = nil
 	}
 	return out.String(), errb.String(), err
+}
+
+// KnownHostsOptions makes ssh use only this file for the keys of hosts.
+func KnownHostsOptions(file string) []string {
+	return []string{"-o", "UserKnownHostsFile=" + file, "-o", "GlobalKnownHostsFile=/dev/null"}
 }
 
 func controlPath() string {

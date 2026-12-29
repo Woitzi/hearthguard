@@ -48,6 +48,7 @@ Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noc
 - Benutzerkonten löschen; ein Konto für eine ganze Gruppe anlegen
 - Einstellungen zwischen mehreren Haupt-PCs abgleichen; PCs per Code koppeln
 - Befehl für „Snapshot vor jedem Update“ (bisher nur in der App)
+- **[fertig 29.12.]** Ganzen PC sichern und aus einem Live-System zurückspielen (ext4, UEFI). In VMs mit Debian 13 und Ubuntu 26.04 getestet. Offen: Fedora/Bazzite (btrfs), verschlüsselte Platten, PCs ohne UEFI
 
 **An echten Geräten prüfen**
 - Snapshots einer echten Hetzner Storage Box (bisher nur gegen eine nachgestellte Schnittstelle getestet)

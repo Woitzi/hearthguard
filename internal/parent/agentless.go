@@ -385,8 +385,8 @@ func checkTarget(host, admin string) error {
 
 // EnsureAccess makes sure that the admin account accepts this PC's key, like ssh-copy-id:
 // if there is no key yet, one is created; if it is not accepted yet, it is stored there
-// using the password (askPass: see AskPassMain).
-func EnsureAccess(ctx context.Context, host, admin, password, askPass string) error {
+// using the password (askPass: see AskPassMain). options are more arguments for ssh.
+func EnsureAccess(ctx context.Context, host, admin, password, askPass string, options ...string) error {
 	host, admin = strings.TrimSpace(host), strings.TrimSpace(admin)
 	if err := checkTarget(host, admin); err != nil {
 		return err
@@ -398,6 +398,7 @@ func EnsureAccess(ctx context.Context, host, admin, password, askPass string) er
 		}
 	}
 	base := []string{"-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", "-o", "ControlPath=none", "-l", admin}
+	base = append(base, options...)
 	try := func() ([]byte, error) {
 		args := append(append([]string{}, base...), "-o", "BatchMode=yes", "--", host, "true")
 		return exec.CommandContext(ctx, "ssh", args...).CombinedOutput()
@@ -410,7 +411,7 @@ func EnsureAccess(ctx context.Context, host, admin, password, askPass string) er
 		return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 	}
 	if password == "" {
-		return fmt.Errorf(i18n.T("The account %s on %s does not accept this PC's key. Is that the right account there? If so, please enter its password once, or store the key with:\n\nssh-copy-id %s@%s"), admin, host, admin, host)
+		return remote.ConnectError(fmt.Sprintf(i18n.T("The account %s on %s does not accept this PC's key. Is that the right account there? If so, please enter its password once, or store the key with:\n\nssh-copy-id %s@%s"), admin, host, admin, host))
 	}
 	env, cleanup, err := askPassEnviron(password, askPass)
 	if err != nil {

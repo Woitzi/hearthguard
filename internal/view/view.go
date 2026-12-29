@@ -219,6 +219,8 @@ func Warning(w parent.Warning, loc *time.Location) (text, help string) {
 		return fmt.Sprintf(i18n.T("Service crashed: %s"), w.Name), fmt.Sprintf(i18n.T("Noticed on %s. The reason, in the console of the PC: systemctl status %s"), day, w.Name)
 	case parent.WarnBackup:
 		return fmt.Sprintf(i18n.T("No backup for %d days (%s)"), w.N, w.Name), i18n.T("The reason is on the page of the PC under Backup.")
+	case parent.WarnWholeBackup:
+		return fmt.Sprintf(i18n.T("No backup of the whole PC for %d days (%s)"), w.N, w.Name), i18n.T("The reason is on the page of the PC under Backup.")
 	case parent.WarnUnchecked:
 		return i18n.T("Could not be checked completely"), fmt.Sprintf(i18n.T("Since %s, so warnings may be missing. The reason: hearthguard warnings"), day)
 	case parent.WarnUnseen:

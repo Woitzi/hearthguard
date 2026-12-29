@@ -14,7 +14,10 @@ import (
 
 // Snapshot names a state of the backup.
 func Snapshot(s remote.Snapshot, loc *time.Location) string {
-	text := s.Time.In(loc).Format(i18n.T("Jan 2 15:04"))
+	text := s.Time.In(loc).Format(i18n.T("Jan 2 2006 15:04"))
+	if s.System() {
+		text += " · " + i18n.T("whole PC")
+	}
 	if name := s.Name(); name != "" {
 		text += " · " + name
 	}
@@ -45,6 +48,18 @@ func SystemSnapshot(s remote.SystemSnapshot, loc *time.Location) (text, sub stri
 
 // Backup returns how the backup to a destination is going, and whether that is fine.
 func Backup(b parent.Backup, loc *time.Location) (text string, ok bool) {
+	ok = true
+	for _, p := range b.Parts() {
+		line, fine := backup(p, loc)
+		if p.Whole {
+			text += "\n" + i18n.T("Whole PC:") + " "
+		}
+		text, ok = text+line, ok && fine
+	}
+	return text, ok
+}
+
+func backup(b parent.Backup, loc *time.Location) (text string, ok bool) {
 	when := func(t time.Time) string { return t.In(loc).Format(i18n.T("Jan 2 15:04")) }
 	var parts []string
 	switch {
@@ -61,6 +76,9 @@ func Backup(b parent.Backup, loc *time.Location) (text string, ok bool) {
 		parts = append(parts, i18n.T("running right now"))
 	}
 	text = strings.Join(parts, " · ")
+	if len(b.Without) > 0 {
+		text += "\n" + fmt.Sprintf(i18n.T("Not included, because it is on another disk: %s"), strings.Join(b.Without, ", "))
+	}
 	switch {
 	case b.Unread > 0:
 		text += "\n" + fmt.Sprintf(i18n.T("%d files could not be read. Which ones, in the console of the PC: journalctl -u hearthguard-backup@%s"), b.Unread, b.ID)
@@ -68,4 +86,18 @@ func Backup(b parent.Backup, loc *time.Location) (text string, ok bool) {
 		return text + "\n" + fmt.Sprintf(i18n.T("Failed on %s:"), when(b.Tried)) + " " + b.Error, false
 	}
 	return text, !b.OK.IsZero()
+}
+
+// LiveDisk names a disk that a PC can be brought back to.
+func LiveDisk(d remote.LiveDisk) string {
+	return strings.TrimSpace(fmt.Sprintf("%s · %s %s", d.Path, Size(float64(d.Size)), d.Model))
+}
+
+// BringBack says what is about to happen.
+func BringBack(name string, s remote.Snapshot, d remote.LiveDisk, loc *time.Location) string {
+	return fmt.Sprintf(i18n.T("Everything on the disk %s is ERASED. After that, it has \"%s\" as of %s."), LiveDisk(d), name, s.Time.In(loc).Format(i18n.T("Jan 2 2006 15:04")))
+}
+
+func BroughtBack() string {
+	return i18n.T("The PC is back. Please shut down the live system, remove the stick and start the PC.")
 }

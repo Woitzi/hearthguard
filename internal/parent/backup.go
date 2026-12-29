@@ -295,6 +295,19 @@ type Backup struct {
 	Name   string
 	Since  time.Time
 	remote.BackupState
+	Whole bool // of the whole PC, see Parts
+}
+
+// Parts returns the backup of the home folders, and that of the whole PC if there is one.
+func (b Backup) Parts() []Backup {
+	if b.System == nil {
+		return []Backup{b}
+	}
+	w := b
+	w.BackupState, w.Whole, w.Since = *b.System, true, b.System.Since
+	w.Running = b.Running
+	b.System = nil
+	return []Backup{b, w}
 }
 
 // Backups asks a PC about its backups. One that is missing there has an empty state.
@@ -375,7 +388,11 @@ const (
 
 // backupWarnings: destinations without a successful backup for too long.
 func backupWarnings(old []Warning, backups []Backup, boot, now time.Time) (out []Warning) {
+	var all []Backup
 	for _, b := range backups {
+		all = append(all, b.Parts()...)
+	}
+	for _, b := range all {
 		last := b.Since
 		if b.OK.After(last) {
 			last = b.OK
@@ -384,7 +401,11 @@ func backupWarnings(old []Warning, backups []Backup, boot, now time.Time) (out [
 		if age < backupOld {
 			continue
 		}
-		w, known := findWarning(old, WarnBackup, b.Name, now)
+		kind := WarnBackup
+		if b.Whole {
+			kind = WarnWholeBackup
+		}
+		w, known := findWarning(old, kind, b.Name, now)
 		if !known && now.Sub(boot) < backupGrace && age < backupVeryOld && !b.Tried.After(boot) {
 			continue
 		}

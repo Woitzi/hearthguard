@@ -57,6 +57,9 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard box-snapshots TARGET | box-snapshot TARGET [NAME]  show the snapshots or make one
   hearthguard backup DEVICE               show how the backups are going
   hearthguard backup-on DEVICE TARGET | backup-off DEVICE TARGET  back up the home folders daily
+  hearthguard system-backup-on DEVICE TARGET | system-backup-off DEVICE TARGET  save the whole PC there as well
+  hearthguard bring-back TARGET PC ADDRESS ACCOUNT [BACKUP DISK]  bring a whole PC back; it has to run a live system
+      without BACKUP and DISK: shows what there is; with them, the disk is ERASED
   hearthguard backup-now DEVICE TARGET [NAME]  back up right away, NAME helps to find it again
   hearthguard snapshots DEVICE TARGET     show the backups on the server
   hearthguard restore DEVICE TARGET BACKUP|latest ACCOUNT [FILE]  into a new folder in the home folder
@@ -84,6 +87,9 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
 `)
 
 func main() {
+	if parent.AskPassMain() { // ssh asks this program for the password
+		return
+	}
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, i18n.T("Error:"), err)
 		os.Exit(1)
@@ -99,7 +105,7 @@ var german = map[string]string{
 	"profile": "profiles", "profil-neu": "profile-new", "profil-loeschen": "profile-delete", "profil-dazu": "profile-add", "profil-weg": "profile-remove",
 	"gruppe-profil": "group-profile", "gruppe-pruefen": "check-group", "gruppe-ergaenzen": "complete-group",
 	"konten": "accounts", "konto-neu": "account-new", "konto-sperren": "account-lock", "konto-freigeben": "account-unlock", "konto-passwort": "account-password",
-	"sicherungen": "backups", "sicherungsziel": "backup-target", "sicherungsziel-weg": "backup-target-remove", "sicherung": "backup", "sicherung-an": "backup-on", "sicherung-aus": "backup-off",
+	"sicherungen": "backups", "sicherungsziel": "backup-target", "sicherungsziel-weg": "backup-target-remove", "sicherung": "backup", "sicherung-an": "backup-on", "sicherung-aus": "backup-off", "vollsicherung-an": "system-backup-on", "vollsicherung-aus": "system-backup-off", "pc-zurueckspielen": "bring-back",
 	"sicherung-jetzt": "backup-now", "sicherungsstaende": "snapshots", "wiederherstellen": "restore",
 	"system-snapshots-zeigen": "system-snapshots", "system-snapshot-neu": "system-snapshot", "system-snapshot-weg": "system-snapshot-delete", "system-zurueck": "system-back",
 	"box-schluessel": "box-token", "box-snapshots-zeigen": "box-snapshots", "box-snapshot-neu": "box-snapshot",
@@ -204,11 +210,11 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "backup-on", "snapshots",
+	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "backup-on", "system-backup-on", "snapshots",
 		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot"}, cmd) {
 		limit = parent.LongAction
 	}
-	if cmd == "restore" {
+	if cmd == "restore" || cmd == "bring-back" {
 		limit = parent.RestoreTime
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -688,6 +694,16 @@ func run(cmdline []string) error {
 			}
 			return err
 		})
+	case "system-backup-on", "system-backup-off":
+		return withDevice(func(id string) error {
+			target, err := backupTarget(2)
+			if err != nil {
+				return err
+			}
+			return h.SystemBackup(ctx, id, target, cmd == "system-backup-on")
+		})
+	case "bring-back":
+		return bringBack(ctx, h, a)
 	case "backup-on", "backup-off", "backup-now", "snapshots", "restore":
 		return withDevice(func(id string) error {
 			target, err := backupTarget(2)
@@ -705,7 +721,7 @@ func run(cmdline []string) error {
 			if cmd == "snapshots" {
 				list, err := h.Snapshots(ctx, id, target, id)
 				for _, s := range list {
-					fmt.Println(s.ID[:8], s.Time.In(h.Loc).Format("2006-01-02 15:04"), s.Name())
+					fmt.Println(s.ID[:8], view.Snapshot(s, h.Loc))
 				}
 				return err
 			}
@@ -725,7 +741,7 @@ func run(cmdline []string) error {
 				if len(list) == 0 {
 					return errors.New(i18n.T("There is no backup yet."))
 				}
-				which = list[0].ID
+				which = list[remote.LatestFiles(list)].ID
 			}
 			folder, err := h.Restore(ctx, id, target, id, which, account, strings.Join(a[5:], " "))
 			if err == nil {

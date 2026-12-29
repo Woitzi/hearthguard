@@ -212,12 +212,13 @@ const (
 )
 
 // findRestic sets restic and rclone, prepare what they need for the kind of destination, and
-// rs runs restic. Versions of restic before 0.14 cannot read what newer ones write.
+// rs runs restic. Versions of restic before 0.14 cannot read what newer ones write; HG_NEEDS
+// asks for a newer one.
 const findRestic = `PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin; export PATH
 umask 077
 XDG_CACHE_HOME=` + backupCache + `; export XDG_CACHE_HOME; mkdir -p $XDG_CACHE_HOME && chmod 700 $XDG_CACHE_HOME
 find_tools() {
-  restic=$(command -v restic) && "$restic" version 2>/dev/null | grep -qE '^restic (0\.(1[4-9]|[2-9][0-9])|[1-9])' || restic=` + resticOwn + `
+  restic=$(command -v restic) && v=$("$restic" version 2>/dev/null | sed -nE 's/^restic 0\.([0-9]+).*/\1/p; s/^restic [1-9].*/99/p') && [ "${v:-0}" -ge "${HG_NEEDS:-14}" ] || restic=` + resticOwn + `
   rclone=$(command -v rclone) || rclone=` + rcloneOwn + `
 }
 find_tools
@@ -247,7 +248,7 @@ soon() { timeout 45 "$restic" ${HG_OPTION:+-o "$HG_OPTION"} "$@"; said; r=$?; [ 
 # a PC that only looks at the backups of another one does not keep the key for the server
 forget() { rm -f "$log"; [ -e "` + backupDir + `/$HG_ID/env" ] || rm -f "$XDG_CACHE_HOME/key-$HG_ID"; }
 trap forget EXIT
-trap 'exit 1' HUP INT TERM
+trap 'exit 1' HUP INT TERM PIPE
 ` + installTools + `prepare
 `
 
@@ -276,6 +277,8 @@ own() { # program in $tmp, where it goes
 if ! [ -x "$restic" ]; then
 ` + packages("restic", "restic") + `fi
 if ! [ -x "$restic" ]; then
+  command -v curl >/dev/null || {
+` + packages("curl", "curl") + `  }
   fetch ` + resticURL + ` .bz2 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef &&
     bunzip2 -c "$tmp/f" > "$tmp/p"
   own "$tmp/p" "$restic" || { echo @no-restic >&2; exit 1; }

@@ -47,6 +47,7 @@ Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only 
 - Deleting user accounts; creating an account for a whole group
 - Syncing the settings between several main PCs; pairing PCs with a code
 - A command for "snapshot before every update" (so far only in the app)
+- **[done Dec 29]** Back up a whole PC and bring it back from a live system (ext4, UEFI). Tested in VMs with Debian 13 and Ubuntu 26.04. Open: Fedora/Bazzite (btrfs), encrypted disks, PCs without UEFI
 
 **To test on real devices**
 - Snapshots of a real Hetzner Storage Box (so far only tested against a simulated API)

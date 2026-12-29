@@ -216,7 +216,7 @@ Try it once, before you need it.
 <details>
 <summary><b>Without Hearthguard, with restic alone</b></summary>
 
-With the values from the recovery data:
+With the values from the recovery data: Backups of the whole PC have the tag `hearthguard-system`; it is best to use an ID from the list instead of `latest`.
 
 ```sh
 export RESTIC_PASSWORD='KEY'
@@ -230,6 +230,28 @@ restic -r REPOSITORY restore latest --target ./restored
 - **Nextcloud:** set up a WebDAV connection called `HG` with `rclone config` first (address `https://cloud.example.org/remote.php/dav/files/USER/`).
 
 </details>
+
+### Back up a whole PC and bring it back
+
+Page of the PC → *Backup* → click the destination → *Save the whole PC as well …*. In addition to the home folders, the system, programs and settings are then
+saved every day. Each backup is a state outside of the PC that it can return to, also on a new disk.
+
+**Bringing it back**
+
+1. Start the PC from a USB stick with Ubuntu ("Try Ubuntu"; a VM from the ISO) and connect it to the network.
+2. Enter `sudo apt update; sudo apt install -y openssh-server; sudo passwd $USER; hostname -I` in a terminal there. This allows access over SSH and shows the address.
+3. On the main PC: *Settings* → *Backup destinations* → *Bring back a whole PC …*, choose the state and the disk, and type the name of the PC.
+
+> [!WARNING]
+> The chosen disk is **erased completely**.
+
+- **Works so far with** Debian, Ubuntu and relatives that start with UEFI and use the file system ext4. With encrypted disks, LVM, RAID, several systems on one disk or Bazzite, Hearthguard refuses and says why.
+- A smaller disk is enough if the data fits; a bigger one is used completely.
+- The backup is made while the PC is running. Databases that are writing at that moment should have an export of their own as well.
+- Data on other disks is not included; Hearthguard shows which folders that affects.
+- Left out are caches, trash folders and installed Steam games.
+
+Newer than version 0.11.0.
 
 **Limits so far:** old backups are not deleted yet, so the space needed grows with the changes. With `http://` the server's password
 crosses the network unencrypted; outside your own network use `https://`.

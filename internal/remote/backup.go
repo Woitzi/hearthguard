@@ -28,7 +28,7 @@ const backupRun = `#!/bin/sh
 # Hearthguard: backs up the home folders, see /etc/systemd/system/hearthguard-backup@.timer
 LC_ALL=C.UTF-8 RESTIC_PROGRESS_FPS=0.02
 export LC_ALL RESTIC_PROGRESS_FPS
-` + findRestic + people + `
+` + findRestic + people + systemPlan + `
 state=` + backupState + `/$1
 set -a; . "` + backupDir + `/$1/env" || exit 1; set +a
 prepare
@@ -64,21 +64,25 @@ save() {
   } > "$state.new"
   chmod 644 "$state.new" && mv "$state.new" "$state"
 }
+attempt() {
+  out=$({ rs backup --json --one-file-system "$@" 2>"$errors"; echo $?; } | tail -n 2)
+  rc=$(printf '%s\n' "$out" | tail -n 1)
+}
 while :; do
   name=$(cat "$named" 2>/dev/null)
   for wait in 60 300 0; do # just woken up, the network may still be missing
-    out=$({ rs backup --json --one-file-system --exclude-caches --exclude-file ` + backupDir + `/exclude ${name:+"--tag=$name"} -- "$@" 2>"$errors"; echo $?; } | tail -n 2)
-    rc=$(printf '%s\n' "$out" | tail -n 1)
+    attempt --exclude-caches --exclude-file ` + backupDir + `/exclude ${name:+"--tag=$name"} -- "$@"
     cat "$errors" >&2
     save
     case $rc in 0|3) break ;; esac
     sleep $wait
   done
   case $rc in 0|3) ;; *) break ;; esac # the next backup gets the name
+  last=$name
   [ "$(cat "$named" 2>/dev/null)" != "$name" ] || rm -f "$named"
   [ -e "$named" ] || break # somebody asked for another one in the meantime
 done
-exit 0 # a failure is in the state; a failed service would be reported a second time
+` + systemRun + `exit 0 # a failure is in the state; a failed service would be reported a second time
 `
 
 // can be downloaded again, or was thrown away
@@ -91,6 +95,16 @@ const backupExclude = `/**/.cache
 /**/steamapps/downloading
 /**/steamapps/shadercache
 /**/node_modules
+`
+
+// installRun defines install_run: every way to set up or start a backup brings the scripts on
+// the PC up to date, all together. It needs put from findRestic.
+var installRun = `install_run() {
+  printf '%s' ` + Quote(backupRun) + ` | put ` + backupDir + `/run 644 &&
+  printf '%s' ` + Quote(backupExclude) + ` | put ` + backupDir + `/exclude 644 &&
+  printf '%s' ` + Quote(systemExclude) + ` | put ` + backupDir + `/exclude-system 644 || return 1
+  ! command -v restorecon >/dev/null || restorecon -R ` + backupDir + `
+}
 `
 
 const backupService = `[Unit]
@@ -125,17 +139,12 @@ func (p PC) backup(ctx context.Context, password string, repo Repo, script strin
 		return "", err
 	}
 	out, err := p.rootInput(ctx, password, conf, script, args...)
-	if err != nil {
-		if text := plainError(err.Error()); text != err.Error() {
-			err = errors.New(text)
-		}
-	}
-	return out, err
+	return out, plain(err)
 }
 
 // StartBackup sets up the daily backup and starts the first one, which goes on by itself.
 func (p PC) StartBackup(ctx context.Context, password string, repo Repo) error {
-	_, err := p.backup(ctx, password, repo, useRestic+`# look first whether it is there: a new one must not cover up a wrong key
+	_, err := p.backup(ctx, password, repo, useRestic+installRun+`# look first whether it is there: a new one must not cover up a wrong key
 why=$(timeout 45 "$restic" ${HG_OPTION:+-o "$HG_OPTION"} --no-lock cat config 2>&1 >/dev/null); rc=$?
 [ $rc != 124 ] || { printf '%s\n@timeout\n' "$why" >&2; exit 1; } # it tried again and again, the reason is in there
 [ $rc = 0 ] || soon init >/dev/null || exit 1
@@ -145,17 +154,16 @@ why=$(timeout 45 "$restic" ${HG_OPTION:+-o "$HG_OPTION"} --no-lock cat config 2>
 d=`+backupDir+`; s=/etc/systemd/system/hearthguard-backup@
 mkdir -p $d/"$1" && chmod 755 $d || exit 1 # which destinations there are is no secret, the settings are
 printf '%s' "$conf" | base64 -d > $d/"$1"/env &&
-printf '%s' "$2" | put $d/run 644 && printf '%s' "$3" | put $d/exclude 644 &&
-printf '%s' "$4" > ${s}.service && printf '%s' "$5" > ${s}.timer && chmod 644 ${s}.service ${s}.timer || exit 1
+install_run && printf '%s' "$2" > ${s}.service && printf '%s' "$3" > ${s}.timer && chmod 644 ${s}.service ${s}.timer || exit 1
 ! command -v restorecon >/dev/null || restorecon -R $d ${s}.service ${s}.timer
 systemctl daemon-reload && systemctl -q enable --now "hearthguard-backup@$1.timer" && systemctl start --no-block "hearthguard-backup@$1.service"`,
-		repo.ID, backupRun, backupExclude, backupService, backupTimer)
+		repo.ID, backupService, backupTimer)
 	return err
 }
 
 // plainError says in plain words what restic means, if it is one of the usual reasons.
 func plainError(text string) string {
-	for _, x := range [][2]string{
+	for _, x := range append(systemErrors(), [][2]string{
 		{"@no-restic", i18n.T("restic, the program for the backup, could not be downloaded")},
 		{"@no-rclone", i18n.T("rclone, the program for the connection to Nextcloud, could not be downloaded")},
 		{"@no-ssh", i18n.T("the program ssh is missing on this PC and could not be installed")},
@@ -176,7 +184,7 @@ func plainError(text string) string {
 		{"Connection timed out", i18n.T("The backup server does not answer at this address.")},
 		{"No route to host", i18n.T("The backup server does not answer at this address.")},
 		{"unable to start the sftp session", i18n.T("The backup server refused the connection. Please check the user, the password or key, and whether SFTP is allowed there.")},
-	} {
+	}...) {
 		if strings.Contains(text, x[0]) {
 			return x[1]
 		}
@@ -190,8 +198,8 @@ func (p PC) StopBackup(ctx context.Context, password, id string) error {
 		return errors.New("invalid backup settings")
 	}
 	_, err := p.root(ctx, password, `as_root sh -c 'd=`+backupDir+`; s=/etc/systemd/system/hearthguard-backup@
-if [ -e $s.timer ]; then systemctl -q disable --now "hearthguard-backup@$1.timer"; systemctl stop "hearthguard-backup@$1.service"; fi
-rm -rf "$d/$1" "`+backupState+`/$1" "`+backupCache+`/key-$1"
+if [ -e $s.timer ]; then systemctl -q disable --now "hearthguard-backup@$1.timer"; systemctl stop "hearthguard-backup@$1.service"; systemctl -q reset-failed "hearthguard-backup@$1.service" 2>/dev/null; fi
+rm -rf "$d/$1" "$d/$1.system" "/run/hearthguard-system-$1" "`+backupState+`/$1" "`+backupState+`/$1.system" "`+backupCache+`/key-$1"
 for x in $d/*/env; do [ ! -e "$x" ] || exit 0; done # there is another destination
 rm -rf $d `+backupState+` `+backupCache+`; rm -f $s.service $s.timer `+resticOwn+` `+rcloneOwn+`
 systemctl daemon-reload' sh `+id)
@@ -217,10 +225,9 @@ func (p PC) BackupNow(ctx context.Context, password, id, name string) error {
 	if !backupID.MatchString(id) {
 		return errors.New("invalid backup settings")
 	}
-	_, err = p.root(ctx, password, "as_root sh -c "+Quote(`umask 077; d=`+backupDir+`; [ -e "$d/$1/env" ] || exit 1
-printf '%s' "$3" > $d/run.new && chmod 644 $d/run.new && mv $d/run.new $d/run || exit 1
+	_, err = p.root(ctx, password, "as_root sh -c "+Quote(findRestic+installRun+`d=`+backupDir+`; [ -e "$d/$1/env" ] && install_run || exit 1
 [ -z "$2" ] || printf '%s\n' "$2" > "$d/$1/name" || exit 1
-systemctl start --no-block "hearthguard-backup@$1.service"`)+" sh "+id+" "+Quote(name)+" "+Quote(backupRun))
+systemctl start --no-block "hearthguard-backup@$1.service"`)+" sh "+id+" "+Quote(name))
 	return err
 }
 
@@ -233,11 +240,18 @@ type BackupState struct {
 	Unread    int // files that could not be read
 	Error     string
 	Running   bool
+	// only for the whole PC
+	Since   time.Time // switched on
+	Without []string  // folders on other disks, they are not saved
+
+	System *BackupState // the same for the whole PC, nil = switched off
 }
 
 const backupsScript = `for f in ` + backupDir + `/*/; do [ -e "$f" ] || continue
   f=${f%/}; f=${f##*/}; echo "id $f"; cat ` + backupState + `/"$f" 2>/dev/null
   [ "$(systemctl show -p ActiveState --value "hearthguard-backup@$f.service" 2>/dev/null)" != activating ] || echo "running yes"
+  # everything after that belongs to it
+  [ ! -e ` + backupDir + `/"$f".system ] || { echo system; echo "since $(stat -c %Y ` + backupDir + `/"$f".system)"; cat ` + backupState + `/"$f.system" 2>/dev/null; }
 done
 `
 
@@ -265,7 +279,13 @@ func parseBackups(text string) (out []BackupState) {
 		if len(out) == 0 {
 			continue
 		}
-		switch b := &out[len(out)-1]; k {
+		b := &out[len(out)-1]
+		if b.System != nil {
+			b = b.System
+		}
+		switch k {
+		case "system":
+			b.System = &BackupState{ID: b.ID}
 		case "try":
 			b.Tried = at(v)
 		case "ok":
@@ -278,6 +298,10 @@ func parseBackups(text string) (out []BackupState) {
 			b.Unread = int(number(v))
 		case "error":
 			b.Error = plainError(v)
+		case "since":
+			b.Since = at(v)
+		case "without":
+			b.Without = append(b.Without, v)
 		case "running":
 			b.Running = true
 		}
@@ -292,8 +316,19 @@ type Snapshot struct {
 	Tags []string  `json:"tags"`
 }
 
+// LatestFiles returns the newest backup of the home folders: the one of the whole PC may
+// lack those on other disks. If there is only that, it is the newest of them; -1 = none.
+func LatestFiles(list []Snapshot) int {
+	if i := slices.IndexFunc(list, func(s Snapshot) bool { return !s.System() }); i >= 0 || len(list) == 0 {
+		return i
+	}
+	return 0
+}
+
 // Name is the one from BackupNow, or "".
-func (s Snapshot) Name() string { return strings.Join(s.Tags, ", ") }
+func (s Snapshot) Name() string {
+	return strings.Join(slices.DeleteFunc(slices.Clone(s.Tags), func(t string) bool { return t == systemTag }), ", ")
+}
 
 // Snapshots lists the backups in a repository, the newest first. It may belong to another PC.
 func (p PC) Snapshots(ctx context.Context, password string, repo Repo) ([]Snapshot, error) {

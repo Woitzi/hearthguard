@@ -216,7 +216,7 @@ Probieren Sie es einmal aus, bevor Sie es brauchen.
 <details>
 <summary><b>Ohne Hearthguard, nur mit restic</b></summary>
 
-Mit den Werten aus den Rettungsdaten:
+Mit den Werten aus den Rettungsdaten. Sicherungen des ganzen PCs tragen das Kennzeichen `hearthguard-system`; statt `latest` am besten die Kennung aus der Liste nehmen:
 
 ```sh
 export RESTIC_PASSWORD='SCHLÜSSEL'
@@ -230,6 +230,28 @@ restic -r REPOSITORY restore latest --target ./wiederhergestellt
 - **Nextcloud:** vorher mit `rclone config` eine WebDAV-Verbindung namens `HG` anlegen (Adresse `https://cloud.example.org/remote.php/dav/files/BENUTZER/`).
 
 </details>
+
+### Ganzen PC sichern und zurückspielen
+
+Seite des PCs → *Sicherung* → auf das Ziel klicken → *Auch den ganzen PC sichern …*. Zusätzlich zu den Benutzerordnern kommen dann täglich System, Programme
+und Einstellungen mit. Jede Sicherung ist ein Stand außerhalb des PCs, zu dem er zurückkehren kann, auch auf einer neuen Festplatte.
+
+**Zurückspielen**
+
+1. Den PC von einem USB-Stick mit Ubuntu starten („Ubuntu ausprobieren“; bei einer VM vom ISO) und mit dem Netzwerk verbinden.
+2. Dort im Terminal `sudo apt update; sudo apt install -y openssh-server; sudo passwd $USER; hostname -I` eingeben. Das erlaubt den Zugriff über SSH und zeigt die Adresse.
+3. Am Haupt-PC: *Einstellungen* → *Sicherungsziele* → *Ganzen PC zurückspielen …*, Stand und Festplatte wählen und den Namen des PCs eintippen.
+
+> [!WARNING]
+> Die gewählte Festplatte wird dabei **vollständig gelöscht**.
+
+- **Geht bisher mit** Debian, Ubuntu und Verwandten, die mit UEFI starten und das Dateisystem ext4 nutzen. Bei verschlüsselten Platten, LVM, RAID, mehreren Systemen auf einer Platte oder Bazzite lehnt Hearthguard mit einem Hinweis ab.
+- Eine kleinere Festplatte genügt, wenn die Daten darauf passen; eine größere wird ganz genutzt.
+- Gesichert wird bei laufendem PC. Datenbanken, die gerade schreiben, sollten zusätzlich einen eigenen Export haben.
+- Daten auf weiteren Festplatten sind nicht dabei; Hearthguard zeigt an, welche Ordner das betrifft.
+- Nicht dabei sind Zwischenspeicher, Papierkörbe und installierte Steam-Spiele.
+
+Neuer als Version 0.11.0.
 
 **Bisherige Grenzen:** Alte Sicherungen werden noch nicht gelöscht, der Platzbedarf wächst also mit den Änderungen. Mit `http://` geht das
 Passwort des Servers unverschlüsselt durchs Netz; außerhalb des eigenen Netzes `https://` verwenden.

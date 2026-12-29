@@ -37,6 +37,8 @@ const (
 	WarnService  = "service"
 	WarnUnseen   = "unseen"
 	WarnBackup   = "backup" // no successful backup for days
+	// the same for the whole PC
+	WarnWholeBackup = "whole-backup"
 	// WarnUnchecked: a PC answers, but the check or a part of it fails again and again
 	WarnUnchecked = "unchecked"
 )

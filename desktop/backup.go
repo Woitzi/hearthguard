@@ -29,6 +29,7 @@ func (a *app) backupRows(page *qt.QVBoxLayout, id string, list []parent.Backup, 
 	used := map[string]bool{}
 	for _, b := range list {
 		used[b.Target] = b.ID != "" // missing there: can be switched on again
+		whole := b.System != nil
 		text, ok := view.Backup(b, a.h.Loc)
 		icon := "dialog-ok"
 		if !ok {
@@ -37,7 +38,7 @@ func (a *app) backupRows(page *qt.QVBoxLayout, id string, list []parent.Backup, 
 		target, name := b.Target, b.Name
 		r := (*row)(nil)
 		r = s.clickable(icon, name, text, func() {
-			a.popup(r, func(menu *qt.QMenu) { a.backupMenu(menu, id, target, name, reload) })
+			a.popup(r, func(menu *qt.QMenu) { a.backupMenu(menu, id, target, name, whole, reload) })
 		})
 	}
 	r := (*row)(nil)
@@ -56,6 +57,7 @@ func (a *app) backupRows(page *qt.QVBoxLayout, id string, list []parent.Backup, 
 		r = s.action("edit-undo", i18n.T("Restore files …"), "", func() {
 			a.popup(r, func(menu *qt.QMenu) { a.sourceMenu(menu, id) })
 		})
+		s.action("computer", i18n.T("Bring back a whole PC …"), "", func() { a.bringBack() })
 	}
 }
 
@@ -63,7 +65,7 @@ func (a *app) startBackup(id, target string, reload func()) {
 	a.start(i18n.T("Switch on the backup"), "", setupTime, func(ctx context.Context) error { return a.h.StartBackup(ctx, id, target) }, func(error) { reload() })
 }
 
-func (a *app) backupMenu(menu *qt.QMenu, id, target, name string, reload func()) {
+func (a *app) backupMenu(menu *qt.QMenu, id, target, name string, whole bool, reload func()) {
 	now := func(name string) {
 		a.start(i18n.T("Start backup"), "", actionTime, func(ctx context.Context) error { return a.h.BackupNow(ctx, id, target, name) }, func(error) { reload() })
 	}
@@ -79,6 +81,18 @@ func (a *app) backupMenu(menu *qt.QMenu, id, target, name string, reload func())
 			now(e.Text())
 		}
 	})
+	system := func(label string, on bool) {
+		a.start(label, "", setupTime, func(ctx context.Context) error { return a.h.SystemBackup(ctx, id, target, on) }, func(error) { reload() })
+	}
+	if whole {
+		menuItem(menu, "computer", i18n.T("No longer save the whole PC"), func() { system(i18n.T("Switch off the backup of the whole PC"), false) })
+	} else {
+		menuItem(menu, "computer", i18n.T("Save the whole PC as well …"), func() {
+			if a.confirm(i18n.T("Save the whole PC to this destination every day, with system, programs and settings? With that, it can be brought back completely, also onto a new disk. The first time takes a while and needs about as much space as is in use on the PC.")) {
+				system(i18n.T("Save the whole PC"), true)
+			}
+		})
+	}
 	menuItem(menu, "view-refresh", i18n.T("Set up again"), func() { // e.g. with a new password of the server
 		a.startBackup(id, target, reload)
 	})
@@ -237,6 +251,8 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 	r = s.action("list-add", i18n.T("New destination …"), "", func() {
 		a.popup(r, func(menu *qt.QMenu) { a.newTargetItems(menu, func(parent.BackupTarget) { a.reload() }) })
 	})
+	// also here: the PC in question may not start any more
+	s.action("computer", i18n.T("Bring back a whole PC …"), "", func() { a.bringBack() })
 }
 
 func (a *app) targetActions(menu *qt.QMenu, id, name string, hasKey, isBox bool) {
@@ -304,6 +320,7 @@ func (a *app) restore(id, target, source string) {
 		for _, s := range list {
 			when.AddItem(view.Snapshot(s, a.h.Loc))
 		}
+		when.SetCurrentIndex(remote.LatestFiles(list))
 		for _, x := range accounts {
 			who.AddItem(x.Name)
 		}

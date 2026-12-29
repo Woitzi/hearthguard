@@ -24,9 +24,10 @@ func NewProgress(flatpaks int) *Progress { return &Progress{Percent: -1, flatpak
 func (p *Progress) Step() (n, of int) { return p.step, p.steps }
 
 var (
-	aptStatus = regexp.MustCompile(`^(dl|pm)status:[^:]*(?::[a-z0-9]+)?:([0-9.]+):(.*)$`) // "pmstatus:libc6:amd64:42.8:Installing libc6"
-	counted   = regexp.MustCompile(`^\[ *(\d+)/(\d+)\] (.*?)(?: +\d+% \|.*)?$`)           // dnf, rpm-ostree
-	flatpakOp = regexp.MustCompile(`^(Updating|Installing) (?:app/|runtime/)?([^/ ]+)`)
+	aptStatus  = regexp.MustCompile(`^(dl|pm)status:[^:]*(?::[a-z0-9]+)?:([0-9.]+):(.*)$`) // "pmstatus:libc6:amd64:42.8:Installing libc6"
+	counted    = regexp.MustCompile(`^\[ *(\d+)/(\d+)\] (.*?)(?: +\d+% \|.*)?$`)           // dnf, rpm-ostree
+	resticDone = regexp.MustCompile(`"percent_done":([0-9.]+(?:[eE][-+]?[0-9]+)?)`)
+	flatpakOp  = regexp.MustCompile(`^(Updating|Installing) (?:app/|runtime/)?([^/ ]+)`)
 )
 
 // Line evaluates one line of the output. show = false: it is only meant for the progress.
@@ -36,6 +37,13 @@ func (p *Progress) Line(l string) (show bool) {
 		p.steps, _ = strconv.Atoi(f[2])
 		p.done, p.Item, p.Percent = 0, "", -1
 		p.total, p.second, p.name = 0, false, f[3]
+		return false
+	}
+	if strings.HasPrefix(l, `{"message_type":`) { // restic, almost all of the time goes into this
+		if m := resticDone.FindStringSubmatch(l); m != nil {
+			v, _ := strconv.ParseFloat(m[1], 64)
+			p.at(v)
+		}
 		return false
 	}
 	if strings.HasPrefix(l, "(Reading database ...") && strings.HasSuffix(l, "%") {
