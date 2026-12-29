@@ -377,7 +377,15 @@ why=$("$restic" restore --no-lock "$1" --target "$stage" --include "$in$4" 2>&1)
 [ -e "$stage$in$3" ] || [ -L "$stage$in$3" ] || { echo "$7" >&2; exit 1; }
 new="$home/$5 $(date '+%Y-%m-%d %H-%M-%S')"
 if [ -n "$3" ]; then mkdir "$stage/new" && mv "$stage$in$3" "$stage/new/" && from=$stage/new || exit 1; else from=$stage$in; fi
-chown -hR "$2:" "$from" && chmod u+rwx "$from" && [ ! -e "$new" ] && mv -T "$from" "$new" || exit 1
+chown -hR "$2:" "$from" && chmod u+rwx "$from" && [ ! -e "$new" ] && [ ! -L "$new" ] || exit 1
+if [ "$(stat -c %d "$from")" = "$(stat -c %d "$home")" ] && ! mountpoint -q "$home"; then
+  mv -T "$from" "$new" || exit 1 # only renames, which follows no link
+else
+  # Another file system, so it has to be copied: with the rights of the account, because it
+  # could redirect what root writes there.
+  runuser -u "$2" -- mkdir -m 700 "$new" || exit 1
+  { tar -C "$from" -cf - . || echo failed > "$stage/failed"; } | runuser -u "$2" -- tar -C "$new" -xpf - && [ ! -e "$stage/failed" ] || exit 1
+fi
 echo "$new"
 [ $rc = 0 ] || printf '%s\n' "$why" | tail -n 5`, snapshot, account, file, pattern, i18n.T("Restored"),
 		i18n.T("This backup contains nothing of this account."), i18n.T("This file or folder is not in the backup."))
