@@ -90,12 +90,12 @@ eintragen. Hearthguard hinterlegt dort den SSH-Schlüssel dieses PCs und meldet 
 
 ## PC per Code verbinden
 
-1. **Auf dem PC, den Sie verwalten möchten,** dasselbe AppImage starten und „Diesen PC verwalten lassen“ wählen (auf der Startseite oder in den Einstellungen).
-   Nach Ihrem Admin-Passwort zeigt er einen Code wie `ABCD-EFGH`.
+1. **Auf dem PC, den Sie verwalten möchten,** das kleine Programm `Hearthguard-Pair-x86_64` starten (etwa 7 MB, vorher ausführbar machen) und „Weiter“ wählen.
+   Nach Ihrem Admin-Passwort zeigt es einen Code wie `ABCD-EFGH`. Das AppImage kann das auch: „Diesen PC verwalten lassen“, auf der Startseite oder in den Einstellungen.
 2. **Auf Ihrem Haupt-PC** in der Gruppe „PC per Code verbinden“ wählen und ihn eingeben. Hearthguard sucht den anderen PC selbst in Ihrem Netz;
    findet es ihn nicht, geben Sie auch die Adresse ein, die unter dem Code steht.
 
-Danach wird er wie jeder andere PC über SSH verwaltet, und nichts fragt nach einem Passwort. Das AppImage können Sie dort löschen.
+Danach wird er wie jeder andere PC über SSH verwaltet, und nichts fragt nach einem Passwort. Das kleine Programm hat dann ausgedient: Nichts davon läuft weiter, Sie können es löschen.
 
 **Was auf jenem PC passiert:** SSH wird eingeschaltet (und von firewalld oder ufw durchgelassen), und der SSH-Schlüssel Ihres Haupt-PCs wird für das Admin-Konto und für `root` hinterlegt, [wie unten beschrieben](#ohne-passwort-mit-dem-ssh-schlüssel).
 Installiert wird nichts; nur wenn auf Fedora, Debian oder Ubuntu der SSH-Server fehlt, kommt `openssh-server` dazu. Bazzite bringt ihn mit. Schließen Sie
@@ -107,6 +107,8 @@ das Fenster, ohne zu verbinden, sind SSH und Firewall wieder wie vorher.
 - **Beide Seiten beweisen** einander, dass sie den Code kennen, und der Beweis passt nur zu genau dieser Verbindung. Wer dazwischen sitzt und alles weiterreicht, kommt nicht weiter.
 - Der Haupt-PC erfährt so auch den **SSH-Host-Schlüssel** und muss dem ersten Kontakt nicht blind vertrauen.
 - Übertragen werden nur öffentliche Schlüssel und der Name des Kontos, kein Passwort.
+
+Das kleine Programm öffnet seine Fenster mit `kdialog` oder `zenity`, die KDE und GNOME meist mitbringen; fehlen beide, zeigt es den Code in einem Terminal.
 
 Auf der Kommandozeile: dort `hearthguard code-zeigen`, hier `hearthguard koppeln GRUPPE CODE [ADRESSE]`. Einen PC, dessen SSH-Server nicht Port 22 benutzt, verbinden Sie von Hand.
 
@@ -383,6 +385,7 @@ Selbst bauen (braucht nur podman):
 
 ```sh
 packaging/appimage.sh    # → dist/Hearthguard-x86_64.AppImage
+CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o dist/Hearthguard-Pair-x86_64 ./cmd/hearthguard-pair
 ```
 
 Autostart: Rechtsklick auf das Symbol in der Kontrollleiste → „Bei der Anmeldung starten“. Wird die

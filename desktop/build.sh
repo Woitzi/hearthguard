@@ -14,5 +14,6 @@ fi
 mkdir -p dist
 # without cgo: self-contained programs that run on any Linux distribution (also older glibc, musl)
 CGO_ENABLED=0 go build -ldflags '-s -w' -o dist/ ./cmd/hearthguard ./cmd/hearthguard-agent
+CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o dist/Hearthguard-Pair-x86_64 ./cmd/hearthguard-pair # only shows a code
 (cd desktop && go build -ldflags '-s -w' -o ../dist/hearthguard-app .)
 ls -la dist/

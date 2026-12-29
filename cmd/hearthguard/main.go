@@ -209,7 +209,10 @@ func run(cmdline []string) error {
 		return nil
 	}
 	if cmd == "show-code" { // on the managed PC
-		return showCode(a[1:])
+		account, _ := a.at(1)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		return pair.InTerminal(ctx, account)
 	}
 	h, err := parent.OpenDefault(os.Getenv("HEARTHGUARD_TZ"), parent.SSH{})
 	if err != nil {
@@ -933,30 +936,4 @@ func printStatus(h *parent.Household) {
 			}
 		}
 	}
-}
-
-// showCode lets this PC be managed; it ends when the main PC is connected.
-func showCode(a args) error {
-	account, _ := a.at(0)
-	if account == "" {
-		admins := pair.Admins()
-		if len(admins) == 0 {
-			return errors.New(i18n.T("No account with admin rights was found on this PC."))
-		}
-		account = admins[0]
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer stop()
-	name, err := pair.Offer(ctx, account, pair.AsRoot(false), func(s pair.Shown) {
-		fmt.Printf(i18n.T("Code:    %s\nAddress: %s\n\nEnter the code on the main PC (\"Connect PC with a code\"). It is valid until %s, for one connection.\nWhoever enters it gets full control over this PC, with the account %s and root. Ctrl+C ends it.\n"),
-			s.Code, strings.Join(s.Addresses, ", "), s.Until.Format("15:04"), account)
-	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return errors.New(i18n.T("Cancelled. Nothing was changed on this PC."))
-		}
-		return err
-	}
-	fmt.Printf(i18n.T("Done: this PC is managed by %q now.\n"), name)
-	return nil
 }

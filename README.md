@@ -90,12 +90,12 @@ Hearthguard stores this PC's SSH key in that account; from then on it logs in wi
 
 ## Connect a PC with a code
 
-1. **On the PC you want to manage,** start the same AppImage and choose "Let this PC be managed" (on the start page or in the settings).
-   After your admin password it shows a code such as `ABCD-EFGH`.
+1. **On the PC you want to manage,** start the small program `Hearthguard-Pair-x86_64` (about 7 MB, make it executable first) and choose "Continue".
+   After your admin password it shows a code such as `ABCD-EFGH`. The AppImage can do the same: "Let this PC be managed", on the start page or in the settings.
 2. **On your main PC,** choose "Connect PC with a code" in the group and enter it. Hearthguard looks for the other PC in your network by itself;
    if it does not find it, enter the address below the code as well.
 
-After that it is managed over SSH like every other PC, and nothing asks for a password. You can delete the AppImage there.
+After that it is managed over SSH like every other PC, and nothing asks for a password. The small program has done its job then: nothing of it keeps running, you can delete it.
 
 **What happens on that PC:** SSH is switched on (and let through by firewalld or ufw), and the SSH key of your main PC is stored for the admin account and for `root`, [as described below](#no-password-just-the-ssh-key).
 Nothing is installed; only if the SSH server is missing on Fedora, Debian or Ubuntu, `openssh-server` is added. Bazzite brings it along. If you close
@@ -107,6 +107,8 @@ the window without connecting, SSH and the firewall go back to how they were.
 - **Both sides prove** to each other that they know the code, and the proof only fits that very connection. Somebody in between who passes everything on gets nowhere.
 - The main PC also learns the **SSH host key** this way, so it does not have to trust the first contact blindly.
 - Only public keys and the name of the account are transferred, no password.
+
+The small program opens its windows with `kdialog` or `zenity`, which KDE and GNOME usually bring along; without them it shows the code in a terminal.
 
 On the command line: `hearthguard show-code` there and `hearthguard pair GROUP CODE [ADDRESS]` here. A PC whose SSH server does not use port 22 has to be connected by hand.
 
@@ -382,6 +384,7 @@ Build it yourself (only needs podman):
 
 ```sh
 packaging/appimage.sh    # → dist/Hearthguard-x86_64.AppImage
+CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o dist/Hearthguard-Pair-x86_64 ./cmd/hearthguard-pair
 ```
 
 Autostart: right-click the system tray icon → "Start at login". If you move the AppImage file
