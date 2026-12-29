@@ -180,11 +180,13 @@ func (p PC) elevate(ctx context.Context, password, helper, rule, script string) 
 }
 
 func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
-	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15",
-		"-o", "StrictHostKeyChecking=accept-new", "-l", p.Admin}
-	if p.KnownHosts != "" {
-		args = append(args, append(KnownHostsOptions(p.KnownHosts), "-o", "ControlPath=none")...)
-	} else if path := controlPath(); path != "" { // reuse the connection for 2 minutes
+	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15", "-l", p.Admin}
+	if p.KnownHosts != "" { // its key was confirmed
+		args = append(args, append(KnownHostsOptions(p.KnownHosts), "-o", "StrictHostKeyChecking=yes", "-o", "ControlPath=none")...)
+	} else {
+		args = append(args, "-o", "StrictHostKeyChecking=accept-new")
+	}
+	if path := controlPath(); p.KnownHosts == "" && path != "" { // reuse the connection for 2 minutes
 		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120", "-o", "ControlPath="+path)
 	}
 	args = append(args, p.Options...)

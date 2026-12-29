@@ -28,7 +28,7 @@ type LiveSystem struct {
 }
 
 // ConnectLive logs in to a live system. Its SSH key is new each time, so it is only
-// remembered until Close.
+// remembered until Hearthguard is closed. At the first contact it returns a HostKeyError.
 func ConnectLive(ctx context.Context, host, admin, password, askPass string) (*LiveSystem, error) {
 	dir, err := os.MkdirTemp("", "hearthguard-live-")
 	if err != nil {
@@ -40,8 +40,23 @@ func ConnectLive(ctx context.Context, host, admin, password, askPass string) (*L
 		return nil, errors.New("invalid temporary folder")
 	}
 	l := &LiveSystem{pc: remote.PC{Host: strings.TrimSpace(host), Admin: strings.TrimSpace(admin), KnownHosts: known}, password: password, dir: dir}
-	if err := EnsureAccess(ctx, host, admin, password, askPass, remote.KnownHostsOptions(known)...); err != nil {
+	line, confirmed := liveKeys.Load(l.pc.Host)
+	if confirmed {
+		if err := os.WriteFile(known, []byte(line.(string)), 0o600); err != nil {
+			l.Close()
+			return nil, err
+		}
+	}
+	save := func(_ context.Context, _, name, key string) error {
+		liveKeys.Store(l.pc.Host, name+" "+key+"\n")
+		return nil
+	}
+	if err := ensureAccess(ctx, host, admin, password, askPass, save, remote.KnownHostsOptions(known)...); err != nil {
 		l.Close()
+		if confirmed && isChangedHost(err.Error()) { // started again: it has to be confirmed again
+			liveKeys.Delete(l.pc.Host)
+			return ConnectLive(ctx, host, admin, password, askPass)
+		}
 		return nil, err
 	}
 	return l, nil

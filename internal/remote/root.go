@@ -89,3 +89,37 @@ rest=$(grep -vxF -e "$1" "$f"); printf "%s\n" "$rest" > "$f"' sh `+Quote(line))
 	}
 	return err
 }
+
+// ErrStillRoot: root's account there still accepts this PC's key.
+var ErrStillRoot = errors.New(i18n.T("root there still accepts this PC's key, because of an entry that Hearthguard did not make. To end that, delete the line with this key on that PC in /root/.ssh/authorized_keys."))
+
+// TakeBack undoes AllowRoot and AllowUpdater for this admin account: after that, key (this
+// PC's) no longer opens root's account there, and the helper is gone. Lines somebody wrote by
+// hand stay (ErrStillRoot if one of them lets root in), and so does the login to the admin account.
+func (p PC) TakeBack(ctx context.Context, password, key string) error {
+	f := strings.Fields(key)
+	if len(f) < 2 {
+		return errors.New(i18n.T("this PC's SSH key is not readable"))
+	}
+	helper, err := p.run(ctx, "[ ! -e "+protocol.Updater+" ] || echo helper")
+	if err != nil {
+		return err
+	}
+	// what is remembered may be wrong, e.g. after a login that took too long
+	opened := p.Root
+	p.Root = p.RootWorks(ctx) || p.RootWorks(ctx)
+	if !p.Root && !opened && helper == "" && password == "" {
+		return nil // nothing that would be worth asking for a password
+	}
+	_, err = p.root(ctx, password, `as_root sh -c 'u=$(id -u "$1") && rm -f "`+protocol.UpdaterRule+`$u" || exit 1
+ls `+protocol.UpdaterRule+`* >/dev/null 2>&1 || rm -f `+protocol.Updater+` || exit 1
+f=~root/.ssh/authorized_keys; [ ! -e "$f" ] || sed -i --follow-symlinks "\| $2 `+protocol.RootKeyMark+`\$|d" "$f"' sh `+Quote(p.Admin)+" "+Quote(f[1]))
+	if err != nil {
+		return err
+	}
+	p.asRootUser().hangUp(context.WithoutCancel(ctx)) // the open connection would still work
+	if p.RootWorks(ctx) {
+		return ErrStillRoot
+	}
+	return nil
+}

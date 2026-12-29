@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -69,5 +70,47 @@ func TestPasswordOnlyOnce(t *testing.T) {
 	}
 	if err := h.CancelShutdown(ctx, id); err != nil || stored != 1 {
 		t.Errorf("%d %v", stored, err)
+	}
+}
+
+// Removing a PC must not open root's account first, only because a password was entered.
+func TestRemoveOpensNothing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	os.Mkdir(filepath.Join(home, ".ssh"), 0o700)
+	os.WriteFile(filepath.Join(home, ".ssh/id_ed25519.pub"), []byte("ssh-ed25519 AAAA me\n"), 0o600)
+	ctx := t.Context()
+	h, _ := Open(filepath.Join(t.TempDir(), "h.json"), time.Local, noAgent{t})
+	taken := false
+	h.pc = func(Device) remote.PC {
+		return remote.PC{Shell: func(_ context.Context, script string) (string, string, error) {
+			switch {
+			case strings.Contains(script, "tail -c1"):
+				t.Error("stored a key")
+			case strings.Contains(script, "echo helper"):
+				return "helper\n", "", nil
+			case strings.Contains(script, "--follow-symlinks"):
+				if !strings.Contains(script, "secret") {
+					return "", "", exec.Command("sh", "-c", "exit 91").Run() // as the script ends when it needs one
+				}
+				taken = true
+			}
+			return "@@machine\nm\n@@host\npc\n@@end\n", "", nil
+		}, RootShell: func(context.Context, string) (string, string, error) {
+			return "", "Permission denied", errors.New("exit 255")
+		}}
+	}
+	g, _ := h.AddOffice("A")
+	id, err := h.AddSSHDevice(ctx, "pc", "boss", g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var need *PasswordError
+	if err := h.RemoveAndTakeBack(ctx, id); !errors.As(err, &need) || need.Notice() != "" || !h.isSSH(id) {
+		t.Fatalf("%v %+v", err, need)
+	}
+	h.SetPassword(id, "secret")
+	if err := h.RemoveAndTakeBack(ctx, id); err != nil || !taken || h.isSSH(id) {
+		t.Error(err, taken)
 	}
 }

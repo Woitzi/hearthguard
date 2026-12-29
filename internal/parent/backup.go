@@ -42,6 +42,8 @@ type BackupTarget struct {
 	CleanPassword string `json:"clean_password,omitempty"`
 	Clean         bool   `json:"clean,omitempty"`       // every week
 	CleanError    string `json:"clean_error,omitempty"` // of the last time
+	// Unprotected: the PCs can delete backups there, although a rest-server can forbid that
+	Unprotected bool `json:"unprotected,omitempty"`
 	// PCs by device ID. They stay when a PC is removed: its backups are still there, and
 	// nobody can read them without the key.
 	PCs map[string]BackupPC `json:"pcs,omitempty"`
@@ -163,6 +165,7 @@ func (h *Household) SaveBackupTarget(t BackupTarget) (string, error) {
 			return errSamePassword
 		}
 		t.PCs = o.PCs
+		t.Unprotected = o.Unprotected && t.Address == o.Address && t.User == o.User && t.Password == o.Password // otherwise see CheckBackupGuard
 		*o = t
 		return nil
 	})

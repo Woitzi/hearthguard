@@ -206,8 +206,27 @@ func (a *app) targetDialog(t parent.BackupTarget) (parent.BackupTarget, bool) {
 		if t.SSHPublic != "" && t.SSHPublic != key {
 			a.showText(t.Name, i18n.T("Please enter this SSH key at the server before you continue, there in the file .ssh/authorized_keys."), t.SSHPublic)
 		}
+		if t.Kind == remote.KindREST {
+			a.checkGuard(t.ID)
+		}
 		return t, true
 	}
+}
+
+// checkGuard warns if the PCs can delete backups at a new or changed destination.
+func (a *app) checkGuard(id string) {
+	a.run(i18n.T("Check the backup server"), actionTime, func(ctx context.Context) error { return a.h.CheckBackupGuard(ctx, id) }, func(err error) {
+		a.status("", 0)
+		if err != nil {
+			qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
+			return
+		}
+		for _, t := range a.h.BackupTargets() {
+			if text := view.Unprotected(t); t.ID == id && text != "" {
+				qt.QMessageBox_Warning(a.win.QWidget, title, plain(text))
+			}
+		}
+	})
 }
 
 // showText shows something to copy.
@@ -238,6 +257,9 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 		}
 		id, name, hasKey, isBox, canClean := t.ID, t.Name, t.SSHPublic != "", t.IsStorageBox(), t.CanClean()
 		sub := t.Address
+		if state := view.Unprotected(t); state != "" {
+			sub += "\n" + state
+		}
 		if state := view.CleanState(t); state != "" {
 			sub += "\n" + state
 		}

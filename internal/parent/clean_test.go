@@ -231,3 +231,51 @@ esac
 		t.Error("the login for deleting is not needed there")
 	}
 }
+
+func TestBackupGuard(t *testing.T) {
+	status := http.StatusNotFound
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+	defer s.Close()
+	h, _ := Open(filepath.Join(t.TempDir(), "h.json"), time.UTC, noAgent{t})
+	if _, err := h.SaveBackupTarget(BackupTarget{Name: "nas", Address: s.URL, User: "hg", Password: "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	h.Now = func() time.Time { return now }
+	for _, x := range []struct {
+		status int
+		want   bool
+	}{{404, true}, {401, true}, {403, false}, {500, false}, {200, true}} {
+		status = x.status
+		h.CheckBackupGuardDue(t.Context())
+		if got := h.BackupTargets()[0].Unprotected; got != x.want {
+			t.Errorf("%d: %v", x.status, got)
+		}
+		now = now.Add(25 * time.Hour)
+	}
+	unprotected := func() bool { h.CheckBackupGuardDue(t.Context()); return h.BackupTargets()[0].Unprotected }
+	unprotected()
+	status = 403
+	if !unprotected() {
+		t.Error("asked again at once")
+	}
+	now = now.Add(2 * time.Hour) // soon notices that it was put right
+	if unprotected() {
+		t.Error("not asked again")
+	}
+	status = 404
+	now = now.Add(2 * time.Hour)
+	if unprotected() {
+		t.Error("asked again on the same day")
+	}
+	now = now.Add(25 * time.Hour)
+	unprotected()
+	x := h.BackupTargets()[0]
+	x.Address = "http://127.0.0.1:1"
+	if _, err := h.SaveBackupTarget(x); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.CheckBackupGuard(t.Context(), x.ID); err == nil || h.BackupTargets()[0].Unprotected {
+		t.Error("another server:", err)
+	}
+}

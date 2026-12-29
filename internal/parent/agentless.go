@@ -31,6 +31,7 @@ var ErrAgentless = errors.New(i18n.T("this PC is managed over SSH only – the H
 type PasswordError struct {
 	DeviceID, Device, Admin string
 	Wrong                   bool // the one given before was refused
+	Leaving                 bool // the PC is being removed: the password is only used for that
 }
 
 func (e *PasswordError) Error() string {
@@ -68,7 +69,7 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 		h.mu.Unlock()
 		return ErrNotFound
 	}
-	d, password := *p, h.passwords[id]
+	d, password, leaving := *p, h.passwords[id], h.leaving[id]
 	h.mu.Unlock()
 	if d.Admin == "" {
 		return ErrNoAdmin
@@ -77,7 +78,9 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 	if err != nil {
 		return fmt.Errorf("%s: %w", d.Name, err)
 	}
-	err = h.openRoot(&pc, d, password)
+	if !leaving {
+		err = h.openRoot(&pc, d, password)
+	}
 	if err == nil {
 		err = fn(pc, password)
 	}
@@ -93,7 +96,7 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 		h.mu.Unlock()
 	}
 	if wrong || errors.Is(err, remote.ErrPassword) {
-		return &PasswordError{DeviceID: id, Device: d.Name, Admin: d.Admin, Wrong: wrong}
+		return &PasswordError{DeviceID: id, Device: d.Name, Admin: d.Admin, Wrong: wrong, Leaving: leaving}
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", d.Name, err)
@@ -281,6 +284,14 @@ func (h *Household) InstallApp(ctx context.Context, id string, a catalog.App) er
 	})
 }
 
+// Notice: what else the password is used for ("" = nothing).
+func (e *PasswordError) Notice() string {
+	if e.Leaving {
+		return ""
+	}
+	return PasswordNotice
+}
+
 // PasswordNotice: what a password is used for besides the action itself; belongs to every
 // question for one.
 var PasswordNotice = i18n.T("With it, Hearthguard stores its SSH key for root there and does not ask again. If root cannot log in there, it allows installing updates and programs without a password instead.")
@@ -384,8 +395,14 @@ func checkTarget(host, admin string) error {
 
 // EnsureAccess makes sure that the admin account accepts this PC's key, like ssh-copy-id:
 // if there is no key yet, one is created; if it is not accepted yet, it is stored there
-// using the password (askPass: see AskPassMain). options are more arguments for ssh.
-func EnsureAccess(ctx context.Context, host, admin, password, askPass string, options ...string) error {
+// using the password (askPass: see AskPassMain). At the first contact it returns a
+// HostKeyError.
+func EnsureAccess(ctx context.Context, host, admin, password, askPass string) error {
+	return ensureAccess(ctx, host, admin, password, askPass, pinHost)
+}
+
+// save stores the key of an unknown host once it is confirmed, options are more arguments for ssh.
+func ensureAccess(ctx context.Context, host, admin, password, askPass string, save func(ctx context.Context, host, name, key string) error, options ...string) error {
 	host, admin = strings.TrimSpace(host), strings.TrimSpace(admin)
 	if err := checkTarget(host, admin); err != nil {
 		return err
@@ -394,7 +411,7 @@ func EnsureAccess(ctx context.Context, host, admin, password, askPass string, op
 	if err != nil {
 		return err
 	}
-	base := []string{"-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", "-o", "ControlPath=none", "-l", admin}
+	base := append([]string{"-T", "-o", "ConnectTimeout=10", "-o", "ControlPath=none", "-l", admin}, strictHost...)
 	base = append(base, options...)
 	try := func() ([]byte, error) {
 		args := append(append([]string{}, base...), "-o", "BatchMode=yes", "--", host, "true")
@@ -403,6 +420,9 @@ func EnsureAccess(ctx context.Context, host, admin, password, askPass string, op
 	out, err := try()
 	if err == nil {
 		return nil
+	}
+	if isUnknownHost(string(out)) {
+		return unknownHost(ctx, host, admin, save)
 	}
 	if !strings.Contains(strings.ToLower(string(out)), "permission denied") {
 		return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))

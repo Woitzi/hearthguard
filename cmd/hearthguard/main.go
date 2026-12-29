@@ -92,7 +92,7 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard complete-group GROUP        install what is missing on each PC
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
-  hearthguard remove-device DEVICE [force]  release and remove a device
+  hearthguard remove-device DEVICE [force|keep-access]  remove a device; without the service also this PC's full rights there
   hearthguard uninstall DEVICE            remove Hearthguard from the managed PC completely
   hearthguard uninstall-all yes           … from all managed PCs
   hearthguard remove-child CHILD
@@ -237,7 +237,7 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "pair", "backup-on", "system-backup-on", "snapshots",
+	if slices.Contains([]string{"connect", "install", "remove-program", "updates", "update", "programs", "warnings", "pair", "backup-on", "system-backup-on", "snapshots",
 		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login", "vpn-server", "vpn-on", "vpn-off", "vpn-router", "vpn-end", "docker", "service"}, cmd) {
 		limit = parent.LongAction
 	}
@@ -374,7 +374,10 @@ func run(cmdline []string) error {
 		if s, err := a.at(3); err == nil {
 			admin = s
 		}
-		if err := parent.EnsureAccess(ctx, host, admin, "", ""); err != nil {
+		if err := confirmHost(ctx, func() error { return parent.EnsureAccess(ctx, host, admin, "", "") }); err != nil {
+			if errors.As(err, new(*parent.HostKeyError)) {
+				return err
+			}
 			return fmt.Errorf(i18n.T("%w\nStore the key there once: ssh-copy-id %s@%s"), err, admin, host)
 		}
 		_, err = h.AddSSHDevice(ctx, host, admin, id)
@@ -791,9 +794,16 @@ func run(cmdline []string) error {
 			t.Path = strings.Join(a[5:], " ")
 		}
 		id, err := h.SaveBackupTarget(t)
+		if err != nil {
+			return err
+		}
+		err = h.CheckBackupGuard(ctx, id)
 		for _, t := range h.BackupTargets() {
 			if t.ID == id && t.SSHPublic != "" {
 				fmt.Println(i18n.T("Please enter this SSH key at the server:") + "\n" + t.SSHPublic)
+			}
+			if text := view.Unprotected(t); t.ID == id && text != "" {
+				fmt.Println(text)
 			}
 		}
 		return err
@@ -961,11 +971,36 @@ func run(cmdline []string) error {
 		return h.UninstallAll(ctx)
 	case "remove-device":
 		return withDevice(func(id string) error {
-			force, _ := a.at(2)
-			return h.RemoveDevice(ctx, id, force == "force" || force == "erzwingen")
+			switch how, _ := a.at(2); how {
+			case "force", "erzwingen":
+				return h.RemoveDevice(ctx, id, true)
+			case "keep-access", "zugang-behalten":
+				return h.RemoveDevice(ctx, id, false)
+			}
+			return h.RemoveAndTakeBack(ctx, id)
 		})
 	}
 	return fmt.Errorf(i18n.T("unknown command %q – run \"hearthguard\" for a list"), cmd)
+}
+
+// confirmHost runs an action. At the first contact with a PC it asks whether its SSH key is the
+// right one, and starts the action again.
+func confirmHost(ctx context.Context, action func() error) error {
+	err := action()
+	var host *parent.HostKeyError
+	if !errors.As(err, &host) {
+		return err
+	}
+	fmt.Fprint(os.Stderr, host.Question(), " ", i18n.T("(y/n) "))
+	var answer string
+	fmt.Scanln(&answer)
+	if !slices.Contains([]string{"y", "yes", "j", "ja"}, strings.ToLower(answer)) {
+		return err
+	}
+	if err := host.Trust(ctx); err != nil {
+		return err
+	}
+	return action()
 }
 
 // forGroup runs an action on all PCs of a group, prints the results and asks for missing
@@ -1019,7 +1054,10 @@ func forGroup(h *parent.Household, groupID string, action func(ctx context.Conte
 
 // readPassword asks for the password of an admin account.
 func readPassword(e *parent.PasswordError) (string, error) {
-	prompt := parent.PasswordNotice + "\n" + fmt.Sprintf(i18n.T("Password of %s on %s: "), e.Admin, e.Device)
+	prompt := fmt.Sprintf(i18n.T("Password of %s on %s: "), e.Admin, e.Device)
+	if n := e.Notice(); n != "" {
+		prompt = n + "\n" + prompt
+	}
 	if e.Wrong {
 		prompt = i18n.T("That password was refused.") + "\n" + prompt
 	}

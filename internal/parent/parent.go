@@ -130,11 +130,13 @@ type Household struct {
 	chips      map[string]remote.Chips  // by device ID; what is built in
 	chipsTried map[string]bool          // PCs with the service that were asked for them
 	rootTried  map[string]bool          // PCs where AllowRoot was attempted
+	leaving    map[string]bool          // PCs that are being removed, see RemoveAndTakeBack
 	histories  map[string]*history      // by device ID, see history.go
 	loginPause map[string]time.Time     // no attempt to record before
 	checks     map[string]nextCheck     // see CheckWarnings
 	checking   sync.Mutex               // one check at a time
 	histFiles  sync.Mutex               // held while writing or deleting them; before mu
+	guardNext  time.Time                // when CheckBackupGuard is due again; guarded by mu
 	cleaning   sync.Mutex               // held while old backups are deleted; before mu
 	cleanPause time.Time                // no attempt before; guarded by cleaning
 	vpnWork    sync.Mutex               // held while the VPN is changed; before mu
@@ -558,6 +560,51 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 	}
 	h.forget(id)
 	return h.SyncChild(ctx, removed.ChildID) // other devices forget its time
+}
+
+// RemoveAndTakeBack removes a PC that is managed over SSH only and takes back what lets this
+// PC work as root there. If that fails, the PC stays registered.
+func (h *Household) RemoveAndTakeBack(ctx context.Context, id string) error {
+	if !h.isSSH(id) {
+		return h.RemoveDevice(ctx, id, false)
+	}
+	if err := h.inVPN(id); err != nil {
+		return err
+	}
+	key, err := PublicKey()
+	if err != nil {
+		return err
+	}
+	h.setLeaving(id, true)
+	defer h.setLeaving(id, false)
+	h.mu.Lock()
+	backups := len(h.backupsOf(id, nil)) > 0
+	h.mu.Unlock()
+	if backups {
+		if err := h.checkRoot(ctx, id); err != nil { // before anything is switched off
+			return err
+		}
+		if err := h.stopBackups(ctx, id); err != nil {
+			return err
+		}
+	}
+	if err := h.on(id, func(pc remote.PC, pw string) error { return pc.TakeBack(ctx, pw, key) }); err != nil {
+		if backups {
+			return fmt.Errorf("%w\n\n%s", err, i18n.T("Its daily backup is already switched off. If you keep the PC, please switch it on again."))
+		}
+		return err
+	}
+	return h.RemoveDevice(ctx, id, false)
+}
+
+// setLeaving: while a PC is being removed, a password must not open root's account there.
+func (h *Household) setLeaving(id string, on bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.leaving == nil {
+		h.leaving = map[string]bool{}
+	}
+	h.leaving[id] = on
 }
 
 // UninstallDevice removes Hearthguard completely from the managed PC. The device is

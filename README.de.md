@@ -170,7 +170,7 @@ docker exec -it rest-server create_user hearthguard     # fragt nach einem neuen
 
 Der neue Benutzer gilt nach etwa einer halben Minute.
 
-- `--append-only`: Die PCs können Sicherungen hinzufügen, aber **nie welche löschen**. Ein Verschlüsselungstrojaner auf einem PC kann dessen Sicherungen nicht zerstören.
+- `--append-only`: Die PCs können Sicherungen hinzufügen, aber **nie welche löschen**. Ein Verschlüsselungstrojaner auf einem PC kann dessen Sicherungen nicht zerstören. Hearthguard prüft das und warnt, wenn die Option fehlt.
 - `--private-repos`: Ein Benutzer kommt nur an den Ordner mit seinem eigenen Namen.
 
 </details>
@@ -398,13 +398,16 @@ es gleich beim Verbinden bekommen. Wegen eines Profils wird nie etwas entfernt.
 
 ## Ohne Passwort, mit dem SSH-Schlüssel
 
+**Erster Kontakt:** Verbinden Sie einen PC mit seinem Passwort statt per Code, zeigt Hearthguard zuerst den Fingerabdruck seines SSH-Schlüssels.
+Vergleichen Sie ihn mit dem auf jenem PC (der Befehl dafür steht dabei). Erst dann wird das Passwort gesendet, kein anderes Gerät kann es also abfangen.
+
 Das Passwort des Admin-Kontos ist je PC einmal nötig, normalerweise beim Verbinden ([per Code](#pc-per-code-verbinden) geben Sie es an jenem PC ein). Damit hinterlegt Hearthguard den
 SSH-Schlüssel Ihres Haupt-PCs auch für `root`; die Rechte hängen also am Schlüssel, nicht am Admin-Konto. Gespeichert wird
 das Passwort nie. **Das heißt auch:** Wer Ihren Schlüssel hat, hat volle Rechte auf allen verwalteten PCs.
 
 Lässt der SSH-Server eines PCs `root` nicht mit Schlüssel anmelden, erlaubt Hearthguard dort stattdessen per sudo-Regel genau
 ein Hilfsprogramm (`/etc/hearthguard-update`), das nur Updates und Programme aus den eingerichteten Quellen installiert,
-dazu Neustarten und Ausschalten. Alles andere fragt dort weiter nach dem Passwort. Beides rückgängig machen, auf jenem PC:
+dazu Neustarten und Ausschalten. Alles andere fragt dort weiter nach dem Passwort. Entfernen Sie einen PC ohne Hearthguard-Dienst, wird beides rückgängig gemacht. Von Hand geht es auf jenem PC so:
 `sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*; sed -i /hearthguard-root/d /root/.ssh/authorized_keys'`.
 
 ### Mit eigener sudo-Regel

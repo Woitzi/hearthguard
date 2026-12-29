@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -92,6 +93,41 @@ func lastingName(ctx context.Context, hostname, ip string) string {
 // pinHostKeys records the host keys that came with the pairing, so ssh does not have to trust
 // the first contact. Older ones for this address are replaced: the code vouches for the new ones.
 func pinHostKeys(ctx context.Context, host string, keys []string) error {
+	return pinNamed(ctx, host, host, keys)
+}
+
+// sshHome is a variable for tests only.
+var sshHome = func() string {
+	if u, err := user.Current(); err == nil {
+		return u.HomeDir
+	}
+	return ""
+}
+
+// knownHostsFile: where ssh looks for the key of this host; the settings of ssh may name another file.
+func knownHostsFile(ctx context.Context, host, home string) string {
+	// ssh takes the home folder from the user database. With another $HOME (tests), its answer
+	// would lead to the real file.
+	if home != sshHome() {
+		return filepath.Join(home, ".ssh", "known_hosts")
+	}
+	out, _ := exec.CommandContext(ctx, "ssh", "-G", "--", host).Output()
+	for l := range strings.Lines(string(out)) {
+		if f := strings.Fields(l); len(f) > 1 && f[0] == "userknownhostsfile" {
+			file := f[1]
+			if rest, ok := strings.CutPrefix(file, "~/"); ok {
+				file = filepath.Join(home, rest)
+			}
+			if filepath.IsAbs(file) && file != os.DevNull && !strings.Contains(file, "%") {
+				return file
+			}
+		}
+	}
+	return filepath.Join(home, ".ssh", "known_hosts")
+}
+
+// name: what the host is called in known_hosts, e.g. with a port.
+func pinNamed(ctx context.Context, host, name string, keys []string) error {
 	for _, k := range keys {
 		if !pair.IsHostKey(k) {
 			return errors.New("invalid host key")
@@ -101,7 +137,7 @@ func pinHostKeys(ctx context.Context, host string, keys []string) error {
 	if err != nil {
 		return err
 	}
-	file := filepath.Join(home, ".ssh", "known_hosts")
+	file := knownHostsFile(ctx, host, home)
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
@@ -110,7 +146,7 @@ func pinHostKeys(ctx context.Context, host string, keys []string) error {
 		return err
 	}
 	if len(old) > 0 { // ssh-keygen also finds names that are stored as a hash
-		if out, err := exec.CommandContext(ctx, "ssh-keygen", "-R", host, "-f", file).CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(ctx, "ssh-keygen", "-R", name, "-f", file).CombinedOutput(); err != nil {
 			return fmt.Errorf("ssh-keygen: %s", strings.TrimSpace(string(out)))
 		}
 		if old, err = os.ReadFile(file); err != nil {
@@ -122,7 +158,7 @@ func pinHostKeys(ctx context.Context, host string, keys []string) error {
 		b.WriteByte('\n')
 	}
 	for _, k := range keys {
-		b.WriteString(host + " " + k + "\n")
+		b.WriteString(name + " " + k + "\n")
 	}
 	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

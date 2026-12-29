@@ -332,6 +332,7 @@ func (a *app) syncNow() {
 		a.checkWarnings()
 		ctx, cancel = context.WithTimeout(context.Background(), parent.CleanTime)
 		defer cancel()
+		a.h.CheckBackupGuardDue(ctx)
 		a.h.CleanDue(ctx) // does nothing if one is still running
 	}()
 }
@@ -414,7 +415,8 @@ func (a *app) start(what, hint string, limit time.Duration, fn func(ctx context.
 }
 
 // run runs an action in the background and then calls done on the main thread. If it needs
-// the password of an admin account, that is asked for and the action starts again.
+// the password of an admin account, or somebody has to confirm the SSH key of a new PC, that
+// is asked for and the action starts again.
 func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context) error, done func(error)) {
 	a.status(what+" …", 0)
 	short := limit <= actionTime // longer ones say so themselves, the program stays usable
@@ -436,6 +438,13 @@ func (a *app) run(what string, limit time.Duration, fn func(ctx context.Context)
 			if errors.As(err, &need) && a.askPassword(need) {
 				a.run(what, limit, fn, done)
 				return
+			}
+			var host *parent.HostKeyError
+			if errors.As(err, &host) && a.confirm(host.Question()) {
+				if err = host.Trust(context.Background()); err == nil {
+					a.run(what, limit, fn, done)
+					return
+				}
 			}
 			done(err)
 		})
@@ -609,17 +618,29 @@ func (a *app) uninstallAll() {
 }
 
 func (a *app) removeDevice(id, name string) {
-	q := name + i18n.T(": remove this device? The managed PC is released (no more rules).")
+	remove := func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, false) }
 	if d, _, ok := a.find(id); ok && d.SSH {
-		q = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If you gave Hearthguard the password there, the key also opens root's account. This command on that PC takes that back: "), name, d.Admin) + protocol.RemoveUpdater
-	}
-	if !a.confirm(q) {
+		takeBack := qt.NewQCheckBox3(i18n.T("Also take back the full rights of this PC there (recommended)"))
+		takeBack.SetChecked(true)
+		if !a.dialog(i18n.T("Remove device"), qt.QDialogButtonBox__Ok|qt.QDialogButtonBox__Cancel, func(_ *qt.QDialog, lay *qt.QVBoxLayout) {
+			l := plainLabel()
+			l.SetText(fmt.Sprintf(i18n.T("Remove %s from the list?\n\nWith the tick, this PC's key no longer opens root's account there, and the helper for updates is deleted. The key stays in the account \"%s\", so that you do not lock yourself out. To end that as well, delete its line there in ~/.ssh/authorized_keys."), name, d.Admin))
+			l.SetMinimumSize2(480, l.HeightForWidth(480))
+			lay.AddWidget(l.QWidget)
+			lay.AddWidget(takeBack.QWidget)
+		}) {
+			return
+		}
+		if takeBack.IsChecked() {
+			remove = func(ctx context.Context) error { return a.h.RemoveAndTakeBack(ctx, id) }
+		}
+	} else if !a.confirm(name + i18n.T(": remove this device? The managed PC is released (no more rules).")) {
 		return
 	}
-	a.do(i18n.T("Remove device"), func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, false) }, func(err error) {
+	a.do(i18n.T("Remove device"), remove, func(err error) {
 		anyway := i18n.T("\n\nRemove it anyway? The managed PC then keeps enforcing the ") + i18n.T("last rules until Hearthguard is uninstalled there.")
 		if d, _, ok := a.find(id); ok && d.SSH {
-			anyway = "\n\n" + i18n.T("Remove it anyway? The PC then keeps saving its daily backups, with the password of the backup server.")
+			anyway = "\n\n" + i18n.T("Remove it anyway? The PC then keeps what could not be undone: daily backups with the password of the backup server, and this PC's full rights. This command there takes the rights back:") + "\n" + protocol.RemoveUpdater
 		}
 		if a.confirm(err.Error() + anyway) {
 			a.do(i18n.T("Remove device"), func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, true) }, nil)

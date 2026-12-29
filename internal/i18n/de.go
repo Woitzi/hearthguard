@@ -112,7 +112,7 @@ var de = map[string]string{
   hearthguard complete-group GROUP        install what is missing on each PC
   hearthguard emergency-off DEVICE|all    lift all restrictions until further notice
   hearthguard emergency-on DEVICE|all     switch the rules on again
-  hearthguard remove-device DEVICE [force]  release and remove a device
+  hearthguard remove-device DEVICE [force|keep-access]  remove a device; without the service also this PC's full rights there
   hearthguard uninstall DEVICE            remove Hearthguard from the managed PC completely
   hearthguard uninstall-all yes           … from all managed PCs
   hearthguard remove-child CHILD
@@ -188,7 +188,7 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard gruppe-ergaenzen GRUPPE     auf jedem PC installieren, was fehlt
   hearthguard not-aus GERÄT|alle          alle Sperren bis auf Weiteres aufheben
   hearthguard not-aus-ende GERÄT|alle     Regeln wieder einschalten
-  hearthguard geraet-weg GERÄT [erzwingen]  Gerät freigeben und entfernen
+  hearthguard geraet-weg GERÄT [erzwingen|zugang-behalten]  Gerät entfernen, ohne Dienst auch die vollen Rechte dieses PCs dort
   hearthguard deinstallieren GERÄT        Hearthguard ganz vom Ziel-PC entfernen
   hearthguard alle-deinstallieren ja      … von allen Ziel-PCs
   hearthguard kind-weg KIND
@@ -621,8 +621,6 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"version ":                               "Version ",
 	"Working …":                              "Läuft …",
 
-	"Remove %s from the list?\n\nThis PC's key stays in the account \"%s\" there, so the login still works. To end that as well, delete its line there in ~/.ssh/authorized_keys. If you gave Hearthguard the password there, the key also opens root's account. This command on that PC takes that back: ": "%s aus der Liste entfernen?\n\nDer Schlüssel dieses PCs bleibt dort im Konto „%s“, die Anmeldung klappt also weiterhin. Soll auch das enden, dort seine Zeile in ~/.ssh/authorized_keys löschen. Haben Sie Hearthguard dort das Passwort gegeben, öffnet der Schlüssel auch das Konto root. Dieser Befehl auf jenem PC nimmt das zurück: ",
-
 	// Overview of a PC, updates without a password
 	"PC":            "PC",
 	"%d threads":    "%d Threads",
@@ -834,8 +832,7 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"running right now":             "läuft gerade",
 	"%d files could not be read. Which ones, in the console of the PC: journalctl -u hearthguard-backup@%s": "%d Dateien waren nicht lesbar. Welche, zeigt in der Konsole des PCs: journalctl -u hearthguard-backup@%s",
 	"Not everything could be restored! What came back is here:":                                             "Es ließ sich nicht alles wiederherstellen! Was zurückkam, liegt hier:",
-	"Set up again": "Neu einrichten",
-	"Remove it anyway? The PC then keeps saving its daily backups, with the password of the backup server.": "Trotzdem entfernen? Der PC sichert dann weiter täglich, mit dem Passwort des Sicherungsservers.",
+	"Set up again":                      "Neu einrichten",
 	"Failed on %s:":                     "Fehlgeschlagen am %s:",
 	"NAME, ADDRESS and USER are needed": "NAME, ADRESSE und BENUTZER werden gebraucht",
 	"Password of the backup server: ":   "Passwort des Sicherungsservers: ",
@@ -1287,4 +1284,18 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Restart needed":                    "Neustart nötig",
 	"New version":                       "Neue Version",
 	"See and control the screen. The person there is asked first.": "Bildschirm sehen und steuern. Die Person dort wird vorher gefragt.",
+
+	// Confirming the SSH key of a new PC, taking rights back, server that allows deleting
+	"The SSH key of %s has not been confirmed. No password was sent.": "Der SSH-Schlüssel von %s wurde nicht bestätigt. Es wurde kein Passwort gesendet.",
+	"This is the first contact with %s. So that no other device can pretend to be that PC and get the password, please compare the fingerprint of its SSH key:\n\n%s\n\nThis command in a terminal there shows the right one:\n\n%s\n\nAre both the same?": "Das ist der erste Kontakt mit %s. Damit sich kein anderes Gerät als dieser PC ausgeben und das Passwort abfangen kann, vergleichen Sie bitte den Fingerabdruck seines SSH-Schlüssels:\n\n%s\n\nDieser Befehl in einem Terminal dort zeigt den richtigen:\n\n%s\n\nSind beide gleich?",
+	"(y/n) ": "(j/n) ",
+	"Also take back the full rights of this PC there (recommended)": "Auch die vollen Rechte dieses PCs dort zurücknehmen (empfohlen)",
+	"Remove %s from the list?\n\nWith the tick, this PC's key no longer opens root's account there, and the helper for updates is deleted. The key stays in the account \"%s\", so that you do not lock yourself out. To end that as well, delete its line there in ~/.ssh/authorized_keys.": "%s aus der Liste entfernen?\n\nMit dem Häkchen öffnet der Schlüssel dieses PCs dort nicht mehr das Konto root, und das Hilfsprogramm für Updates wird gelöscht. Im Konto „%s“ bleibt der Schlüssel, damit Sie sich nicht aussperren. Soll auch das enden, dort seine Zeile in ~/.ssh/authorized_keys löschen.",
+	"Remove it anyway? The PC then keeps what could not be undone: daily backups with the password of the backup server, and this PC's full rights. This command there takes the rights back:":                                                                                               "Trotzdem entfernen? Dann bleibt dort, was sich nicht zurücknehmen ließ: die tägliche Sicherung mit dem Passwort des Sicherungsservers und die vollen Rechte dieses PCs. Dieser Befehl dort nimmt die Rechte zurück:",
+	"The PCs can delete backups on this server, and so could malicious software there. Please start the rest-server with --append-only, the README shows how.":                                                                                                                               "Die PCs können auf diesem Server Sicherungen löschen, Schadsoftware dort also auch. Bitte starten Sie den rest-server mit --append-only, die README zeigt, wie das geht.",
+	"Check the backup server": "Sicherungsserver prüfen",
+	"root there still accepts this PC's key, because of an entry that Hearthguard did not make. To end that, delete the line with this key on that PC in /root/.ssh/authorized_keys.": "root nimmt dort weiterhin den Schlüssel dieses PCs an, wegen eines Eintrags, der nicht von Hearthguard stammt. Soll das enden, löschen Sie auf jenem PC die Zeile mit diesem Schlüssel in /root/.ssh/authorized_keys.",
+	"Its daily backup is already switched off. If you keep the PC, please switch it on again.":                                                                                        "Die tägliche Sicherung ist dort schon ausgeschaltet. Behalten Sie den PC, schalten Sie sie bitte wieder ein.",
+	"%s: could not check whether the PCs can delete backups there: %w":                                                                                                                "%s: Ob die PCs dort Sicherungen löschen können, ließ sich nicht prüfen: %w",
+	"The key of %s was confirmed, but ssh does not find it. Please check the setting UserKnownHostsFile in ~/.ssh/config.":                                                            "Der Schlüssel von %s wurde bestätigt, aber ssh findet ihn nicht. Bitte prüfen Sie die Einstellung UserKnownHostsFile in ~/.ssh/config.",
 }

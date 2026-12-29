@@ -31,7 +31,10 @@ func bringBack(ctx context.Context, h *parent.Household, a args) error {
 	askpass, _ := os.Executable()
 	var disks []remote.LiveDisk
 	connect := func(pw string) (live *parent.LiveSystem, err error) {
-		if live, err = parent.ConnectLive(ctx, a[3], a[4], pw, askpass); err != nil {
+		if err = confirmHost(ctx, func() (err error) {
+			live, err = parent.ConnectLive(ctx, a[3], a[4], pw, askpass)
+			return err
+		}); err != nil {
 			return nil, err
 		}
 		if disks, err = live.Disks(ctx); err != nil {

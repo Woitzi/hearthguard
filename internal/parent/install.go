@@ -126,7 +126,8 @@ func remoteCommand(script string) string {
 	return `sh -c 'eval "$(printf %s ` + base64.StdEncoding.EncodeToString([]byte(script)) + ` | base64 -d)"'`
 }
 
-// Install sets up a managed PC over SSH and returns the output of "setup".
+// Install sets up a managed PC over SSH and returns the output of "setup". At the first
+// contact it returns a HostKeyError.
 func Install(ctx context.Context, o InstallOptions) (string, error) {
 	o.Host, o.Admin, o.ChildUser = strings.TrimSpace(o.Host), strings.TrimSpace(o.Admin), strings.TrimSpace(o.ChildUser)
 	switch {
@@ -172,7 +173,7 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 		flags += ` -grub-password-file "$d/grub"`
 	}
 	cmd := exec.CommandContext(ctx, "ssh",
-		"-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10",
+		strictHost[0], strictHost[1], "-o", "ConnectTimeout=10",
 		"-o", "NumberOfPasswordPrompts=1", "-o", "ControlPath=none",
 		"-l", o.Admin, "--", o.Host, remoteCommand(installScript(len(bin), o.ChildUser, o.Key, flags)))
 	cmd.Stdin = io.MultiReader(strings.NewReader(o.Password+"\n"+grubHash+"\n"), bytes.NewReader(bin))
@@ -191,6 +192,9 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 	text := strings.TrimSpace(out.String())
 	if err == nil {
 		return text, nil
+	}
+	if isUnknownHost(text) {
+		return "", unknownHost(ctx, o.Host, o.Admin, pinHost)
 	}
 	// hints only for the typical messages of ssh and sudo themselves
 	switch low := strings.ToLower(text); {

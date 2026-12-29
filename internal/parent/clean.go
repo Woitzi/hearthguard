@@ -258,6 +258,54 @@ func mayDelete(ctx context.Context, address, user, password string) (status int,
 	return res.StatusCode, nil
 }
 
+// CheckBackupGuard finds out whether the PCs can delete backups on a rest-server
+// (--append-only is missing). target "" = all. The error names servers that gave no answer to
+// that; what is known about them stays.
+func (h *Household) CheckBackupGuard(ctx context.Context, target string) error {
+	var errs []error
+	for _, t := range h.BackupTargets() {
+		if t.Kind != remote.KindREST || target != "" && t.ID != target {
+			continue
+		}
+		status, err := mayDelete(ctx, t.Address, t.User, t.Password)
+		open := status == http.StatusOK || status == http.StatusNotFound
+		if err == nil && !open && status != http.StatusForbidden {
+			err = cleanRefused(status)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf(i18n.T("%s: could not check whether the PCs can delete backups there: %w"), t.Name, err))
+			continue
+		}
+		if open == t.Unprotected {
+			continue
+		}
+		errs = append(errs, h.change(func() error {
+			if x := h.backupTarget(t.ID); x != nil && x.Address == t.Address && x.User == t.User && x.Password == t.Password {
+				x.Unprotected = open
+			}
+			return nil
+		}))
+	}
+	return errors.Join(errs...)
+}
+
+// CheckBackupGuardDue does that once a day, and every hour as long as something is wrong.
+func (h *Household) CheckBackupGuardDue(ctx context.Context) {
+	h.mu.Lock()
+	now := h.Now()
+	due := !now.Before(h.guardNext)
+	if due {
+		h.guardNext = now.Add(time.Hour)
+	}
+	h.mu.Unlock()
+	if !due || h.CheckBackupGuard(ctx, "") != nil || slices.ContainsFunc(h.BackupTargets(), func(t BackupTarget) bool { return t.Unprotected }) {
+		return
+	}
+	h.mu.Lock()
+	h.guardNext = now.Add(24 * time.Hour)
+	h.mu.Unlock()
+}
+
 // SetCleanLogin stores the login for deleting if it works and the PCs cannot use it.
 func (h *Household) SetCleanLogin(ctx context.Context, target, address, password string) error {
 	t, err := h.target(target)

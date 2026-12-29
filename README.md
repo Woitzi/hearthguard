@@ -170,7 +170,7 @@ docker exec -it rest-server create_user hearthguard     # asks for a new passwor
 
 The new user works after about half a minute.
 
-- `--append-only`: the PCs can add backups, but **never delete any**. Malicious software that encrypts a PC cannot destroy its backups.
+- `--append-only`: the PCs can add backups, but **never delete any**. Malicious software that encrypts a PC cannot destroy its backups. Hearthguard checks this and warns you if the option is missing.
 - `--private-repos`: a user only gets at the folder with their own name.
 
 </details>
@@ -397,13 +397,16 @@ get it right when you connect them. Nothing is ever removed because of a profile
 
 ## No password, just the SSH key
 
+**First contact:** if you connect a PC with its password instead of a code, Hearthguard first shows the fingerprint of its SSH key.
+Compare it with the one on that PC (the command for it is shown as well). Only then is the password sent, so no other device can get hold of it.
+
 The admin account's password is needed once per PC, normally when connecting it ([with a code](#connect-a-pc-with-a-code) you enter it on that PC). With it, Hearthguard stores the SSH key of
 your main PC for `root` as well, so the rights belong to the key, not to the admin account. The password is never saved.
 **This also means:** whoever has your key has full rights on all managed PCs.
 
 If the SSH server of a PC does not let `root` log in with a key, Hearthguard uses a sudo rule there instead that allows exactly
 one helper program (`/etc/hearthguard-update`), which only installs updates and programs from the sources set up there,
-plus restarting and shutting down. Everything else keeps asking for the password on that PC. To undo both, run this on that PC:
+plus restarting and shutting down. Everything else keeps asking for the password on that PC. Removing a PC without the Hearthguard service undoes both. By hand, run this on that PC:
 `sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*; sed -i /hearthguard-root/d /root/.ssh/authorized_keys'`.
 
 ### With your own sudo rule

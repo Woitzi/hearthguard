@@ -19,7 +19,9 @@ import (
 // askPassword asks for the password of an admin account; false = cancelled.
 func (a *app) askPassword(e *parent.PasswordError) bool {
 	text := fmt.Sprintf(i18n.T("Password of %s on %s (kept until Hearthguard is closed, never saved):"), e.Admin, e.Device)
-	text += "\n\n" + parent.PasswordNotice
+	if n := e.Notice(); n != "" {
+		text += "\n\n" + n
+	}
 	if e.Wrong {
 		text = i18n.T("That password was refused.") + "\n" + text
 	}

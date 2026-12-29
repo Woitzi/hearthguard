@@ -119,6 +119,14 @@ func CleanPlan(list []parent.CleanPC, loc *time.Location) (out []string) {
 	return out
 }
 
+// Unprotected: warning for a destination where the PCs can delete backups ("" = none).
+func Unprotected(t parent.BackupTarget) string {
+	if !t.Unprotected {
+		return ""
+	}
+	return "⚠ " + i18n.T("The PCs can delete backups on this server, and so could malicious software there. Please start the rest-server with --append-only, the README shows how.")
+}
+
 // CleanState says whether old backups are deleted there, "" = nobody has set it up.
 func CleanState(t parent.BackupTarget) string {
 	switch {
