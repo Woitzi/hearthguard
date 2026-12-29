@@ -62,8 +62,6 @@ Only the backup needs more: a server or NAS as the destination, and the program 
 
 > [!NOTE]
 > Hearthguard is still young. It has been tried on Bazzite, Fedora, Debian and Ubuntu. Use it at your own risk.
->
-> Warnings, backup, user accounts, group actions and program profiles are newer than version 0.10.0. Until the next version is out, you get them by [building it yourself](#more-details).
 
 ## Quick start
 

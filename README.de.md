@@ -62,8 +62,6 @@ Nur die Sicherung braucht mehr: einen Server oder ein NAS als Ziel und das Progr
 
 > [!NOTE]
 > Hearthguard ist noch jung. Erprobt ist es auf Bazzite, Fedora, Debian und Ubuntu. Nutzung auf eigene Verantwortung.
->
-> Warnungen, Sicherung, Benutzerkonten, Gruppenaktionen und Programmprofile sind neuer als Version 0.10.0. Bis zur nächsten Version bekommen Sie sie, wenn Sie Hearthguard [selbst bauen](#mehr-einzelheiten).
 
 ## Schnellstart
 

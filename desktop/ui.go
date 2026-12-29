@@ -328,3 +328,22 @@ func heading(page *qt.QVBoxLayout, text string, buttons ...*qt.QPushButton) *qt.
 	page.AddLayout(head.QLayout)
 	return l
 }
+
+// matchIcons: Breeze has a set of icons for light and one for dark windows. Qt reads the icons
+// and the colors separately, so with only one of them set, the icons would be white on white.
+func matchIcons() {
+	old, want := qt.QIcon_ThemeName(), "breeze"
+	if old != "breeze" && old != "breeze-dark" {
+		return
+	}
+	if qt.QGuiApplication_Palette().ColorWithCr(qt.QPalette__Window).Lightness() < 128 {
+		want = "breeze-dark"
+	}
+	if want == old {
+		return
+	}
+	qt.QIcon_SetThemeName(want)
+	if !qt.QIcon_HasThemeIcon("list-add") { // not installed
+		qt.QIcon_SetThemeName(old)
+	}
+}

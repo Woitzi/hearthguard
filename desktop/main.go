@@ -89,6 +89,7 @@ func main() {
 	os.Setenv("LANGUAGE", i18n.Lang()) // the desktop theme (KDE) loads its own button texts
 	qt.NewQApplication(os.Args)
 	qt.QGuiApplication_SetQuitOnLastWindowClosed(false)
+	matchIcons()
 	if i18n.Lang() == "de" { // standard buttons: Yes, Cancel, Close …
 		tr := qt.NewQTranslator()
 		dirs := []string{qt.QLibraryInfo_Path(qt.QLibraryInfo__TranslationsPath)}
