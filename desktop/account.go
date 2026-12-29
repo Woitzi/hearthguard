@@ -14,39 +14,13 @@ import (
 	"github.com/Woitzi/hearthguard/internal/view"
 )
 
-// The accounts of a PC. load reads them again, it is called whenever the page opens.
+// The accounts of a PC.
 func (a *app) accountsTab(p *pcPage) (*qt.QWidget, func()) {
-	area := newScroll()
-	show := func(fill func(page *qt.QVBoxLayout)) {
-		content, page := newPage()
-		fill(page)
-		page.AddStretch()
-		area.SetWidget(content) // deletes the old one
-	}
 	id := p.id
-	idle := whenIdle(area.QObject, func() bool { return !p.closed })
-	var reload func()
-	read := func() {
-		show(func(page *qt.QVBoxLayout) { newSection(page, "", "").add("", i18n.T("Loading …"), "") })
-		var accounts []remote.Account
-		a.run(i18n.T("User accounts"), actionTime, func(ctx context.Context) (err error) {
-			accounts, err = a.h.Accounts(ctx, id)
-			return err
-		}, func(err error) {
-			a.status("", 0)
-			idle(func() {
-				show(func(page *qt.QVBoxLayout) {
-					if err != nil {
-						newSection(page, "", "").add("dialog-error", err.Error(), "")
-						return
-					}
-					a.accountRows(page, id, accounts, reload)
-				})
-			})
-		})
-	}
-	reload = func() { idle(read) }
-	return area.QWidget, reload
+	return a.loadedTab(p, i18n.T("User accounts"), func(ctx context.Context) (func(*qt.QVBoxLayout, func()), error) {
+		accounts, err := a.h.Accounts(ctx, id)
+		return func(page *qt.QVBoxLayout, reload func()) { a.accountRows(page, id, accounts, reload) }, err
+	})
 }
 
 func (a *app) accountRows(page *qt.QVBoxLayout, id string, accounts []remote.Account, reload func()) {
@@ -69,10 +43,7 @@ func (a *app) accountRows(page *qt.QVBoxLayout, id string, accounts []remote.Acc
 }
 
 func (a *app) accountMenu(menu *qt.QMenu, id string, acc remote.Account, reload func()) {
-	add := func(icon, text string, fn func()) {
-		menu.AddAction2(qt.QIcon_FromTheme(icon), text).OnTriggered(fn)
-	}
-	add("dialog-password", i18n.T("New password …"), func() { a.renewPassword(id, acc, reload) })
+	menuItem(menu, "dialog-password", i18n.T("New password …"), func() { a.renewPassword(id, acc, reload) })
 	if acc.Login {
 		return // the PC would refuse to lock it
 	}
@@ -81,14 +52,14 @@ func (a *app) accountMenu(menu *qt.QMenu, id string, acc remote.Account, reload 
 		a.start(what, "", actionTime, func(ctx context.Context) error { return a.h.LockAccount(ctx, id, name, lock) }, func(error) { reload() })
 	}
 	if !acc.Locked {
-		add("system-lock-screen", i18n.T("Lock"), func() {
+		menuItem(menu, "system-lock-screen", i18n.T("Lock"), func() {
 			if a.confirm(fmt.Sprintf(i18n.T("Lock the account \"%s\"? Whoever is logged in with it is logged out right away, unsaved work is lost. The files stay."), name)) {
 				change(i18n.T("Lock account"), true)
 			}
 		})
 	}
 	if acc.Locked || acc.PasswordLocked || !acc.Known {
-		add("object-unlocked", i18n.T("Unlock"), func() { change(i18n.T("Unlock account"), false) })
+		menuItem(menu, "object-unlocked", i18n.T("Unlock"), func() { change(i18n.T("Unlock account"), false) })
 	}
 }
 
@@ -139,10 +110,7 @@ func (a *app) renewPassword(id string, acc remote.Account, reload func()) {
 	var renew *qt.QCheckBox
 	if !a.form(fmt.Sprintf(i18n.T("New password for %s"), acc.Name), func(f *qt.QFormLayout) {
 		pw, renew = passwordFields(f, !acc.Login)
-		hint := plainLabel()
-		hint.SetStyleSheet(gray)
-		hint.SetText(i18n.T("Passwords saved in the keyring there (KWallet, GNOME) stay protected with the old password."))
-		f.AddRowWithWidget(hint.QWidget)
+		formHint(f, i18n.T("Passwords saved in the keyring there (KWallet, GNOME) stay protected with the old password."))
 	}) {
 		return
 	}

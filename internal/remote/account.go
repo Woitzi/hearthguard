@@ -179,12 +179,17 @@ const asRootInput = `as_root_input() {
 `
 
 func (p PC) account(ctx context.Context, password, newPassword string, args ...string) error {
-	script := asRootInput + "as_root_input " + Quote(newPassword) + " sh -c " + Quote(accountScript()) + " sh"
-	for _, a := range args {
-		script += " " + Quote(a)
-	}
-	_, err := p.root(ctx, password, script)
+	_, err := p.rootInput(ctx, password, newPassword, accountScript(), args...)
 	return err
+}
+
+// rootInput runs a script as root that reads line from its input; args are $1 and so on.
+func (p PC) rootInput(ctx context.Context, password, line, script string, args ...string) (string, error) {
+	call := asRootInput + "as_root_input " + Quote(line) + " sh -c " + Quote(script) + " sh"
+	for _, a := range args {
+		call += " " + Quote(a)
+	}
+	return p.root(ctx, password, call)
 }
 
 // LockAccount: nobody can log in with it any more, whoever is logged in is logged out. The

@@ -36,6 +36,7 @@ const (
 	WarnRestart  = "restart"
 	WarnService  = "service"
 	WarnUnseen   = "unseen"
+	WarnBackup   = "backup" // no successful backup for days
 	// WarnUnchecked: a PC answers, but the check or a part of it fails again and again
 	WarnUnchecked = "unchecked"
 )
@@ -94,18 +95,20 @@ func diskFull(d remote.Disk, warned bool) bool {
 	return d.Total > 0 && d.Free*100 < (d.Used+d.Free)*share && d.Free < limit
 }
 
+// findWarning returns the warning there was (true) or a new one.
+func findWarning(old []Warning, kind, name string, now time.Time) (Warning, bool) {
+	w := Warning{Kind: kind, Name: name, Since: now}
+	if i := slices.IndexFunc(old, func(o Warning) bool { return o.Key() == w.Key() }); i >= 0 {
+		return old[i], true
+	}
+	return w, false
+}
+
 // checked returns the warnings after a check. restart: an update waits for one; boot: when
 // the PC was started.
 func checked(old []Warning, h remote.Health, restart bool, boot, now time.Time) []Warning {
 	var out []Warning
-	find := func(kind, name string) (Warning, bool) {
-		key := Warning{Kind: kind, Name: name}.Key()
-		i := slices.IndexFunc(old, func(w Warning) bool { return w.Key() == key })
-		if i < 0 {
-			return Warning{Kind: kind, Name: name, Since: now}, false
-		}
-		return old[i], true
-	}
+	find := func(kind, name string) (Warning, bool) { return findWarning(old, kind, name, now) }
 	add := func(kind, name string, n int) {
 		w, _ := find(kind, name)
 		w.N = n
@@ -301,7 +304,7 @@ func (h *Household) CheckWarnings(ctx context.Context) ([]NewWarning, error) {
 			if st := results[i].status.status; st.Info != nil {
 				restart, boot = st.Info.RebootNeeded, now.Add(-time.Duration(st.Info.UptimeSeconds)*time.Second)
 			}
-			w = checked(w, results[i].Health, restart, boot, now)
+			w = append(checked(w, results[i].Health, restart, boot, now), backupWarnings(w, h.backupsOf(d.ID, results[i].Backups), boot, now)...)
 		}
 		w = unseen(w, missed.Days >= unseenDays, d.LastSeen, now)
 		w = slices.Clone(w)

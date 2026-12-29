@@ -83,7 +83,7 @@ func (a *app) warningsPage(page *qt.QVBoxLayout) {
 			}
 		}
 	}
-	note := i18n.T("Hearthguard checks every PC once an hour while it is running: storage, security updates, overdue restarts, crashed services and PCs that have not answered for two weeks.")
+	note := i18n.T("Hearthguard checks every PC once an hour while it is running: storage, security updates, overdue restarts, crashed services, missing backups and PCs that have not answered for two weeks.")
 	if none {
 		newSection(page, "", note).add("dialog-ok", i18n.T("No warnings"), "")
 	} else {
@@ -108,6 +108,8 @@ func (a *app) warningRow(s *section, d parent.DeviceView, w parent.Warning, pref
 		icon, section = "drive-harddisk", secStorage
 	case parent.WarnSecurity, parent.WarnLists, parent.WarnSystem:
 		icon, section = "system-software-update", secUpdates
+	case parent.WarnBackup:
+		icon, section = "folder-sync", secBackup
 	case parent.WarnRestart:
 		icon = "system-reboot"
 	case parent.WarnUnseen, parent.WarnUnchecked:

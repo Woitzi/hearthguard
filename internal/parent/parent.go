@@ -85,6 +85,8 @@ type data struct {
 	// ProfilesReady: the templates were added (they may have been deleted since)
 	Profiles      []*Profile `json:"profiles,omitempty"`
 	ProfilesReady bool       `json:"profiles_ready,omitempty"`
+
+	Backups []*BackupTarget `json:"backups,omitempty"`
 }
 
 // Transport sends a command to a device (real: ssh; in tests: directly).
@@ -439,6 +441,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 				return false
 			}
 			admin, replaced = d.Admin, append(replaced, d.ID)
+			h.moveBackups(d.ID, st.DeviceID)
 			return true
 		})
 		if d := h.device(st.DeviceID); d != nil {
@@ -484,6 +487,9 @@ var ErrPartlySynced = errors.New(i18n.T("device assigned, but not all devices we
 // and removes it. If it is not reachable, it stays registered – except with force (the
 // agent there may then keep locking until it is uninstalled).
 func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) error {
+	if err := h.stopBackups(ctx, id); err != nil && !force {
+		return err
+	}
 	// Take a command number and unregister in the same step: a simultaneous sync (e.g. by
 	// the app in the background) then sends nothing more to the device.
 	var removed *Device
@@ -504,7 +510,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 	if err != nil {
 		return err
 	}
-	if removed.SSH { // nothing of Hearthguard is there
+	if removed.SSH { // nothing else of Hearthguard is running there
 		h.forget(id)
 		return nil
 	}
@@ -562,6 +568,9 @@ func (h *Household) UninstallAll(ctx context.Context) error {
 }
 
 func (h *Household) uninstall(ctx context.Context, id string) (childID string, err error) {
+	if err := h.stopBackups(ctx, id); err != nil {
+		return "", err
+	}
 	var host string
 	var seq int64
 	err = h.change(func() error {

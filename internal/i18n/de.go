@@ -68,6 +68,14 @@ var de = map[string]string{
   hearthguard account-new DEVICE ACCOUNT [FULL-NAME] [admin]  create an account, the password is shown
   hearthguard account-lock DEVICE ACCOUNT | account-unlock DEVICE ACCOUNT  lock (logs out) or unlock
   hearthguard account-password DEVICE ACCOUNT  set a new password and show it
+  hearthguard backups                     show the backup destinations with the keys
+  hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
+  hearthguard backup-target-remove NAME   forget a destination and its keys
+  hearthguard backup DEVICE               show how the backups are going
+  hearthguard backup-on DEVICE TARGET | backup-off DEVICE TARGET  back up the home folders daily
+  hearthguard backup-now DEVICE TARGET    back up right away
+  hearthguard snapshots DEVICE TARGET     show the backups on the server
+  hearthguard restore DEVICE TARGET BACKUP|latest ACCOUNT [FILE]  into a new folder in the home folder
   hearthguard update-group GROUP          install updates on all PCs of a group
   hearthguard install-group GROUP PROGRAM-ID  install a program where it is missing
   hearthguard restart-group GROUP [MINUTES]   restart all PCs of a group (in 5 min)
@@ -111,6 +119,14 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard konto-neu GERÄT KONTO [VOLLER NAME] [admin]  Konto anlegen, das Passwort wird angezeigt
   hearthguard konto-sperren GERÄT KONTO | konto-freigeben GERÄT KONTO  sperren (meldet ab) oder freigeben
   hearthguard konto-passwort GERÄT KONTO  neues Passwort setzen und anzeigen
+  hearthguard sicherungen                 Sicherungsziele mit den Schlüsseln zeigen
+  hearthguard sicherungsziel NAME ADRESSE BENUTZER  Ziel anlegen, fragt nach dem Passwort
+  hearthguard sicherungsziel-weg NAME     Ziel samt Schlüsseln vergessen
+  hearthguard sicherung GERÄT             zeigen, wie es um die Sicherungen steht
+  hearthguard sicherung-an GERÄT ZIEL | sicherung-aus GERÄT ZIEL  Benutzerordner täglich sichern
+  hearthguard sicherung-jetzt GERÄT ZIEL  sofort sichern
+  hearthguard sicherungsstaende GERÄT ZIEL  Sicherungen auf dem Server zeigen
+  hearthguard wiederherstellen GERÄT ZIEL SICHERUNG|latest KONTO [DATEI]  in einen neuen Ordner im Benutzerordner
   hearthguard gruppe-aktualisieren GRUPPE Updates auf allen PCs einer Gruppe installieren
   hearthguard gruppe-installieren GRUPPE PROGRAMM-ID  Programm installieren, wo es fehlt
   hearthguard gruppe-neustart GRUPPE [MINUTEN]  alle PCs einer Gruppe neu starten (in 5 Min)
@@ -711,7 +727,7 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"No warnings":        "Keine Warnungen",
 	"Check all PCs now":  "Alle PCs jetzt prüfen",
 	"Checking all PCs …": "Prüfe alle PCs …",
-	"Hearthguard checks every PC once an hour while it is running: storage, security updates, overdue restarts, crashed services and PCs that have not answered for two weeks.": "Hearthguard prüft jeden PC einmal pro Stunde, solange es läuft: Speicherplatz, Sicherheitsupdates, überfällige Neustarts, abgestürzte Dienste und PCs, die seit zwei Wochen nicht geantwortet haben.",
+	"Hearthguard checks every PC once an hour while it is running: storage, security updates, overdue restarts, crashed services, missing backups and PCs that have not answered for two weeks.": "Hearthguard prüft jeden PC einmal pro Stunde, solange es läuft: Speicherplatz, Sicherheitsupdates, überfällige Neustarts, abgestürzte Dienste, fehlende Sicherungen und PCs, die seit zwei Wochen nicht geantwortet haben.",
 	"Ignored": "Ignoriert",
 	"They come back if the problem was solved and appears again.": "Sie kommen wieder, wenn das Problem behoben war und erneut auftritt.",
 	"Ignore":                                "Ignorieren",
@@ -753,4 +769,74 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Usage":                "Auslastung",
 	"of":                   "von",
 	"Cache":                "Im Cache",
+	"The address must look like http://192.168.1.10:8000":                            "Die Adresse muss so aussehen: http://192.168.1.10:8000",
+	"restic, the program for the backup, could not be downloaded":                    "restic, das Programm für die Sicherung, ließ sich nicht herunterladen",
+	"The backup server refused the user or the password.":                            "Der Sicherungsserver hat Benutzer oder Passwort abgelehnt.",
+	"There are backups of this PC on the server already, made with a different key.": "Auf dem Server liegen schon Sicherungen dieses PCs, aber mit einem anderen Schlüssel.",
+	"The backup server does not answer at this address.":                             "Der Sicherungsserver antwortet unter dieser Adresse nicht.",
+	"the path contains invalid characters":                                           "der Pfad enthält ungültige Zeichen",
+	"Restored":                                                                       "Wiederhergestellt",
+	"This backup contains nothing of this account.":                                  "Diese Sicherung enthält nichts von diesem Konto.",
+	"This file or folder is not in the backup.":                                      "Diese Datei oder dieser Ordner ist nicht in der Sicherung.",
+	"Server: %s\nUser: %s\nPassword: %s\n":                                           "Server: %s\nBenutzer: %s\nPasswort: %s\n",
+	"\n%s\n  Folder: %s\n  Key: %s\n":                                                "\n%s\n  Ordner: %s\n  Schlüssel: %s\n",
+	"Name, user and password are needed.":                                            "Name, Benutzer und Passwort werden gebraucht.",
+	"There is already a destination called \"%s\".":                                  "Es gibt schon ein Ziel namens „%s“.",
+	"%s still saves its backups there. Please switch that off first.":                "%s sichert noch dorthin. Bitte zuerst dort abschalten.",
+	"No backup for %d days (%s)":                                                     "Seit %d Tagen keine Sicherung (%s)",
+	"The reason is on the page of the PC under Backup.":                              "Der Grund steht auf der Seite des PCs unter „Sicherung“.",
+	"The backup is no longer set up on this PC. Please switch it on again.":          "Die Sicherung ist auf diesem PC nicht mehr eingerichtet. Bitte wieder einschalten.",
+	"Last backup: %s":               "Letzte Sicherung: %s",
+	"%s in %d files":                "%s in %d Dateien",
+	"The first backup is running …": "Die erste Sicherung läuft …",
+	"No backup yet":                 "Noch keine Sicherung",
+	"running right now":             "läuft gerade",
+	"%d files could not be read. Which ones, in the console of the PC: journalctl -u hearthguard-backup@%s": "%d Dateien waren nicht lesbar. Welche, zeigt in der Konsole des PCs: journalctl -u hearthguard-backup@%s",
+	"Not everything could be restored! What came back is here:":                                             "Es ließ sich nicht alles wiederherstellen! Was zurückkam, liegt hier:",
+	"Set up again": "Neu einrichten",
+	"Remove it anyway? The PC then keeps saving its daily backups, with the password of the backup server.": "Trotzdem entfernen? Der PC sichert dann weiter täglich, mit dem Passwort des Sicherungsservers.",
+	"Failed on %s:":                                     "Fehlgeschlagen am %s:",
+	"NAME, ADDRESS and USER are needed":                 "NAME, ADRESSE und BENUTZER werden gebraucht",
+	"Password of the backup server: ":                   "Passwort des Sicherungsservers: ",
+	"No backup is set up.":                              "Keine Sicherung eingerichtet.",
+	"Backup":                                            "Sicherung",
+	"Save the home folders every day and restore them":  "Benutzerordner täglich sichern und wiederherstellen",
+	"Back up all":                                       "Alle sichern",
+	"Save the home folders of all PCs every day":        "Die Benutzerordner aller PCs täglich sichern",
+	"Back up all %d PCs of \"%s\" to \"%s\" every day?": "Alle %d PCs von „%s“ täglich nach „%s“ sichern?",
+	"switched on, the first backup is running":          "eingeschaltet, die erste Sicherung läuft",
+	"The PC saves all home folders by itself every day; if it was off, it catches up on that. Left out are caches, the trash, installed Steam games, images of containers and other drives. Everything is encrypted before it leaves the PC.": "Der PC sichert täglich von selbst alle Benutzerordner; war er aus, holt er das nach. Ausgelassen werden Zwischenspeicher, der Papierkorb, installierte Steam-Spiele, Container-Abbilder und andere Laufwerke. Alles wird verschlüsselt, bevor es den PC verlässt.",
+	"Back up to …":         "Sichern nach …",
+	"Switch on the backup": "Sicherung einschalten",
+	"Restore":              "Wiederherstellen",
+	"The files come into a new folder in the home folder. Nothing is overwritten.": "Die Dateien kommen in einen neuen Ordner im Benutzerordner. Nichts wird überschrieben.",
+	"Restore files …": "Dateien wiederherstellen …",
+	"Back up now":     "Jetzt sichern",
+	"Start backup":    "Sicherung starten",
+	"Switch off":      "Abschalten",
+	"Stop backing up to \"%s\"? The backups that are there stay.": "Nicht mehr nach „%s“ sichern? Vorhandene Sicherungen bleiben erhalten.",
+	"Switch off the backup":     "Sicherung abschalten",
+	"New destination …":         "Neues Ziel …",
+	"New backup destination":    "Neues Sicherungsziel",
+	"Change backup destination": "Sicherungsziel ändern",
+	"A server or NAS with \"rest-server\", the server of the backup program restic. How to set it up is in the README.": "Ein Server oder NAS mit „rest-server“, dem Server des Sicherungsprogramms restic. Wie man ihn einrichtet, steht in der README.",
+	"e.g. NAS":            "z. B. NAS",
+	"User:":               "Benutzer:",
+	"Backup destinations": "Sicherungsziele",
+	"Keep the recovery data somewhere else as well, e.g. in a password manager: if this PC breaks, nobody can read the backups without it.": "Bewahren Sie die Rettungsdaten auch woanders auf, z. B. im Passwortmanager: Geht dieser PC kaputt, kann ohne sie niemand die Sicherungen lesen.",
+	"%d PCs":             "%d PCs",
+	"Show recovery data": "Rettungsdaten anzeigen",
+	"Change …":           "Ändern …",
+	"PCs that already save their backups there keep the old data. Please choose \"Back up all\" on the page of their group once.":        "PCs, die schon dorthin sichern, behalten die alten Zugangsdaten. Bitte einmal auf der Seite ihrer Gruppe „Alle sichern“ wählen.",
+	"Remove \"%s\" together with its keys? The backups stay on the server, but without the recovery data nobody can read them any more.": "„%s“ samt Schlüsseln entfernen? Die Sicherungen bleiben auf dem Server, aber ohne die Rettungsdaten kann sie niemand mehr lesen.",
+	"%s from \"%s\"":          "%s aus „%s“",
+	"Look for backups":        "Sicherungen suchen",
+	"There is no backup yet.": "Es gibt noch keine Sicherung.",
+	"empty = everything":      "leer = alles",
+	"Restore files":           "Dateien wiederherstellen",
+	"Backup from:":            "Sicherung vom:",
+	"Account:":                "Konto:",
+	"File or folder:":         "Datei oder Ordner:",
+	"As seen from the home folder, e.g. Documents/Letter.odt": "Vom Benutzerordner aus gesehen, z. B. Dokumente/Brief.odt",
+	"The files are here:": "Die Dateien liegen hier:",
 }

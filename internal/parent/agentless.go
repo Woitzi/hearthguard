@@ -449,3 +449,6 @@ func createKey(ctx context.Context) (string, error) {
 
 // LongAction: time limit for installing programs and updates.
 const LongAction = 45 * time.Minute
+
+// RestoreTime: a whole home folder may be huge.
+const RestoreTime = 24 * time.Hour

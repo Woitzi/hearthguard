@@ -162,6 +162,28 @@ new passwords; a safe password is already filled in. Locking logs the person out
 files stay. The account Hearthguard logs in with and the last administrator who can still log in cannot be locked. Accounts
 that are managed centrally (LDAP, domain) are not included.
 
+**Backup:** on the page of a PC, or "Back up all" on the page of a group. Every PC saves its home folders by itself once a day, also
+while the main PC is off, and catches up if it was off. Only changes are transferred, and everything is encrypted before it leaves the
+PC ([restic](https://restic.net), installed automatically). Left out are caches, the trash, installed Steam games, images of containers (not their volumes) and other drives.
+The page shows the last backup, its size and errors; after three days without one there is a warning. "Restore files …" puts
+everything or a single file into a new folder in the home folder, also on another PC, e.g. a new one with the same account name.
+
+The destination is a server or NAS with [rest-server](https://github.com/restic/rest-server). With `--append-only`, the PCs can only add
+backups and never delete any, so malicious software on a PC cannot destroy them:
+
+```
+docker run -d --name rest-server --restart unless-stopped -p 8000:8000 -v /path/for/backups:/data \
+  -e OPTIONS="--append-only --private-repos" restic/rest-server
+docker exec -it rest-server create_user hearthguard     # asks for a new password
+```
+
+In Hearthguard: "New destination …", address `http://SERVER:8000`, that user and password. Several destinations at once are possible.
+Good to know:
+- **Keep the recovery data** (Settings → Backup destinations) in a password manager as well. If the main PC breaks, nobody can read the
+  backups without the keys.
+- Old backups are not deleted yet, so the space needed grows with the changes.
+- With `http://` the server's password crosses the network unencrypted; outside your own network use `https://`.
+
 **All PCs of a group:** the page of a group has "Update all", "Restart all" and "Shut down all", the page of a program has "On all
 PCs". A window shows the result of each PC. Command line: `hearthguard update-group GROUP`,
 `install-group GROUP PROGRAM-ID`, `restart-group GROUP [MINUTES]`.

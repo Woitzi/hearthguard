@@ -47,7 +47,15 @@ func (p PC) AllowRoot(ctx context.Context, password, key string) error {
 	p.Root = false // sudo has to do this
 	// restrict: commands only, no forwarding of ports or agents
 	line := "restrict " + f[0] + " " + f[1] + " " + protocol.RootKeyMark
-	_, err := p.root(ctx, password, `as_root sh -c 'umask 077; d=~root/.ssh; f=$d/authorized_keys; mkdir -p "$d" && touch "$f" || exit 1
+	out, err := p.root(ctx, password, `as_root sh -c 'umask 077; d=~root/.ssh; f=$d/authorized_keys; mkdir -p "$d" && touch "$f" || exit 1
+old=/etc/ssh/sshd_config.d/00-hearthguard.conf
+if [ -e $old ] && ! systemctl -q is-active hearthguard-agent.service && ! systemctl -q is-enabled hearthguard-agent.service 2>/dev/null; then
+  # left behind by the service, which is switched off here: root could only talk to that
+  sed -i "/^command=\"[^\"]*hearthguard-agent ssh\",restrict /d" "$f"
+  rm -f $old
+  systemctl try-reload-or-restart ssh.service 2>/dev/null || systemctl try-reload-or-restart sshd.service
+  echo reloaded
+fi
 grep -qF -e "$2" "$f" && exit 0 # already there, perhaps tied to a command: stays as it is
 [ -z "$(tail -c1 "$f")" ] || echo >> "$f"
 printf "%s\n" "$1" >> "$f" || exit 1
@@ -56,8 +64,18 @@ printf "%s\n" "$1" >> "$f" || exit 1
 		return err // nothing was changed
 	}
 	if err == nil {
-		if p.RootWorks(ctx) {
-			return nil
+		p.asRootUser().hangUp(ctx)
+		tries := 1
+		if strings.Contains(out, "reloaded") { // for a moment nobody may be listening there
+			tries = 5
+		}
+		for i := range tries {
+			if i > 0 {
+				time.Sleep(time.Second)
+			}
+			if p.RootWorks(ctx) {
+				return nil
+			}
 		}
 		err = ErrNoRootLogin
 	}

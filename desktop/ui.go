@@ -287,6 +287,10 @@ func (a *app) popup(r *row, fill func(menu *qt.QMenu)) {
 	menu.Popup(r.frame.MapToGlobalWithQPoint(qt.NewQPoint2(40, r.frame.Height())))
 }
 
+func menuItem(menu *qt.QMenu, icon, text string, fn func()) {
+	menu.AddAction2(qt.QIcon_FromTheme(icon), text).OnTriggered(fn)
+}
+
 // topBar: the way back, named after the page it leads to.
 func topBar(page *qt.QVBoxLayout, text string, fn func()) *qt.QPushButton {
 	b := button("go-previous", text, i18n.T("Back"), fn)

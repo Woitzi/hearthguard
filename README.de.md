@@ -163,6 +163,29 @@ neue Passwörter; ein sicheres Passwort ist schon eingetragen. Sperren meldet di
 SSH-Schlüssel, die Dateien bleiben. Nicht sperren lassen sich das Konto, mit dem Hearthguard sich anmeldet, und der letzte
 Administrator, der sich noch anmelden kann. Zentral verwaltete Konten (LDAP, Domäne) gehören nicht dazu.
 
+**Sicherung (Backup):** auf der Seite eines PCs, oder „Alle sichern“ auf der Seite einer Gruppe. Jeder PC sichert seine Benutzerordner
+einmal täglich von selbst, auch wenn der Haupt-PC aus ist, und holt es nach, wenn er selbst aus war. Übertragen werden nur Änderungen,
+und alles wird verschlüsselt, bevor es den PC verlässt ([restic](https://restic.net), wird automatisch installiert). Ausgelassen
+werden Zwischenspeicher, der Papierkorb, installierte Steam-Spiele, Container-Abbilder (nicht deren Volumes) und andere Laufwerke. Die Seite zeigt die letzte Sicherung, ihre
+Größe und Fehler; nach drei Tagen ohne Sicherung kommt eine Warnung. „Dateien wiederherstellen …“ legt alles oder eine einzelne Datei
+in einen neuen Ordner im Benutzerordner, auch auf einem anderen PC, z. B. einem neuen mit gleichem Kontonamen.
+
+Das Ziel ist ein Server oder NAS mit [rest-server](https://github.com/restic/rest-server). Mit `--append-only` können die PCs nur
+Sicherungen hinzufügen und nie welche löschen, Schadsoftware auf einem PC kann sie also nicht zerstören:
+
+```
+docker run -d --name rest-server --restart unless-stopped -p 8000:8000 -v /pfad/für/sicherungen:/data \
+  -e OPTIONS="--append-only --private-repos" restic/rest-server
+docker exec -it rest-server create_user hearthguard     # fragt nach einem neuen Passwort
+```
+
+In Hearthguard: „Neues Ziel …“, Adresse `http://SERVER:8000`, dazu dieser Benutzer und das Passwort. Mehrere Ziele zugleich sind möglich.
+Gut zu wissen:
+- **Bewahren Sie die Rettungsdaten** (Einstellungen → Sicherungsziele) auch im Passwortmanager auf. Geht der Haupt-PC kaputt, kann ohne die
+  Schlüssel niemand die Sicherungen lesen.
+- Alte Sicherungen werden noch nicht gelöscht, der Platzbedarf wächst also mit den Änderungen.
+- Mit `http://` geht das Passwort des Servers unverschlüsselt durchs Netz; außerhalb des eigenen Netzes `https://` verwenden.
+
 **Alle PCs einer Gruppe:** Auf der Seite der Gruppe stehen „Alle aktualisieren“, „Alle neu starten“ und „Alle ausschalten“, auf der Seite eines
 Programms „Auf allen PCs“. Ein Fenster zeigt das Ergebnis je PC. Kommandozeile: `hearthguard gruppe-aktualisieren GRUPPE`,
 `gruppe-installieren GRUPPE PROGRAMM-ID`, `gruppe-neustart GRUPPE [MINUTEN]`.

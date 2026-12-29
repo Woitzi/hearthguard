@@ -16,6 +16,7 @@ type Health struct {
 	// Unknown: parts nobody could tell just now ("disks", "security", "system", "services").
 	// Nothing there does not mean that everything is fine.
 	Unknown []string
+	Backups []BackupState
 }
 
 // healthScript needs no root and only looks at what the PC already knows; the image of an
@@ -45,7 +46,8 @@ esac
 if ! command -v systemctl >/dev/null; then :
 elif out=$(timeout 10 systemctl list-units --state=failed --type=service --no-legend --plain 2>/dev/null); then echo @@failed; printf '%s\n' "$out" | awk '{ print $1 }'
 else unknown services; fi
-echo @@end`
+echo @@backups
+` + backupsScript + `echo @@end`
 
 // Health looks for what an administrator should take care of.
 func (p PC) Health(ctx context.Context) (Health, error) {
@@ -59,7 +61,7 @@ func (p PC) Health(ctx context.Context) (Health, error) {
 func parseHealth(s map[string]string) Health {
 	h := Health{
 		Security: len(strings.Fields(s["security"])), ListsOld: firstLine(s["old"]) != "",
-		System: firstLine(s["system"]), Unknown: strings.Fields(s["unknown"]),
+		System: firstLine(s["system"]), Unknown: strings.Fields(s["unknown"]), Backups: parseBackups(s["backups"]),
 	}
 	disks := parseDisks(s)
 	if len(disks) == 0 {

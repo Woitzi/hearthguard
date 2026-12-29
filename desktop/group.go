@@ -150,6 +150,19 @@ func (a *app) groupActions(s *section, groupID string) {
 		run: func(ctx context.Context, id string, live func(string)) (string, error) {
 			return i18n.T("updated"), a.h.Update(ctx, id, live)
 		}})
+	var r *row
+	r = s.action("folder-sync", i18n.T("Back up all"), i18n.T("Save the home folders of all PCs every day"), func() {
+		a.popup(r, func(menu *qt.QMenu) {
+			a.targetMenu(menu, func(string) bool { return true }, func(target, name string) {
+				c, ok := a.child(groupID)
+				if ok && a.confirm(fmt.Sprintf(i18n.T("Back up all %d PCs of \"%s\" to \"%s\" every day?"), len(c.Devices), c.Name, name)) {
+					a.runGroup(c.Devices, groupAction{title: i18n.T("Back up all"), run: func(ctx context.Context, id string, _ func(string)) (string, error) {
+						return i18n.T("switched on, the first backup is running"), a.h.StartBackup(ctx, id, target)
+					}})
+				}
+			})
+		})
+	})
 	entry("system-reboot", i18n.T("Restart all"), i18n.T("Restart all %d PCs of \"%s\" in 5 minutes? The users are warned."), groupAction{
 		title: i18n.T("Restart all"), alone: true,
 		run: func(ctx context.Context, id string, _ func(string)) (string, error) {

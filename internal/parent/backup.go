@@ -1,0 +1,337 @@
+package parent
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Woitzi/hearthguard/internal/i18n"
+	"github.com/Woitzi/hearthguard/internal/remote"
+)
+
+// Backups: destinations that the PCs save the home folders to, each PC on its own.
+
+// BackupTarget is a server for backups. All PCs use the same login there; what they save is
+// encrypted with a key of their own.
+type BackupTarget struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Address  string `json:"address"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+	// PCs by device ID. They stay when a PC is removed: its backups are still there, and
+	// nobody can read them without the key.
+	PCs map[string]BackupPC `json:"pcs,omitempty"`
+}
+
+type BackupPC struct {
+	Name   string    `json:"name"`
+	Folder string    `json:"folder"` // on the server
+	Key    string    `json:"key"`
+	On     bool      `json:"on,omitempty"`
+	Since  time.Time `json:"since,omitzero"` // switched on
+}
+
+func (t BackupTarget) repo(id string) remote.Repo {
+	return remote.Repo{ID: t.ID, Address: t.Address, User: t.User, Password: t.Password, Folder: t.PCs[id].Folder, Key: t.PCs[id].Key}
+}
+
+// Recovery: everything needed to get at the backups without Hearthguard, with restic.
+func (t BackupTarget) Recovery() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, i18n.T("Server: %s\nUser: %s\nPassword: %s\n"), t.Address, t.User, t.Password)
+	for _, id := range slices.SortedFunc(maps.Keys(t.PCs), func(a, b string) int { return cmp.Compare(t.PCs[a].Name, t.PCs[b].Name) }) {
+		fmt.Fprintf(&b, i18n.T("\n%s\n  Folder: %s\n  Key: %s\n"), t.PCs[id].Name, t.User+"/"+t.PCs[id].Folder, t.PCs[id].Key)
+	}
+	return b.String()
+}
+
+// call with h.mu held
+func (h *Household) backupTarget(id string) *BackupTarget {
+	for _, t := range h.d.Backups {
+		if t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// FindBackupTarget finds a destination by ID or name.
+func (h *Household) FindBackupTarget(s string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.refresh()
+	return find(s, h.d.Backups, func(t *BackupTarget) (string, bool) { return t.ID, t.ID == s || strings.EqualFold(t.Name, s) })
+}
+
+// BackupTargets returns copies.
+func (h *Household) BackupTargets() []BackupTarget {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.refresh()
+	var out []BackupTarget
+	for _, t := range h.d.Backups {
+		c := *t
+		c.PCs = maps.Clone(t.PCs)
+		out = append(out, c)
+	}
+	return out
+}
+
+// SaveBackupTarget adds a destination (ID "") or changes one. PCs that use it already keep
+// the old data until the backup is switched on there again.
+func (h *Household) SaveBackupTarget(t BackupTarget) (string, error) {
+	address, err := remote.CheckBackupServer(t.Address)
+	if err != nil {
+		return "", err
+	}
+	t.Address, t.Name, t.User = address, cleanName(t.Name), strings.TrimSpace(t.User)
+	if t.Name == "" || t.User == "" || t.Password == "" || strings.ContainsAny(t.User, "/:") {
+		return "", errors.New(i18n.T("Name, user and password are needed."))
+	}
+	err = h.change(func() error {
+		for _, o := range h.d.Backups {
+			if o.ID != t.ID && strings.EqualFold(o.Name, t.Name) {
+				return fmt.Errorf(i18n.T("There is already a destination called \"%s\"."), t.Name)
+			}
+		}
+		if t.ID == "" {
+			t.ID, t.PCs = strings.ToLower(rand.Text()[:10]), nil
+			h.d.Backups = append(h.d.Backups, &t)
+			return nil
+		}
+		o := h.backupTarget(t.ID)
+		if o == nil {
+			return ErrNotFound
+		}
+		o.Name, o.Address, o.User, o.Password = t.Name, t.Address, t.User, t.Password
+		return nil
+	})
+	return t.ID, err
+}
+
+// RemoveBackupTarget forgets a destination that no PC uses any more, together with the keys.
+func (h *Household) RemoveBackupTarget(id string) error {
+	return h.change(func() error {
+		t := h.backupTarget(id)
+		if t == nil {
+			return ErrNotFound
+		}
+		for dev, pc := range t.PCs {
+			if pc.On && h.device(dev) != nil {
+				return fmt.Errorf(i18n.T("%s still saves its backups there. Please switch that off first."), pc.Name)
+			}
+		}
+		h.d.Backups = slices.DeleteFunc(h.d.Backups, func(t *BackupTarget) bool { return t.ID == id })
+		return nil
+	})
+}
+
+// StartBackup makes a PC save its home folders there every day and starts the first backup.
+func (h *Household) StartBackup(ctx context.Context, id, target string) error {
+	set := func(edit func(pc *BackupPC)) (repo remote.Repo, err error) {
+		err = h.change(func() error {
+			d, x := h.device(id), h.backupTarget(target)
+			if d == nil || x == nil {
+				return ErrNotFound
+			}
+			pc := x.PCs[id]
+			pc.Name = d.Name
+			edit(&pc)
+			if x.PCs == nil {
+				x.PCs = map[string]BackupPC{}
+			}
+			x.PCs[id] = pc
+			repo = x.repo(id)
+			return nil
+		})
+		return repo, err
+	}
+	// Stored before anything happens there: the key must not get lost, and if the connection
+	// breaks, the PC may be doing backups although there was an error.
+	was := false
+	repo, err := set(func(pc *BackupPC) {
+		if pc.Key == "" {
+			pc.Folder, pc.Key = id, rand.Text()
+		}
+		if was = pc.On; !was {
+			pc.On, pc.Since = true, h.Now().Round(0)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	err = h.on(id, func(pc remote.PC, pw string) error {
+		err := pc.StartBackup(ctx, pw, repo)
+		if err == nil || was {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
+		defer cancel()
+		states, stateErr := pc.Backups(ctx)
+		if stateErr == nil && !slices.ContainsFunc(states, func(s remote.BackupState) bool { return s.ID == target }) {
+			_, offErr := set(func(pc *BackupPC) { pc.On = false })
+			return cmp.Or(offErr, err)
+		}
+		return err
+	})
+	return err
+}
+
+// stopBackups: the PC leaves Hearthguard, so nobody could end its backups later.
+func (h *Household) stopBackups(ctx context.Context, id string) error {
+	h.mu.Lock()
+	h.refresh()
+	list := h.backupsOf(id, nil)
+	h.mu.Unlock()
+	for _, b := range list {
+		if err := h.StopBackup(ctx, id, b.Target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveBackups: a PC got a new ID. Call within change.
+func (h *Household) moveBackups(from, to string) {
+	for _, t := range h.d.Backups {
+		if pc, ok := t.PCs[from]; ok {
+			if t.PCs[to].Key == "" { // otherwise it has backups under both, no key may get lost
+				t.PCs[to] = pc
+				delete(t.PCs, from)
+			}
+		}
+	}
+}
+
+// StopBackup ends the daily backup; what is on the server stays there.
+func (h *Household) StopBackup(ctx context.Context, id, target string) error {
+	defer h.CheckSoon(id)
+	if err := h.on(id, func(pc remote.PC, pw string) error { return pc.StopBackup(ctx, pw, target) }); err != nil {
+		return err
+	}
+	return h.change(func() error {
+		if t := h.backupTarget(target); t != nil {
+			if pc, ok := t.PCs[id]; ok {
+				pc.On = false
+				t.PCs[id] = pc
+			}
+		}
+		return nil
+	})
+}
+
+func (h *Household) BackupNow(ctx context.Context, id, target string) error {
+	return h.on(id, func(pc remote.PC, pw string) error { return pc.BackupNow(ctx, pw, target) })
+}
+
+// Backup: a destination of a PC and how it is going there.
+type Backup struct {
+	Target string // ID
+	Name   string
+	Since  time.Time
+	remote.BackupState
+}
+
+// Backups asks a PC about its backups. One that is missing there has an empty state.
+func (h *Household) Backups(ctx context.Context, id string) (out []Backup, err error) {
+	var states []remote.BackupState
+	err = h.on(id, func(pc remote.PC, _ string) (err error) {
+		states, err = pc.Backups(ctx)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.backupsOf(id, states), nil
+}
+
+// call with h.mu held
+func (h *Household) backupsOf(id string, states []remote.BackupState) (out []Backup) {
+	for _, t := range h.d.Backups {
+		if pc := t.PCs[id]; pc.On {
+			b := Backup{Target: t.ID, Name: t.Name, Since: pc.Since}
+			if i := slices.IndexFunc(states, func(s remote.BackupState) bool { return s.ID == t.ID }); i >= 0 {
+				b.BackupState = states[i]
+			}
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+func (h *Household) findRepo(target, source string) (remote.Repo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.refresh()
+	t := h.backupTarget(target)
+	if t == nil || t.PCs[source].Key == "" {
+		return remote.Repo{}, ErrNotFound
+	}
+	return t.repo(source), nil
+}
+
+// Snapshots lists what the PC source has saved; the PC id fetches it. They differ if a new
+// PC takes over the files of an old one.
+func (h *Household) Snapshots(ctx context.Context, id, target, source string) (list []remote.Snapshot, err error) {
+	repo, err := h.findRepo(target, source)
+	if err != nil {
+		return nil, err
+	}
+	err = h.on(id, func(pc remote.PC, pw string) (err error) {
+		list, err = pc.Snapshots(ctx, pw, repo)
+		return err
+	})
+	return list, err
+}
+
+// Restore puts files of an account into a new folder in its home on the PC id and returns
+// that folder.
+func (h *Household) Restore(ctx context.Context, id, target, source, snapshot, account, file string) (folder string, err error) {
+	repo, err := h.findRepo(target, source)
+	if err != nil {
+		return "", err
+	}
+	err = h.on(id, func(pc remote.PC, pw string) (err error) {
+		folder, err = pc.Restore(ctx, pw, repo, snapshot, account, file)
+		return err
+	})
+	return folder, err
+}
+
+const (
+	backupOld = 3 * 24 * time.Hour
+	// after a longer time off, the PC first gets the chance to catch up on it
+	backupGrace = 3 * time.Hour
+	// but not forever, some are never on for that long
+	backupVeryOld = 14 * 24 * time.Hour
+)
+
+// backupWarnings: destinations without a successful backup for too long.
+func backupWarnings(old []Warning, backups []Backup, boot, now time.Time) (out []Warning) {
+	for _, b := range backups {
+		last := b.Since
+		if b.OK.After(last) {
+			last = b.OK
+		}
+		age := now.Sub(last)
+		if age < backupOld {
+			continue
+		}
+		w, known := findWarning(old, WarnBackup, b.Name, now)
+		if !known && now.Sub(boot) < backupGrace && age < backupVeryOld && !b.Tried.After(boot) {
+			continue
+		}
+		w.N = int(age / (24 * time.Hour))
+		out = append(out, w)
+	}
+	return out
+}

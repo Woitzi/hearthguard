@@ -34,7 +34,8 @@ var iconSVG []byte
 const (
 	title        = "Hearthguard"
 	syncInterval = 30 * time.Second
-	actionTime   = 2 * time.Minute // also long enough for setup (transferring the agent)
+	setupTime    = 10 * time.Minute // installs something there first
+	actionTime   = 2 * time.Minute  // also long enough for setup (transferring the agent)
 )
 
 // All fields are used only on the Qt main thread (background work reports back through
@@ -576,8 +577,11 @@ func (a *app) removeDevice(id, name string) {
 		return
 	}
 	a.do(i18n.T("Remove device"), func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, false) }, func(err error) {
-		if a.confirm(err.Error() + i18n.T("\n\nRemove it anyway? The managed PC then keeps enforcing the ") +
-			i18n.T("last rules until Hearthguard is uninstalled there.")) {
+		anyway := i18n.T("\n\nRemove it anyway? The managed PC then keeps enforcing the ") + i18n.T("last rules until Hearthguard is uninstalled there.")
+		if d, _, ok := a.find(id); ok && d.SSH {
+			anyway = "\n\n" + i18n.T("Remove it anyway? The PC then keeps saving its daily backups, with the password of the backup server.")
+		}
+		if a.confirm(err.Error() + anyway) {
 			a.do(i18n.T("Remove device"), func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, true) }, nil)
 		}
 	})
@@ -613,6 +617,13 @@ func (a *app) form(caption string, fill func(f *qt.QFormLayout)) bool {
 		fill(f)
 		lay.AddLayout(f.QLayout)
 	})
+}
+
+func formHint(f *qt.QFormLayout, text string) {
+	l := plainLabel()
+	l.SetStyleSheet(gray)
+	l.SetText(text)
+	f.AddRowWithWidget(l.QWidget)
 }
 
 func minutesBox(val int) *qt.QSpinBox {

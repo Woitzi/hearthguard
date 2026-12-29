@@ -175,10 +175,8 @@ func (p PC) elevate(ctx context.Context, password, helper, rule, script string) 
 func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15",
 		"-o", "StrictHostKeyChecking=accept-new", "-l", p.Admin}
-	if dir, err := os.UserCacheDir(); err == nil { // reuse the connection for 2 minutes
-		if dir = filepath.Join(dir, "hearthguard"); os.MkdirAll(dir, 0o700) == nil {
-			args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120", "-o", "ControlPath="+filepath.Join(dir, "ssh-%C"))
-		}
+	if path := controlPath(); path != "" { // reuse the connection for 2 minutes
+		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120", "-o", "ControlPath="+path)
 	}
 	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", p.Host, "sh -s")...)
 	cmd.Stdin = strings.NewReader(script)
@@ -194,6 +192,24 @@ func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 		err = nil
 	}
 	return out.String(), errb.String(), err
+}
+
+func controlPath() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	if dir = filepath.Join(dir, "hearthguard"); os.MkdirAll(dir, 0o700) != nil {
+		return ""
+	}
+	return filepath.Join(dir, "ssh-%C")
+}
+
+// hangUp ends the shared connection: it keeps the rights the key had when it was opened.
+func (p PC) hangUp(ctx context.Context) {
+	if path := controlPath(); p.Shell == nil && path != "" {
+		_ = exec.CommandContext(ctx, "ssh", "-O", "exit", "-o", "ControlPath="+path, "-l", p.Admin, "--", p.Host).Run() // there may be none
+	}
 }
 
 // lineWriter passes on complete lines.

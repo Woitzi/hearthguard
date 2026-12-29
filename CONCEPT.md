@@ -37,7 +37,7 @@ Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only 
 2. **Program profiles** ✔: a named list of programs per group (e.g. "Office standard"); Hearthguard shows what is missing on each PC and installs it. It never removes anything by itself.
 3. **Warnings** ✔: storage almost full, security updates waiting, restart overdue, service crashed, PC not seen for a long time.
 4. **User accounts** ✔: create, lock, reset the password. The account Hearthguard logs in with and the last admin account cannot be locked.
-5. **Backup with status:** back up the home folders; last successful backup, size and errors per PC; a warning if it is too old. Destination selectable per group: own NAS/server or cloud, also both at once **[fixed]**. **[proposal]** restic (encrypted, stores only changes) over SFTP, which a NAS, a server and e.g. the Hetzner Storage Box all offer; S3 later. It is only finished once restoring has been tested, too.
+5. **Backup with status:** back up the home folders; last successful backup, size and errors per PC; a warning if it is too old. Destination selectable per group: own NAS/server or cloud, also both at once **[fixed]**. **[proposal]** restic (encrypted, stores only changes) **[done]** to a server or NAS with rest-server, where the PCs cannot delete anything; the cloud (SFTP, e.g. the Hetzner Storage Box, then S3) and deleting old backups are next. It is only finished once restoring has been tested, too.
 
 ## Features
 

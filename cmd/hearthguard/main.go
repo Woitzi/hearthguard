@@ -46,6 +46,14 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard account-new DEVICE ACCOUNT [FULL-NAME] [admin]  create an account, the password is shown
   hearthguard account-lock DEVICE ACCOUNT | account-unlock DEVICE ACCOUNT  lock (logs out) or unlock
   hearthguard account-password DEVICE ACCOUNT  set a new password and show it
+  hearthguard backups                     show the backup destinations with the keys
+  hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
+  hearthguard backup-target-remove NAME   forget a destination and its keys
+  hearthguard backup DEVICE               show how the backups are going
+  hearthguard backup-on DEVICE TARGET | backup-off DEVICE TARGET  back up the home folders daily
+  hearthguard backup-now DEVICE TARGET    back up right away
+  hearthguard snapshots DEVICE TARGET     show the backups on the server
+  hearthguard restore DEVICE TARGET BACKUP|latest ACCOUNT [FILE]  into a new folder in the home folder
   hearthguard update-group GROUP          install updates on all PCs of a group
   hearthguard install-group GROUP PROGRAM-ID  install a program where it is missing
   hearthguard restart-group GROUP [MINUTES]   restart all PCs of a group (in 5 min)
@@ -85,6 +93,8 @@ var german = map[string]string{
 	"profile": "profiles", "profil-neu": "profile-new", "profil-loeschen": "profile-delete", "profil-dazu": "profile-add", "profil-weg": "profile-remove",
 	"gruppe-profil": "group-profile", "gruppe-pruefen": "check-group", "gruppe-ergaenzen": "complete-group",
 	"konten": "accounts", "konto-neu": "account-new", "konto-sperren": "account-lock", "konto-freigeben": "account-unlock", "konto-passwort": "account-password",
+	"sicherungen": "backups", "sicherungsziel": "backup-target", "sicherungsziel-weg": "backup-target-remove", "sicherung": "backup", "sicherung-an": "backup-on", "sicherung-aus": "backup-off",
+	"sicherung-jetzt": "backup-now", "sicherungsstaende": "snapshots", "wiederherstellen": "restore",
 	"verbinden": "connect", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
@@ -186,8 +196,11 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings"}, cmd) {
+	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "backup-on", "snapshots"}, cmd) {
 		limit = parent.LongAction
+	}
+	if cmd == "restore" {
+		limit = parent.RestoreTime
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer func() { cancel() }()
@@ -212,6 +225,13 @@ func run(cmdline []string) error {
 			return err
 		}
 		return fn(id)
+	}
+	backupTarget := func(i int) (string, error) {
+		name, err := a.at(i)
+		if err != nil {
+			return "", err
+		}
+		return h.FindBackupTarget(name)
 	}
 	withDevice := func(fn func(id string) error) error {
 		id, err := device(1)
@@ -564,6 +584,84 @@ func run(cmdline []string) error {
 			}
 			return err
 		})
+	case "backups":
+		for _, t := range h.BackupTargets() {
+			fmt.Printf("%s\n%s\n", t.Name, t.Recovery())
+		}
+		return nil
+	case "backup-target":
+		if len(a) < 4 {
+			return errors.New(i18n.T("NAME, ADDRESS and USER are needed"))
+		}
+		pw, err := readHidden(i18n.T("Password of the backup server: "))
+		if err != nil {
+			return err
+		}
+		_, err = h.SaveBackupTarget(parent.BackupTarget{Name: a[1], Address: a[2], User: a[3], Password: pw})
+		return err
+	case "backup-target-remove":
+		target, err := backupTarget(1)
+		if err != nil {
+			return err
+		}
+		return h.RemoveBackupTarget(target)
+	case "backup":
+		return withDevice(func(id string) error {
+			list, err := h.Backups(ctx, id)
+			for _, b := range list {
+				text, _ := view.Backup(b, h.Loc)
+				fmt.Printf("%s – %s\n", b.Name, text)
+			}
+			if err == nil && len(list) == 0 {
+				fmt.Println(i18n.T("No backup is set up."))
+			}
+			return err
+		})
+	case "backup-on", "backup-off", "backup-now", "snapshots", "restore":
+		return withDevice(func(id string) error {
+			target, err := backupTarget(2)
+			if err != nil {
+				return err
+			}
+			switch cmd {
+			case "backup-on":
+				return h.StartBackup(ctx, id, target)
+			case "backup-off":
+				return h.StopBackup(ctx, id, target)
+			case "backup-now":
+				return h.BackupNow(ctx, id, target)
+			}
+			if cmd == "snapshots" {
+				list, err := h.Snapshots(ctx, id, target, id)
+				for _, s := range list {
+					fmt.Println(s.ID[:8], s.Time.In(h.Loc).Format("2006-01-02 15:04"))
+				}
+				return err
+			}
+			which, err := a.at(3)
+			if err != nil {
+				return err
+			}
+			account, err := a.at(4)
+			if err != nil {
+				return err
+			}
+			if which == "latest" {
+				list, err := h.Snapshots(ctx, id, target, id)
+				if err != nil {
+					return err
+				}
+				if len(list) == 0 {
+					return errors.New(i18n.T("There is no backup yet."))
+				}
+				which = list[0].ID
+			}
+			folder, err := h.Restore(ctx, id, target, id, which, account, strings.Join(a[5:], " "))
+			if err == nil {
+				fmt.Println(folder)
+			}
+			return err
+		})
 	case "uninstall":
 		return withDevice(func(id string) error { return h.UninstallDevice(ctx, id) })
 	case "uninstall-all":
@@ -629,8 +727,17 @@ func forGroup(h *parent.Household, groupID string, action func(ctx context.Conte
 	return nil
 }
 
-// readPassword reads a password from the terminal without showing it.
+// readPassword asks for the password of an admin account.
 func readPassword(e *parent.PasswordError) (string, error) {
+	prompt := parent.PasswordNotice + "\n" + fmt.Sprintf(i18n.T("Password of %s on %s: "), e.Admin, e.Device)
+	if e.Wrong {
+		prompt = i18n.T("That password was refused.") + "\n" + prompt
+	}
+	return readHidden(prompt)
+}
+
+// readHidden reads a line from the terminal without showing it.
+func readHidden(prompt string) (string, error) {
 	stty := func(arg string) error {
 		c := exec.Command("stty", arg)
 		c.Stdin = os.Stdin
@@ -652,11 +759,7 @@ func readPassword(e *parent.PasswordError) (string, error) {
 		case <-done:
 		}
 	}()
-	if e.Wrong {
-		fmt.Fprintln(os.Stderr, i18n.T("That password was refused."))
-	}
-	fmt.Fprintln(os.Stderr, parent.PasswordNotice)
-	fmt.Fprintf(os.Stderr, i18n.T("Password of %s on %s: "), e.Admin, e.Device)
+	fmt.Fprint(os.Stderr, prompt)
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	fmt.Fprintln(os.Stderr)
 	return strings.TrimRight(line, "\r\n"), err

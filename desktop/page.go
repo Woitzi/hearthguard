@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ const (
 	secSettings
 	secInfo
 	secAccounts
+	secBackup
 	sections
 )
 
@@ -123,6 +125,7 @@ func (a *app) openPC(id string, section int) {
 	programs, loadPrograms := a.storeTab(p, d.Name)
 	updates, checkUpdates := a.updatesTab(p, d.Name)
 	accounts, loadAccounts := a.accountsTab(p)
+	backups, loadBackups := a.backupTab(p)
 	for _, w := range [sections]*qt.QWidget{
 		secHome:     home,
 		secCPU:      p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu),
@@ -133,6 +136,7 @@ func (a *app) openPC(id string, section int) {
 		secPrograms: titled(i18n.T("Programs"), programs),
 		secUpdates:  titled(i18n.T("Updates"), updates),
 		secAccounts: titled(i18n.T("User accounts"), accounts),
+		secBackup:   titled(i18n.T("Backup"), backups),
 		secSettings: titled(i18n.T("Settings"), a.settingsTab(d, c)),
 		secInfo: p.mon.overviewPage(func(section int) {
 			if section != secGPU || !p.usage.gpu.frame.IsHidden() { // graphics card without values
@@ -179,6 +183,8 @@ func (a *app) openPC(id string, section int) {
 			checkUpdates()
 		case secAccounts:
 			loadAccounts()
+		case secBackup:
+			loadBackups()
 		}
 	}
 	a.page = p
@@ -222,6 +228,7 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 	open(s, secPrograms, "system-software-install", i18n.T("Programs"), i18n.T("Search, install and remove programs on this PC"))
 	open(s, secUpdates, "system-software-update", i18n.T("Updates"), i18n.T("Check for updates and install them"))
 	open(s, secAccounts, "system-users", i18n.T("User accounts"), i18n.T("Create and lock accounts, set a new password"))
+	open(s, secBackup, "folder-sync", i18n.T("Backup"), i18n.T("Save the home folders every day and restore them"))
 	p.usage = a.usageTiles(page, id, func(section int) { p.open(section) })
 
 	p.power = newSection(page, i18n.T("Power"), "")
@@ -307,6 +314,40 @@ func newScroll() *qt.QScrollArea {
 	s.SetWidgetResizable(true)
 	s.SetFrameShape(qt.QFrame__NoFrame)
 	return s
+}
+
+// loadedTab is a section whose rows are read from the PC every time it opens (or by reload).
+func (a *app) loadedTab(p *pcPage, what string, load func(ctx context.Context) (fill func(page *qt.QVBoxLayout, reload func()), err error)) (*qt.QWidget, func()) {
+	area := newScroll()
+	show := func(fill func(page *qt.QVBoxLayout)) {
+		content, page := newPage()
+		fill(page)
+		page.AddStretch()
+		area.SetWidget(content) // deletes the old one
+	}
+	idle := whenIdle(area.QObject, func() bool { return !p.closed })
+	var reload func()
+	read := func() {
+		show(func(page *qt.QVBoxLayout) { newSection(page, "", "").add("", i18n.T("Loading …"), "") })
+		var fill func(*qt.QVBoxLayout, func())
+		a.run(what, actionTime, func(ctx context.Context) (err error) {
+			fill, err = load(ctx)
+			return err
+		}, func(err error) {
+			a.status("", 0)
+			idle(func() {
+				show(func(page *qt.QVBoxLayout) {
+					if err != nil {
+						newSection(page, "", "").add("dialog-error", err.Error(), "")
+						return
+					}
+					fill(page, reload)
+				})
+			})
+		})
+	}
+	reload = func() { idle(read) }
+	return area.QWidget, reload
 }
 
 // ── Updates ──
@@ -516,13 +557,14 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 // section, optionally HEARTHGUARD_SCREENSHOT_PC = name); true = give it time to load.
 func (a *app) testPage() bool {
 	section, name := os.Getenv("HEARTHGUARD_SCREENSHOT_TAB"), os.Getenv("HEARTHGUARD_SCREENSHOT_PC")
-	if len(section) != 1 {
+	n, err := strconv.Atoi(section)
+	if err != nil || n < 0 || n >= sections {
 		return false
 	}
 	for _, c := range a.prev {
 		for _, d := range c.Devices {
 			if name == "" || d.Name == name {
-				a.openPC(d.ID, int(section[0]-'0'))
+				a.openPC(d.ID, n)
 				return true
 			}
 		}
