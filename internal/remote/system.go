@@ -171,8 +171,8 @@ type LiveDisk struct {
 // in memory, but that alone is not enough: installed atomic systems have one as well.
 const onlyLive = `is_live() {
   [ "$(findmnt -nro FSTYPE / | tail -n 1)" = overlay ] && [ ! -e /run/ostree-booted ] && [ ! -e /run/.containerenv ] && [ ! -e /.dockerenv ] || return 1
-  # Ubuntu, Debian, Fedora
-  [ -d /run/casper ] || [ -d /run/live ] || [ -d /run/initramfs/live ] || grep -qE '(^| )(boot=(casper|live)|rd\.live\.image)( |$)' /proc/cmdline
+  # Ubuntu, Debian, Fedora; Ubuntu 26.04.1 only shows it by the name of its overlay
+  [ "$(findmnt -nro SOURCE / | tail -n 1)" = /cow ] || [ -d /run/casper ] || [ -d /run/live ] || [ -d /run/initramfs/live ] || grep -qE '(^| )(boot=(casper|live)|rd\.live\.image)( |$)' /proc/cmdline
 }
 is_live || { echo @sys-live >&2; exit 1; }
 [ -d /sys/firmware/efi ] || { echo @sys-live-efi >&2; exit 1; }

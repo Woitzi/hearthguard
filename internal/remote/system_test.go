@@ -38,6 +38,16 @@ func TestRestoreOnlyLive(t *testing.T) {
 	if err == nil || strings.TrimSpace(string(out)) != "@sys-live" {
 		t.Error(string(out), err)
 	}
+	// Ubuntu 26.04.1: neither /run/casper nor boot=casper, but its overlay is /cow
+	is, _, _ := strings.Cut(onlyLive, "is_live ||")
+	for source, want := range map[string]string{"/cow": "live", "overlay": "no"} {
+		// the checks for a container are left out, so that the test also runs in one
+		sh := "findmnt() { case $2 in FSTYPE) echo overlay ;; *) echo " + source + " ;; esac; }\ngrep() { return 1; }\n" +
+			strings.NewReplacer("/run/.containerenv", "/nonexistent", "/.dockerenv", "/nonexistent", "/run/ostree-booted", "/nonexistent").Replace(is) + "is_live && echo live || echo no"
+		if out, err := exec.Command("sh", "-c", sh).CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != want {
+			t.Error(source, string(out), err)
+		}
+	}
 	if err := (PC{}).RestoreSystem(t.Context(), "", Repo{}, "12345678", LiveDisk{Path: "/dev/sda; true"}); err == nil {
 		t.Error("strange disk")
 	}
