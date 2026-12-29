@@ -83,6 +83,18 @@ func (h *Household) StorageBox(ctx context.Context, target string) (StorageBox, 
 	return StorageBox{box, list}, err
 }
 
+var umlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss")
+
+// boxName replaces what Hetzner does not allow in the name of a snapshot.
+func boxName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_,:<>+#!()[]{} ", r) {
+			return r
+		}
+		return '-'
+	}, umlauts.Replace(name))
+}
+
 func (h *Household) CreateBoxSnapshot(ctx context.Context, target, name string) error {
 	name, err := remote.CheckBackupName(name)
 	if err != nil {
@@ -92,7 +104,7 @@ func (h *Household) CreateBoxSnapshot(ctx context.Context, target, name string) 
 	if err != nil {
 		return err
 	}
-	return c.Create(ctx, box.ID, name)
+	return c.Create(ctx, box.ID, boxName(name))
 }
 
 func (h *Household) DeleteBoxSnapshot(ctx context.Context, target string, snapshot int64) error {

@@ -355,8 +355,18 @@ func (h *Household) Updates(ctx context.Context, id string) (u remote.Updates, e
 // Update installs all updates; live receives the output while it runs (may be nil).
 func (h *Household) Update(ctx context.Context, id string, live func(line string)) error {
 	defer h.CheckSoon(id)
+	h.mu.Lock()
+	h.refresh()
+	d := h.device(id)
+	snap := d != nil && d.SnapBefore
+	h.mu.Unlock()
 	return h.on(id, func(pc remote.PC, pw string) error {
 		pc.Live = live
+		if snap {
+			if err := pc.CreateSystemSnapshot(ctx, pw, remote.SnapshotAuto, i18n.T("before an update")); err != nil {
+				return fmt.Errorf(i18n.T("Nothing was updated, because the snapshot before it failed: %w"), err)
+			}
+		}
 		return pc.Update(ctx, pw)
 	})
 }

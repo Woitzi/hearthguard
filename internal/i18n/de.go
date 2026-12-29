@@ -72,6 +72,9 @@ var de = map[string]string{
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
   hearthguard backup-target-remove NAME   forget a destination and its keys
+  hearthguard system-snapshots DEVICE     show the snapshots of the system (btrfs only)
+  hearthguard system-snapshot DEVICE [NAME] | system-snapshot-delete DEVICE ID  make or delete one
+  hearthguard system-back DEVICE ID       go back to a snapshot and restart
   hearthguard box-token TARGET            enter the API token of Hetzner, for snapshots of a Storage Box
   hearthguard box-snapshots TARGET | box-snapshot TARGET [NAME]  show the snapshots or make one
   hearthguard backup DEVICE               show how the backups are going
@@ -126,6 +129,9 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard sicherungsziel NAME ADRESSE BENUTZER  Ziel anlegen, fragt nach dem Passwort
       [sftp|nextcloud|s3 ORDNER]          S3: BUCKET/ORDNER; SFTP ohne Passwort: mit SSH-Schlüssel
   hearthguard sicherungsziel-weg NAME     Ziel samt Schlüsseln vergessen
+  hearthguard system-snapshots-zeigen GERÄT  Snapshots des Systems zeigen (nur mit btrfs)
+  hearthguard system-snapshot-neu GERÄT [NAME] | system-snapshot-weg GERÄT ID  anlegen oder löschen
+  hearthguard system-zurueck GERÄT ID     zu einem Snapshot zurückkehren und neu starten
   hearthguard box-schluessel ZIEL         API-Token von Hetzner eingeben, für Snapshots einer Storage Box
   hearthguard box-snapshots-zeigen ZIEL | box-snapshot-neu ZIEL [NAME]  Snapshots zeigen oder anlegen
   hearthguard sicherung GERÄT             zeigen, wie es um die Sicherungen steht
@@ -866,8 +872,36 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Delete the snapshot \"%s\"? The backups themselves stay.":         "Den Snapshot „%s“ löschen? Die Sicherungen selbst bleiben.",
 	"Delete snapshot":                "Snapshot löschen",
 	"Snapshots of the Storage Box …": "Snapshots der Storage Box …",
-	"No backup is set up.":           "Keine Sicherung eingerichtet.",
-	"Backup":                         "Sicherung",
+	"This PC keeps the previous version of its system by itself. To go back to it, enter \"rpm-ostree rollback\" in the console and restart.": "Dieser PC hebt die vorige Version seines Systems von selbst auf. Zurück geht es, wenn Sie in der Konsole „rpm-ostree rollback“ eingeben und neu starten.",
+	"Snapshots need the file system btrfs. This PC uses a different one.":                                                                     "Snapshots brauchen das Dateisystem btrfs. Dieser PC nutzt ein anderes.",
+	"The package btrfs-progs is missing on this PC.":                                                                                          "Auf diesem PC fehlt das Paket btrfs-progs.",
+	"The disk of this PC is set up in a way that Hearthguard does not support, e.g. with snapshots of its own (snapper).":                     "Die Festplatte dieses PCs ist so eingerichtet, dass Hearthguard es nicht unterstützt, z. B. mit eigenen Snapshots (snapper).",
+	"On this PC the home folders belong to the system. Going back would also undo all documents, so there are no snapshots here.":             "Auf diesem PC gehören die Benutzerordner zum System. Beim Zurückkehren gingen auch alle Dokumente zurück, deshalb gibt es hier keine Snapshots.",
+	"The PC has gone back to a snapshot. Please restart it first.":                                                                            "Der PC ist zu einem Snapshot zurückgekehrt. Bitte zuerst neu starten.",
+	"There is no kernel left that fits this snapshot, the PC would not start properly. Nothing was changed.":                                  "Es gibt keinen Kernel mehr, der zu diesem Snapshot passt, der PC würde nicht richtig starten. Es wurde nichts geändert.",
+	"Some data of this PC is stored in a way that going back would lose it, e.g. of Docker or virtual machines. Nothing was changed.":         "Einige Daten dieses PCs sind so abgelegt, dass sie beim Zurückkehren verloren gingen, z. B. von Docker oder virtuellen Maschinen. Es wurde nichts geändert.",
+	"This snapshot no longer exists.": "Diesen Snapshot gibt es nicht mehr.",
+	"before an update":                "vor einem Update",
+	"Nothing was updated, because the snapshot before it failed: %w": "Es wurde nichts aktualisiert, weil der Snapshot davor nicht geklappt hat: %w",
+	"before going back":       "vor dem Zurückkehren",
+	"made by hand":            "von Hand angelegt",
+	"System snapshots":        "System-Snapshots",
+	"Not possible on this PC": "Auf diesem PC nicht möglich",
+	"A snapshot keeps the system as it is now: programs, their settings and data outside the home folders, e.g. databases. If an update goes wrong, the PC can go back to it. It is on the same disk, so it does not replace a backup.": "Ein Snapshot hält das System so fest, wie es jetzt ist: Programme, deren Einstellungen und Daten außerhalb der Benutzerordner, z. B. Datenbanken. Geht ein Update schief, kann der PC dorthin zurück. Er liegt auf derselben Festplatte und ersetzt deshalb keine Sicherung.",
+	"Before every update": "Vor jedem Update",
+	"If Hearthguard installs it. The last 5 of these are kept.": "Wenn Hearthguard es installiert. Die letzten 5 davon bleiben erhalten.",
+	"Snapshots":       "Snapshots",
+	"Go back to it …": "Dorthin zurückkehren …",
+	"Put the system back to the state of %s? The PC restarts right away, unsaved work is lost. The home folders stay as they are; programs, settings and data outside of them, e.g. databases, go back. User accounts and their passwords stay as they are now. The present state is kept as a snapshot.": "Das System auf den Stand vom %s zurücksetzen? Der PC startet sofort neu, nicht Gespeichertes geht verloren. Die Benutzerordner bleiben, wie sie sind; Programme, Einstellungen und Daten außerhalb davon, z. B. Datenbanken, gehen zurück. Benutzerkonten und ihre Passwörter bleiben, wie sie jetzt sind. Der jetzige Stand bleibt als Snapshot erhalten.",
+	"Go back to a snapshot":                                                                                                    "Zu einem Snapshot zurückkehren",
+	"The PC is restarting with the old state.":                                                                                 "Der PC startet mit dem alten Stand neu.",
+	"Delete the snapshot of %s? The PC can then no longer go back to it.":                                                      "Den Snapshot vom %s löschen? Der PC kann dann nicht mehr dorthin zurück.",
+	"Go back if an update goes wrong":                                                                                          "Zurückkehren, wenn ein Update schiefgeht",
+	"Going back failed, e.g. because the disk is full. The system was not changed.":                                            "Das Zurückkehren hat nicht geklappt, z. B. weil die Festplatte voll ist. Am System wurde nichts geändert.",
+	"Updates or programs are being installed on this PC. Please wait until that is finished.":                                  "Auf diesem PC werden gerade Updates oder Programme installiert. Bitte warten, bis das fertig ist.",
+	"The backup server refused the connection. Please check the user, the password or key, and whether SFTP is allowed there.": "Der Backup-Server hat die Verbindung abgelehnt. Bitte Benutzer, Passwort oder Schlüssel prüfen und ob SFTP dort erlaubt ist.",
+	"No backup is set up.": "Keine Sicherung eingerichtet.",
+	"Backup":               "Sicherung",
 	"Save the home folders every day and restore them": "Benutzerordner täglich sichern und wiederherstellen",
 	"Back up all": "Alle sichern",
 	"Save the home folders of all PCs every day":        "Die Benutzerordner aller PCs täglich sichern",

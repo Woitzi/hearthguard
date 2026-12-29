@@ -35,7 +35,7 @@ prepare
 named=` + backupDir + `/$1/name
 mkdir -p ` + backupState + `; chmod 755 ` + backupState + `
 errors=$(mktemp) || exit 1
-trap 'rm -f "$errors"' EXIT
+trap 'rm -f "$errors" "$log"' EXIT
 # What lies directly in /home, and every home folder, one by one: restic stays on the file
 # systems it is given, and a home folder may be one of its own. Other mounts are left out.
 base=$(readlink -f /home); dev=$(stat -c %d "$base"); set --
@@ -159,7 +159,7 @@ func plainError(text string) string {
 		{"@no-restic", i18n.T("restic, the program for the backup, could not be downloaded")},
 		{"@no-rclone", i18n.T("rclone, the program for the connection to Nextcloud, could not be downloaded")},
 		{"@no-ssh", i18n.T("the program ssh is missing on this PC and could not be installed")},
-		{"HOST IDENTIFICATION HAS CHANGED", i18n.T("The backup server has a different key than before. If that is intended, delete /var/cache/hearthguard-backup/known_hosts on the PC.")},
+		{"Host key verification failed", i18n.T("The backup server has a different key than before. If that is intended, delete /var/cache/hearthguard-backup/known_hosts on the PC.")},
 		{"Permission denied (", i18n.T("The backup server refused the user or the password.")}, // of ssh
 		{"NoSuchBucket", i18n.T("This bucket does not exist.")},
 		{"InvalidAccessKeyId", i18n.T("The backup server refused the user or the password.")},
@@ -172,6 +172,10 @@ func plainError(text string) string {
 		{"connection refused", i18n.T("The backup server does not answer at this address.")},
 		{"Could not resolve hostname", i18n.T("The backup server does not answer at this address.")},
 		{"no such host", i18n.T("The backup server does not answer at this address.")},
+		{"Connection refused", i18n.T("The backup server does not answer at this address.")},
+		{"Connection timed out", i18n.T("The backup server does not answer at this address.")},
+		{"No route to host", i18n.T("The backup server does not answer at this address.")},
+		{"unable to start the sftp session", i18n.T("The backup server refused the connection. Please check the user, the password or key, and whether SFTP is allowed there.")},
 	} {
 		if strings.Contains(text, x[0]) {
 			return x[1]

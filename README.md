@@ -16,6 +16,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#warnings">Warnings</a> ·
   <a href="#backup">Backup</a> ·
+  <a href="#system-snapshots">Snapshots</a> ·
   <a href="#user-accounts">User accounts</a> ·
   <a href="#groups-and-program-profiles">Groups</a> ·
   <a href="CONCEPT.md">Concept and roadmap</a> ·
@@ -52,6 +53,7 @@
 | ⬆️ **Updates** | See what is new, then install it with a progress bar and a live log – for rpm-ostree, dnf, apt, Flatpak and Snap |
 | ⚠️ **Warnings** | Storage almost full, security updates waiting, restart overdue, service crashed, backup missing, PC not seen for long |
 | 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS, a Hetzner Storage Box (SFTP), Nextcloud or S3; with status and restore |
+| 📸 **System snapshots** | Keep the system before an update and go back if it goes wrong (btrfs, e.g. Fedora) |
 | 👤 **User accounts** | Create and lock accounts, set a new password |
 | 🏢 **Groups** | Update, back up, restart or shut down all PCs of a group; program profiles say what every PC should have |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
@@ -231,6 +233,21 @@ restic -r REPOSITORY restore latest --target ./restored
 
 **Limits so far:** old backups are not deleted yet, so the space needed grows with the changes. With `http://` the server's password
 crosses the network unencrypted; outside your own network use `https://`.
+
+## System snapshots
+
+Page of a PC → *System snapshots*. A snapshot keeps the system as it is: programs, their settings and data outside the home folders. If an update goes wrong,
+*Go back to it …* restarts the PC with the old state. The home folders stay as they are, and the present state is kept as a snapshot as well, so you can also return.
+
+- **By hand**, with a name if you like, or automatically **before every update** that Hearthguard installs (the last 5 are kept).
+- **Only with the file system btrfs**, the default on Fedora. Debian and Ubuntu normally use ext4, where it does not work; Hearthguard then says so.
+- **Bazzite and other atomic systems** keep the previous version by themselves: `rpm-ostree rollback` in the console, then restart.
+- Going back is refused if the PC would not start properly afterwards (no matching kernel left) or if data would be lost (Docker with btrfs, virtual machines).
+- Data outside the home folders, e.g. of databases, goes back as well, and so does a backup set up in Hearthguard after the snapshot: switch it on again.
+- User accounts, passwords and locks stay as they are now, so nobody who was locked out gets back in.
+- A snapshot is on the same disk. **It does not replace a backup.**
+
+Newer than version 0.11.0.
 
 ## User accounts
 
@@ -441,6 +458,7 @@ hearthguard accounts office-pc           # also account-new, account-lock, accou
 hearthguard backup-target NAS http://192.168.1.10:8000 hearthguard   # add a destination
 hearthguard backup-on office-pc NAS      # back up daily; "backup office-pc" shows how it is going
 hearthguard backup-target Box u12345.your-storagebox.de u12345 sftp hearthguard   # also nextcloud, s3
+hearthguard system-snapshots office-pc   # also system-snapshot DEVICE [NAME], system-back DEVICE ID
 hearthguard box-snapshots Box            # also box-token Box, box-snapshot Box NAME
 hearthguard backup-now office-pc NAS before the move   # with a name
 hearthguard restore office-pc NAS latest anna Documents/Letter.odt   # get back one file

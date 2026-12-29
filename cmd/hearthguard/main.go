@@ -50,6 +50,9 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
   hearthguard backup-target-remove NAME   forget a destination and its keys
+  hearthguard system-snapshots DEVICE     show the snapshots of the system (btrfs only)
+  hearthguard system-snapshot DEVICE [NAME] | system-snapshot-delete DEVICE ID  make or delete one
+  hearthguard system-back DEVICE ID       go back to a snapshot and restart
   hearthguard box-token TARGET            enter the API token of Hetzner, for snapshots of a Storage Box
   hearthguard box-snapshots TARGET | box-snapshot TARGET [NAME]  show the snapshots or make one
   hearthguard backup DEVICE               show how the backups are going
@@ -98,6 +101,7 @@ var german = map[string]string{
 	"konten": "accounts", "konto-neu": "account-new", "konto-sperren": "account-lock", "konto-freigeben": "account-unlock", "konto-passwort": "account-password",
 	"sicherungen": "backups", "sicherungsziel": "backup-target", "sicherungsziel-weg": "backup-target-remove", "sicherung": "backup", "sicherung-an": "backup-on", "sicherung-aus": "backup-off",
 	"sicherung-jetzt": "backup-now", "sicherungsstaende": "snapshots", "wiederherstellen": "restore",
+	"system-snapshots-zeigen": "system-snapshots", "system-snapshot-neu": "system-snapshot", "system-snapshot-weg": "system-snapshot-delete", "system-zurueck": "system-back",
 	"box-schluessel": "box-token", "box-snapshots-zeigen": "box-snapshots", "box-snapshot-neu": "box-snapshot",
 	"verbinden": "connect", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
@@ -200,7 +204,8 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "backup-on", "snapshots"}, cmd) {
+	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "backup-on", "snapshots",
+		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot"}, cmd) {
 		limit = parent.LongAction
 	}
 	if cmd == "restore" {
@@ -622,6 +627,31 @@ func run(cmdline []string) error {
 			return err
 		}
 		return h.RemoveBackupTarget(target)
+	case "system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back":
+		return withDevice(func(id string) error {
+			switch cmd {
+			case "system-snapshot":
+				return h.CreateSystemSnapshot(ctx, id, strings.Join(a[2:], " "))
+			case "system-snapshots":
+				list, why, err := h.SystemSnapshots(ctx, id)
+				if why != "" {
+					return errors.New(why)
+				}
+				for _, s := range list {
+					when, sub := view.SystemSnapshot(s, h.Loc)
+					fmt.Println(s.ID, when, sub)
+				}
+				return err
+			}
+			snapshot, err := a.at(2)
+			if err != nil {
+				return err
+			}
+			if cmd == "system-back" {
+				return h.RollBack(ctx, id, snapshot)
+			}
+			return h.DeleteSystemSnapshot(ctx, id, snapshot)
+		})
 	case "box-token", "box-snapshots", "box-snapshot":
 		target, err := backupTarget(1)
 		if err != nil {

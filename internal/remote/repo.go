@@ -221,10 +221,12 @@ find_tools() {
   rclone=$(command -v rclone) || rclone=` + rcloneOwn + `
 }
 find_tools
+log=$XDG_CACHE_HOME/ssh-$$
 put() { cat > "$1.$$" && chmod "$2" "$1.$$" && mv "$1.$$" "$1"; }
 prepare() {
   case $HG_TOOL in
-  ssh)
+  ssh) # restic sometimes loses what ssh says, so ssh writes it to a file
+    HG_OPTION="sftp.command=ssh -E $log ${HG_OPTION#sftp.command=ssh }"
     if [ -n "$HG_SSH_KEY" ]; then printf '%s\n' "$HG_SSH_KEY" | put "$XDG_CACHE_HOME/key-$HG_ID" 600; else rm -f "$XDG_CACHE_HOME/key-$HG_ID"; fi
     [ -z "$SSH_ASKPASS" ] || printf '#!/bin/sh\nprintf "%%s\\n" "$HG_SSH_PASSWORD"\n' | put "$SSH_ASKPASS" 700 ;;
   rclone)
@@ -232,7 +234,8 @@ prepare() {
     RCLONE_CONFIG_HG_PASS=$(printf %s "$HG_PASS" | "$rclone" obscure -); export RCLONE_CONFIG_HG_PASS ;;
   esac
 }
-rs() { "$restic" ${HG_OPTION:+-o "$HG_OPTION"} "$@"; }
+said() { r=$?; [ $r = 0 ] || [ ! -s "$log" ] || cat "$log" >&2; rm -f "$log"; return $r; }
+rs() { "$restic" ${HG_OPTION:+-o "$HG_OPTION"} "$@"; said; }
 `
 
 // useRestic: every script below gets the settings as the first line of its input.
@@ -240,9 +243,9 @@ var useRestic = findRestic + `IFS= read -r conf
 set -a; eval "$(printf '%s' "$conf" | base64 -d)"; set +a
 # newer versions of restic keep trying for a quarter of an hour, but somebody is waiting here
 exec 3>&2
-soon() { timeout 45 "$restic" ${HG_OPTION:+-o "$HG_OPTION"} "$@"; r=$?; [ $r != 124 ] || { echo @timeout >&3; exit 1; }; return $r; }
+soon() { timeout 45 "$restic" ${HG_OPTION:+-o "$HG_OPTION"} "$@"; said; r=$?; [ $r != 124 ] || { echo @timeout >&3; exit 1; }; return $r; }
 # a PC that only looks at the backups of another one does not keep the key for the server
-forget() { [ -e "` + backupDir + `/$HG_ID/env" ] || rm -f "$XDG_CACHE_HOME/key-$HG_ID"; }
+forget() { rm -f "$log"; [ -e "` + backupDir + `/$HG_ID/env" ] || rm -f "$XDG_CACHE_HOME/key-$HG_ID"; }
 trap forget EXIT
 trap 'exit 1' HUP INT TERM
 ` + installTools + `prepare

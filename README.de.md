@@ -16,6 +16,7 @@
   <a href="#schnellstart">Schnellstart</a> ·
   <a href="#warnungen">Warnungen</a> ·
   <a href="#sicherung-backup">Sicherung</a> ·
+  <a href="#system-snapshots">Snapshots</a> ·
   <a href="#benutzerkonten">Benutzerkonten</a> ·
   <a href="#gruppen-und-programmprofile">Gruppen</a> ·
   <a href="KONZEPT.md">Konzept und Fahrplan</a> ·
@@ -52,6 +53,7 @@
 | ⬆️ **Updates** | Sehen, was neu ist, und mit Fortschrittsbalken und laufendem Protokoll installieren – für rpm-ostree, dnf, apt, Flatpak und Snap |
 | ⚠️ **Warnungen** | Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, Sicherung fehlt, PC lange nicht gesehen |
 | 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS, eine Hetzner Storage Box (SFTP), Nextcloud oder S3; mit Status und Wiederherstellen |
+| 📸 **System-Snapshots** | Das System vor einem Update festhalten und zurückkehren, wenn es schiefgeht (btrfs, z. B. Fedora) |
 | 👤 **Benutzerkonten** | Konten anlegen und sperren, neues Passwort setzen |
 | 🏢 **Gruppen** | Alle PCs einer Gruppe aktualisieren, sichern, neu starten oder ausschalten; Programmprofile legen fest, was jeder PC haben soll |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
@@ -231,6 +233,22 @@ restic -r REPOSITORY restore latest --target ./wiederhergestellt
 
 **Bisherige Grenzen:** Alte Sicherungen werden noch nicht gelöscht, der Platzbedarf wächst also mit den Änderungen. Mit `http://` geht das
 Passwort des Servers unverschlüsselt durchs Netz; außerhalb des eigenen Netzes `https://` verwenden.
+
+## System-Snapshots
+
+Seite eines PCs → *System-Snapshots*. Ein Snapshot hält das System so fest, wie es ist: Programme, deren Einstellungen und Daten außerhalb der Benutzerordner.
+Geht ein Update schief, startet *Dorthin zurückkehren …* den PC mit dem alten Stand neu. Die Benutzerordner bleiben, wie sie sind, und auch der jetzige Stand
+bleibt als Snapshot erhalten, Sie können also wieder vor.
+
+- **Von Hand**, auf Wunsch mit Namen, oder automatisch **vor jedem Update**, das Hearthguard installiert (die letzten 5 bleiben).
+- **Nur mit dem Dateisystem btrfs**, dem Standard bei Fedora. Debian und Ubuntu nutzen normalerweise ext4, dort geht es nicht; Hearthguard sagt das dann.
+- **Bazzite und andere Atomic-Systeme** heben die vorige Version von selbst auf: in der Konsole `rpm-ostree rollback`, dann neu starten.
+- Hearthguard lehnt das Zurückkehren ab, wenn der PC danach nicht richtig starten würde (kein passender Kernel mehr da) oder Daten verloren gingen (Docker mit btrfs, virtuelle Maschinen).
+- Auch Daten außerhalb der Benutzerordner, z. B. von Datenbanken, gehen zurück, ebenso eine Sicherung, die erst nach dem Snapshot in Hearthguard eingerichtet wurde: dann neu einschalten.
+- Benutzerkonten, Passwörter und Sperren bleiben, wie sie jetzt sind. Wer gesperrt wurde, kommt also nicht wieder hinein.
+- Ein Snapshot liegt auf derselben Festplatte. **Er ersetzt keine Sicherung.**
+
+Neuer als Version 0.11.0.
 
 ## Benutzerkonten
 
@@ -443,6 +461,7 @@ hearthguard konten buero-pc              # auch konto-neu, konto-sperren, konto-
 hearthguard sicherungsziel NAS http://192.168.1.10:8000 hearthguard   # Ziel anlegen
 hearthguard sicherung-an buero-pc NAS    # täglich sichern; „sicherung buero-pc“ zeigt den Stand
 hearthguard sicherungsziel Box u12345.your-storagebox.de u12345 sftp hearthguard   # auch nextcloud, s3
+hearthguard system-snapshots-zeigen buero-pc   # auch system-snapshot-neu GERÄT [NAME], system-zurueck GERÄT ID
 hearthguard box-snapshots-zeigen Box     # auch box-schluessel Box, box-snapshot-neu Box NAME
 hearthguard sicherung-jetzt buero-pc NAS vor dem Umzug   # mit Namen
 hearthguard wiederherstellen buero-pc NAS latest anna Dokumente/Brief.odt   # eine Datei zurückholen

@@ -33,6 +33,7 @@ const (
 	secInfo
 	secAccounts
 	secBackup
+	secSnapshots
 	sections
 )
 
@@ -126,18 +127,20 @@ func (a *app) openPC(id string, section int) {
 	updates, checkUpdates := a.updatesTab(p, d.Name)
 	accounts, loadAccounts := a.accountsTab(p)
 	backups, loadBackups := a.backupTab(p)
+	snapshots, loadSnapshots := a.snapshotTab(p)
 	for _, w := range [sections]*qt.QWidget{
-		secHome:     home,
-		secCPU:      p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu),
-		secMemory:   p.mon.memoryPage(),
-		secGPU:      p.mon.resource(secGPU, i18n.T("Graphics card"), nil, p.mon.gpu, p.mon.vram),
-		secStorage:  p.mon.storagePage(),
-		secNetwork:  p.mon.resource(secNetwork, i18n.T("Network"), nil, p.mon.net),
-		secPrograms: titled(i18n.T("Programs"), programs),
-		secUpdates:  titled(i18n.T("Updates"), updates),
-		secAccounts: titled(i18n.T("User accounts"), accounts),
-		secBackup:   titled(i18n.T("Backup"), backups),
-		secSettings: titled(i18n.T("Settings"), a.settingsTab(d, c)),
+		secHome:      home,
+		secCPU:       p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu),
+		secMemory:    p.mon.memoryPage(),
+		secGPU:       p.mon.resource(secGPU, i18n.T("Graphics card"), nil, p.mon.gpu, p.mon.vram),
+		secStorage:   p.mon.storagePage(),
+		secNetwork:   p.mon.resource(secNetwork, i18n.T("Network"), nil, p.mon.net),
+		secPrograms:  titled(i18n.T("Programs"), programs),
+		secUpdates:   titled(i18n.T("Updates"), updates),
+		secAccounts:  titled(i18n.T("User accounts"), accounts),
+		secBackup:    titled(i18n.T("Backup"), backups),
+		secSnapshots: titled(i18n.T("System snapshots"), snapshots),
+		secSettings:  titled(i18n.T("Settings"), a.settingsTab(d, c)),
 		secInfo: p.mon.overviewPage(func(section int) {
 			if section != secGPU || !p.usage.gpu.frame.IsHidden() { // graphics card without values
 				p.open(section)
@@ -185,6 +188,8 @@ func (a *app) openPC(id string, section int) {
 			loadAccounts()
 		case secBackup:
 			loadBackups()
+		case secSnapshots:
+			loadSnapshots()
 		}
 	}
 	a.page = p
@@ -229,6 +234,7 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 	open(s, secUpdates, "system-software-update", i18n.T("Updates"), i18n.T("Check for updates and install them"))
 	open(s, secAccounts, "system-users", i18n.T("User accounts"), i18n.T("Create and lock accounts, set a new password"))
 	open(s, secBackup, "folder-sync", i18n.T("Backup"), i18n.T("Save the home folders every day and restore them"))
+	open(s, secSnapshots, "camera-photo", i18n.T("System snapshots"), i18n.T("Go back if an update goes wrong"))
 	p.usage = a.usageTiles(page, id, func(section int) { p.open(section) })
 
 	p.power = newSection(page, i18n.T("Power"), "")

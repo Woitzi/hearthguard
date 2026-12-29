@@ -62,9 +62,11 @@ type Device struct {
 	// agentless.go). Time rules need the agent and do not apply.
 	SSH bool `json:"ssh,omitempty"`
 	// Root: root there accepts this PC's key, so nothing needs a password.
-	Root     bool      `json:"root,omitempty"`
-	Warnings []Warning `json:"warnings,omitempty"` // see warning.go
-	Missed   Missed    `json:"missed,omitzero"`
+	Root bool `json:"root,omitempty"`
+	// SnapBefore: keep the system as it is before every update (see snapshot.go).
+	SnapBefore bool      `json:"snap_before,omitempty"`
+	Warnings   []Warning `json:"warnings,omitempty"` // see warning.go
+	Missed     Missed    `json:"missed,omitzero"`
 }
 
 // live: last state and last error of a device (in memory only). The load comes separately
@@ -437,19 +439,19 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 			return ErrNotFound
 		}
 		// the service replaces an entry of the same PC that was managed over SSH only
-		admin := ""
+		admin, snap := "", false
 		h.d.Devices = slices.DeleteFunc(h.d.Devices, func(d *Device) bool {
 			if !d.SSH || d.Host != host {
 				return false
 			}
-			admin, replaced = d.Admin, append(replaced, d.ID)
+			admin, snap, replaced = d.Admin, d.SnapBefore, append(replaced, d.ID)
 			h.moveBackups(d.ID, st.DeviceID)
 			return true
 		})
 		if d := h.device(st.DeviceID); d != nil {
 			// newly assigned or new address
 			oldChild, d.Host, d.ChildID, d.Version = d.ChildID, host, childID, st.Version
-			d.Admin = cmp.Or(d.Admin, admin)
+			d.Admin, d.SnapBefore = cmp.Or(d.Admin, admin), d.SnapBefore || snap
 			if c := h.child(oldChild); c != nil && oldChild != childID {
 				c.Key = nil // new key for the previous child
 			}
@@ -461,7 +463,7 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 		// FindDevice resolves identical names (every Bazzite PC is called "bazzite") by
 		// address
 		h.d.Devices = append(h.d.Devices, &Device{ID: st.DeviceID, Name: cleanName(cmp.Or(st.Hostname, host)),
-			Host: host, Admin: admin, ChildID: childID, Version: st.Version, Totals: map[string]int{}, Games: map[string]map[string]int{}})
+			Host: host, Admin: admin, SnapBefore: snap, ChildID: childID, Version: st.Version, Totals: map[string]int{}, Games: map[string]map[string]int{}})
 		return nil
 	})
 	if err != nil {

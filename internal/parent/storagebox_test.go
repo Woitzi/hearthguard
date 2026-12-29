@@ -103,3 +103,9 @@ DELETE /storage_boxes/7/snapshots/2 null` {
 		}
 	}
 }
+
+func TestBoxName(t *testing.T) {
+	if s := boxName("Stand 29.12. für Größe/A"); s != "Stand 29-12- fuer Groesse-A" {
+		t.Error(s)
+	}
+}

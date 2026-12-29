@@ -38,6 +38,11 @@ func BoxPlan(b parent.StorageBox) string {
 	return fmt.Sprintf(i18n.T("Hetzner makes snapshots by itself and keeps the last %d."), b.Plan.Max)
 }
 
+// SystemSnapshot returns the time and what the snapshot is.
+func SystemSnapshot(s remote.SystemSnapshot, loc *time.Location) (text, sub string) {
+	return s.Time.In(loc).Format(i18n.T("Jan 2 15:04")), cmp.Or(s.Name, i18n.T("made by hand"))
+}
+
 // Backup returns how the backup to a destination is going, and whether that is fine.
 func Backup(b parent.Backup, loc *time.Location) (text string, ok bool) {
 	when := func(t time.Time) string { return t.In(loc).Format(i18n.T("Jan 2 15:04")) }
