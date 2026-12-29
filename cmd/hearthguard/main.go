@@ -56,6 +56,12 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard vpn-on DEVICE [FILE] | vpn-off DEVICE  give a PC access to the VPN or take it away;
       FILE: only with the router, the configuration of its WireGuard client
   hearthguard vpn-end yes                 switch the VPN off on all PCs
+  hearthguard services DEVICE [all]       show its services, with "all" also those of the system
+  hearthguard service DEVICE restart|stop|start|enable|disable|log NAME
+  hearthguard docker DEVICE [updates]     show its Docker containers, or which have a newer version
+  hearthguard docker DEVICE restart|stop|start|update|log NAME|PROJECT|all
+      update … yes: even if containers without storage lose what they saved
+      update … anyway: also if the Compose file no longer matches the container
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
@@ -117,6 +123,7 @@ var german = map[string]string{
 	"profile": "profiles", "profil-neu": "profile-new", "profil-loeschen": "profile-delete", "profil-dazu": "profile-add", "profil-weg": "profile-remove",
 	"gruppe-profil": "group-profile", "gruppe-pruefen": "check-group", "gruppe-ergaenzen": "complete-group",
 	"konten": "accounts", "konto-neu": "account-new", "konto-sperren": "account-lock", "konto-freigeben": "account-unlock", "konto-passwort": "account-password",
+	"dienste": "services", "dienst": "service",
 	"vpn-an": "vpn-on", "vpn-aus": "vpn-off", "vpn-beenden": "vpn-end",
 	"sicherungen": "backups", "sicherungsziel": "backup-target", "sicherungsziel-weg": "backup-target-remove", "sicherung": "backup", "sicherung-an": "backup-on", "sicherung-aus": "backup-off", "vollsicherung-an": "system-backup-on", "vollsicherung-aus": "system-backup-off", "pc-zurueckspielen": "bring-back",
 	"sicherung-jetzt": "backup-now", "sicherungsstaende": "snapshots", "wiederherstellen": "restore",
@@ -231,7 +238,7 @@ func run(cmdline []string) error {
 	}
 	limit := time.Minute
 	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "pair", "backup-on", "system-backup-on", "snapshots",
-		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login", "vpn-server", "vpn-on", "vpn-off", "vpn-router", "vpn-end"}, cmd) {
+		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login", "vpn-server", "vpn-on", "vpn-off", "vpn-router", "vpn-end", "docker", "service"}, cmd) {
 		limit = parent.LongAction
 	}
 	if cmd == "restore" || cmd == "bring-back" {
@@ -620,6 +627,10 @@ func run(cmdline []string) error {
 			}
 			return err
 		})
+	case "services", "service":
+		return withDevice(func(id string) error { return services(ctx, h, id, cmd, a) })
+	case "docker":
+		return withDevice(func(id string) error { return containers(ctx, h, id, a) })
 	case "account-new", "account-lock", "account-unlock", "account-password":
 		return withDevice(func(id string) error {
 			name, err := a.at(2)

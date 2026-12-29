@@ -102,10 +102,19 @@ func newSection(page *qt.QVBoxLayout, caption, note string) *section {
 }
 
 type row struct {
+	line             *qt.QFrame // above it, nil for the first one
 	frame            *qt.QFrame
 	lay              *qt.QHBoxLayout
 	texts            *qt.QVBoxLayout
 	text, sub, value *qt.QLabel
+}
+
+// show shows or hides a row; line: with a line above it.
+func (r *row) show(on, line bool) {
+	r.frame.SetVisible(on)
+	if r.line != nil {
+		r.line.SetVisible(on && line)
+	}
 }
 
 func (r *row) setSub(text string) {
@@ -121,6 +130,7 @@ func (s *section) add(icon, text, sub string) *row {
 		line.SetStyleSheet(lineStyle)
 		line.SetFixedHeight(1)
 		s.rows.AddWidget(line.QWidget)
+		r.line = line
 	}
 	s.count++
 	r.frame.SetStyleSheet(rowStyle)

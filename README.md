@@ -354,6 +354,19 @@ Good to know:
 - **Your router already has a WireGuard VPN** (UniFi, FRITZ!Box …)? Then you need neither a server nor a port forwarding. Under *Settings* → *Set up VPN …* choose *On my router* and enter its address once. For every PC, create a client of its own in the router, download its file (`.conf`), switch on *Home office* for the PC in Hearthguard and choose that file. The VPN then stays on, but only for managing: what else the PC does on the internet does not go through it, and it does not get in the way in your own network either. What the PC may reach is up to the rules of your router. The file contains the private key of the PC; Hearthguard does not keep it and offers to delete it afterwards.
 - Command line: `hearthguard vpn-server DEVICE ADDRESS [PORT]`, `vpn-router ADDRESS[:PORT]`, `vpn-on DEVICE [FILE]`, `vpn-off DEVICE`, `vpn`, `vpn-end yes`.
 
+## Services and Docker
+
+*Services* on the page of a PC shows what runs in the background, crashed services first. You can restart, stop and start them, switch them off for good and read their log. System services are hidden until you untick the box. SSH, the network, logging in and Hearthguard's own services cannot be changed from here: without them, nobody might get to the PC any more.
+
+*Docker* only appears where it is installed. The containers are grouped by their Compose project and can be restarted, stopped, started and updated, one by one, by project or all at once.
+
+- **Search for updates** asks the registries from this PC and downloads nothing. Images from registries with a login cannot be checked; to update them, root has to be logged in to the registry on that PC.
+- **Update** fetches the newest image and makes the container again from its Compose file. What it stored in volumes or folders of the PC stays, everything else in it is lost; Hearthguard names containers without any storage first. Some programs convert their data then and cannot go back, so please make a backup first. The old images stay on the PC.
+- Hearthguard first compares the Compose file with the running container. If they no longer match, it asks before it applies the file.
+- Containers started without Compose, built on the PC itself, stopped, or running several times cannot be updated from here.
+- Containers that use the network of another one are restarted together with it.
+- Command line: `hearthguard services DEVICE [all]`, `service DEVICE restart|stop|start|enable|disable|log NAME`, `docker DEVICE [updates]`, `docker DEVICE restart|stop|start|update|log NAME|PROJECT|all`.
+
 ## User accounts
 
 Page of a PC → *User accounts*. Hearthguard shows who has an account there, who is an administrator, logged in or locked.

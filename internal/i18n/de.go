@@ -76,6 +76,12 @@ var de = map[string]string{
   hearthguard vpn-on DEVICE [FILE] | vpn-off DEVICE  give a PC access to the VPN or take it away;
       FILE: only with the router, the configuration of its WireGuard client
   hearthguard vpn-end yes                 switch the VPN off on all PCs
+  hearthguard services DEVICE [all]       show its services, with "all" also those of the system
+  hearthguard service DEVICE restart|stop|start|enable|disable|log NAME
+  hearthguard docker DEVICE [updates]     show its Docker containers, or which have a newer version
+  hearthguard docker DEVICE restart|stop|start|update|log NAME|PROJECT|all
+      update … yes: even if containers without storage lose what they saved
+      update … anyway: also if the Compose file no longer matches the container
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
@@ -146,6 +152,12 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard vpn-an GERÄT [DATEI] | vpn-aus GERÄT  einem PC Zugang zum VPN geben oder nehmen;
       DATEI: nur beim Router, die Konfiguration seines WireGuard-Clients
   hearthguard vpn-beenden ja              das VPN auf allen PCs ausschalten
+  hearthguard dienste GERÄT [alle]        Dienste zeigen, mit „alle“ auch die des Systems
+  hearthguard dienst GERÄT neustart|beenden|starten|an|aus|protokoll NAME
+  hearthguard docker GERÄT [updates]      Docker-Container zeigen, oder welche eine neuere Version haben
+  hearthguard docker GERÄT neustart|beenden|starten|aktualisieren|protokoll NAME|PROJEKT|alle
+      aktualisieren … ja: auch wenn Container ohne Speicherort Gespeichertes verlieren
+      aktualisieren … trotzdem: auch wenn die Compose-Datei nicht mehr zum Container passt
   hearthguard sicherungen                 Sicherungsziele mit den Schlüsseln zeigen
   hearthguard sicherungsziel NAME ADRESSE BENUTZER  Ziel anlegen, fragt nach dem Passwort
       [sftp|nextcloud|s3 ORDNER]          S3: BUCKET/ORDNER; SFTP ohne Passwort: mit SSH-Schlüssel
@@ -1200,4 +1212,77 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"WireGuard has to be switched on in the router as a VPN server.": "Im Router muss WireGuard als VPN-Server eingeschaltet sein.",
 	"The file names port %d, but the settings say %d. If that is not on purpose, please correct the port in the settings first.": "In der Datei steht Port %d, in den Einstellungen %d. Falls das keine Absicht ist, korrigieren Sie bitte zuerst den Port in den Einstellungen.",
 	"Continue anyway?": "Trotzdem fortfahren?",
+
+	// services and Docker
+	"No newer versions found": "Keine neueren Versionen gefunden",
+	"Not updated: %s\n\nTheir Compose file no longer matches what is running: it was changed since, or it uses settings that only apply to a certain account. In the worst case the program starts without its data (which is not deleted).\n\nApply the file as it is now anyway?": "Nicht aktualisiert: %s\n\nDie Compose-Datei passt nicht mehr zu dem, was gerade läuft: Sie wurde inzwischen geändert, oder sie nutzt Einstellungen, die nur für ein bestimmtes Konto gelten. Im schlimmsten Fall startet das Programm ohne seine Daten (gelöscht werden sie nicht).\n\nDie Datei trotzdem so anwenden, wie sie jetzt ist?",
+	"stopped, %s ago":              "beendet, vor %s",
+	"crashed":                      "abgestürzt",
+	"Restart \"%s\"?":              "„%s“ neu starten?",
+	"running, not after a restart": "läuft, startet nicht mit dem PC",
+	"Could not be checked: ":       "Nicht prüfbar: ",
+	"Nothing found":                "Nichts gefunden",
+	"The Compose file or Docker Compose itself is missing on this PC.":       "Die Compose-Datei oder Docker Compose selbst fehlt auf diesem PC.",
+	"Switch \"%s\" off for good? It then does not start with the PC either.": "„%s“ dauerhaft ausschalten? Der Dienst startet dann auch nicht mehr mit dem PC.",
+	"Stop \"%s\"? Whatever needs it no longer works then.":                   "„%s“ beenden? Was davon abhängt, funktioniert dann nicht mehr.",
+	"1 minute":   "einer Minute",
+	"%d minutes": "%d Minuten",
+	"1 hour":     "einer Stunde",
+	"%d hours":   "%d Stunden",
+	"1 day":      "einem Tag",
+	"%d months":  "%d Monaten",
+	"Start":      "Starten",
+	"Stop":       "Beenden",
+	"Log":        "Protokoll",
+	"Update":     "Aktualisieren",
+	"Search":     "Suchen",
+	"A container starts, but does not keep running. Its log shows the reason: ": "Ein Container startet, läuft aber nicht weiter. Der Grund steht in seinem Protokoll: ",
+	"Search for updates":      "Nach Updates suchen",
+	"newer version available": "neuere Version verfügbar",
+	"%s: restart %d containers? They cannot be reached for a moment.": "%s: %d Container neu starten? Sie sind kurz nicht erreichbar.",
+	"All containers": "Alle Container",
+	"Hearthguard cannot update these: only a Compose file says with which settings they have to be made again.": "Diese kann Hearthguard nicht aktualisieren: Nur in einer Compose-Datei steht, mit welchen Einstellungen sie neu angelegt werden müssen.",
+	"All images are up to date": "Alles ist auf dem neuesten Stand",
+	"paused":                    "angehalten",
+	"unknown action %q":         "unbekannte Aktion %q",
+	"Docker is not running on this PC. It can be started under \"Services\".": "Docker läuft auf diesem PC nicht. Unter „Dienste“ können Sie es starten.",
+	"%d running": "%d aktiv",
+	"Services are programs that run in the background. SSH, the network and logging in cannot be changed here: without them, nobody might get to the PC any more.": "Dienste sind Programme, die im Hintergrund laufen. SSH, Netzwerk und Anmeldung lassen sich hier nicht ändern: Ohne sie käme vielleicht niemand mehr auf den PC.",
+	"Load log": "Protokoll laden",
+	"This PC does not use systemd, so its services cannot be shown.":                                       "Dieser PC nutzt kein systemd, deshalb lassen sich seine Dienste nicht anzeigen.",
+	"All Docker containers stop with it.":                                                                  "Dabei gehen alle Docker-Container aus.",
+	"There are no containers on this PC.":                                                                  "Auf diesem PC gibt es keine Container.",
+	"The container \"%s\" uses the network of one of these and would lose it. Please update them by hand.": "Der Container „%s“ nutzt das Netzwerk eines dieser Container und würde es verlieren. Bitte aktualisieren Sie sie von Hand.",
+	"This container does not exist on the PC any more.":                                                    "Diesen Container gibt es auf dem PC nicht mehr.",
+	"This service cannot be changed from here: without it, nobody might get to the PC any more.":           "Dieser Dienst lässt sich von hier aus nicht ändern: Ohne ihn käme vielleicht niemand mehr auf den PC.",
+	"This service does not exist on the PC any more.":                                                      "Diesen Dienst gibt es auf dem PC nicht mehr.",
+	"Updating fetches the newest image and makes the container again. What it stored in volumes or folders of the PC stays, everything else in it is lost. Some programs convert their data then and cannot go back, so please make a backup first. The old images stay on the PC.": "Beim Aktualisieren wird das neueste Abbild geladen und der Container damit neu angelegt. Was er in Volumes oder Ordnern des PCs gespeichert hat, bleibt; alles andere darin geht verloren. Manche Programme stellen dabei ihre Daten um und können nicht mehr zurück, machen Sie deshalb vorher eine Sicherung. Die alten Abbilder bleiben auf dem PC.",
+	"stopped with error %d, %s ago": "mit Fehler %d beendet, vor %s",
+	"The Compose file no longer matches the running container: it was changed, or it uses settings that only apply to a certain account.":                                              "Die Compose-Datei passt nicht mehr zum laufenden Container: Sie wurde geändert, oder sie nutzt Einstellungen, die nur für ein bestimmtes Konto gelten.",
+	"The service starts, but crashes right away. Its log shows the reason.":                                                                                                            "Der Dienst startet, stürzt aber gleich wieder ab. Der Grund steht in seinem Protokoll.",
+	"Fetch the newest images and make the containers again? What is stored in volumes or folders of the PC stays, but some programs convert it and cannot go back. Is there a backup?": "Die neuesten Abbilder laden und die Container neu anlegen? Was in Volumes oder Ordnern des PCs gespeichert ist, bleibt, aber manche Programme stellen es um und können nicht mehr zurück. Gibt es eine Sicherung?",
+	"Started on their own": "Einzeln gestartet",
+	"Something is still being done with the containers of this PC. Please wait until that is finished.": "Mit den Containern dieses PCs wird noch gearbeitet. Bitte warten Sie, bis das fertig ist.",
+	"no container for %q":          "kein passender Container für %q",
+	"There is nothing in the log.": "Im Protokoll steht nichts.",
+	"Services":                     "Dienste",
+	"The Docker Compose on this PC is too old for its Docker. Please install the current one there (docker-compose-plugin).": "Docker Compose auf diesem PC ist zu alt für das installierte Docker. Bitte installieren Sie dort das aktuelle (docker-compose-plugin).",
+	"stopped":              "beendet",
+	"Hide system services": "Systemdienste ausblenden",
+	"running":              "läuft",
+	"Programs in the background: restart or stop them": "Programme im Hintergrund neu starten oder beenden",
+	"never started":                             "nie gestartet",
+	"crashes again and again":                   "stürzt immer wieder ab",
+	"Switch off for good …":                     "Dauerhaft ausschalten …",
+	"running for %s":                            "läuft seit %s",
+	"stopped until the next restart":            "beendet bis zum nächsten Neustart",
+	"Always start with the PC":                  "Immer mit dem PC starten",
+	"running, but reports a problem":            "läuft, meldet aber ein Problem",
+	"Newer versions found: %d":                  "Neuere Versionen gefunden: %d",
+	"Containers: restart, stop and update them": "Container neu starten, beenden und aktualisieren",
+	"switched on":                               "eingeschaltet",
+	"starts when it is needed":                  "startet bei Bedarf",
+	"These have no storage of their own. If they have saved something, it is lost: ":  "Diese haben keinen eigenen Speicherort. Falls sie etwas gespeichert haben, geht es verloren: ",
+	"If that does not matter, please add \"yes\".":                                    "Wenn das nichts ausmacht, hängen Sie bitte „ja“ an.",
+	"It might start with empty folders. If the file is right, please add \"anyway\".": "Er könnte mit leeren Ordnern starten. Wenn die Datei stimmt, hängen Sie bitte „trotzdem“ an.",
 }

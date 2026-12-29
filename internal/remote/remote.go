@@ -317,6 +317,9 @@ for i in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{ print $1 }');
   printf '%s\n' "$s" | sed -n 's/^Name=//p'
 done | sort -u
 echo @@shutdown; cat /run/systemd/shutdown/scheduled 2>/dev/null
+echo @@services; command -v systemctl >/dev/null && systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | wc -l
+echo @@docker # not Podman, which can pretend to be Docker
+if command -v dockerd >/dev/null || { [ -S /run/docker.sock ] && [ ! -L /run/docker.sock ]; }; then echo yes; pgrep -c containerd-shim; fi
 echo @@cpu1; head -n 1 /proc/stat
 echo @@mem; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
 ` + gpuScript + `sleep 0.3
@@ -358,6 +361,13 @@ func parseProbe(s map[string]string) protocol.Status {
 	parseGPU(s, load)
 	st := protocol.Status{Hostname: line("host"), Info: info, Load: load, Users: strings.Fields(s["users"])}
 	st.Active = len(st.Users) > 0
+	st.Services = int(num(line("services")))
+	if f := strings.Fields(s["docker"]); len(f) > 0 {
+		st.Docker = true
+		if len(f) > 1 {
+			st.Containers = int(num(f[1]))
+		}
+	}
 	for l := range strings.Lines(s["shutdown"]) {
 		k, v, _ := strings.Cut(strings.TrimSpace(l), "=")
 		switch k {

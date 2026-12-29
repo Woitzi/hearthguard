@@ -45,6 +45,9 @@ WireGuard in Sternform: Ein verwalteter PC, der immer läuft, ist der Server, di
 
 **VPN des Routers [fertig 29.12.]:** Statt des Servers kann ein PC einen WireGuard-Client des Routers nutzen (UniFi, FRITZ!Box), eingerichtet aus dessen `.conf`. Nur Pakete von der VPN-Adresse gehen in den Tunnel (eigene Routing-Tabelle, `ip rule from`), deshalb kann er überall an bleiben. SSH geht dann direkt an die VPN-Adresse. Server ist entweder der Router oder ein PC, nie beides; seine Adresse wird einmal gespeichert. Der private Schlüssel kommt hier vom Router; er wird weitergegeben, nicht gespeichert.
 
+### Dienste und Docker **[fertig 29.12.]**
+Zwei Seiten je PC. Die Dienste kommen von systemd; was uns aussperren würde (SSH, Netzwerk, Anmeldung, eigene Dienste), lehnt der PC selbst ab, unter dem echten Namen des Dienstes. Docker wird als root mit seinem eigenen Befehl gesteuert. Aktualisiert wird nur über Docker Compose und nur, wenn die Prüfsumme der Datei zur Markierung des laufenden Containers passt: Sonst könnte ein `$HOME` oder eine geänderte Datei ihn mit leeren Ordnern starten. Ob ein Abbild neuer ist, fragt der Haupt-PC selbst (Prüfsumme aus der Registry), dafür wird nichts heruntergeladen. Podman wird nicht unterstützt.
+
 ### Bildschirm aus der Ferne (KVM) **[fertig 29.12.]**
 Den Bildschirm eines PCs sehen und bedienen, mit so wenig Verzögerung wie möglich.
 - **Feste Regeln:** nur wenn die Person am PC zustimmt, und mit sichtbarer Leiste, solange es dauert; ohne Leiste kein Bild. Ausnahme je PC, ab Werk aus: ohne Frage, solange niemand angemeldet ist; wer sich anmeldet, wird gefragt.

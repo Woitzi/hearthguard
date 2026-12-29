@@ -44,6 +44,9 @@ WireGuard as a star: one managed PC that is always on is the server, the others 
 
 **VPN of the router [done 29 Dec]:** instead of the server, a PC can use a WireGuard client of the router (UniFi, FRITZ!Box), set up from its `.conf`. Only packets from the VPN address go into the tunnel (routing table of its own, `ip rule from`), so it can stay on everywhere. SSH then goes straight to the VPN address. The server is either the router or a PC, never both; its address is stored once. Here the private key comes from the router; it is passed on, not stored.
 
+### Services and Docker **[done 29 Dec]**
+Two pages per PC. Services come from systemd; those that would lock us out (SSH, network, login, our own) are refused on the PC itself, under their real name. Docker is controlled as root with its own command. Updates go through Docker Compose only, and only if the checksum of the file matches the label of the running container: otherwise a `$HOME` or a changed file could start it with empty folders. Which image is newer is asked by the main PC (digest from the registry), so nothing is downloaded for it. Podman is not supported.
+
 ### Remote screen (KVM) **[done 29 Dec]**
 See and use the screen of a PC with as little delay as possible.
 - **Fixed rules:** only when the person at the PC agrees, and with a visible bar as long as it lasts; no bar, no picture. Exception per PC, off by default: without asking as long as nobody is logged in; whoever logs in is asked.

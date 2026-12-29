@@ -34,6 +34,8 @@ const (
 	secAccounts
 	secBackup
 	secSnapshots
+	secServices
+	secDocker
 	sections
 )
 
@@ -50,6 +52,7 @@ type pcPage struct {
 	planned, power             *section
 	off                        *row
 	emergency                  *row
+	services, docker           *row
 	mon                        *monitor
 	programDone                func(key string) // a program was installed or removed, or it failed
 	updatesDone                func(j *job)
@@ -128,6 +131,8 @@ func (a *app) openPC(id string, section int) {
 	accounts, loadAccounts := a.accountsTab(p)
 	backups, loadBackups := a.backupTab(p)
 	snapshots, loadSnapshots := a.snapshotTab(p)
+	services, loadServices := a.servicesTab(p)
+	docker, loadDocker := a.dockerTab(p)
 	for _, w := range [sections]*qt.QWidget{
 		secHome:      home,
 		secCPU:       p.mon.resource(secCPU, i18n.T("CPU"), nil, p.mon.cpu),
@@ -140,6 +145,8 @@ func (a *app) openPC(id string, section int) {
 		secAccounts:  titled(i18n.T("User accounts"), accounts),
 		secBackup:    titled(i18n.T("Backup"), backups),
 		secSnapshots: titled(i18n.T("System snapshots"), snapshots),
+		secServices:  titled(i18n.T("Services"), services),
+		secDocker:    titled("Docker", docker),
 		secSettings:  titled(i18n.T("Settings"), a.settingsTab(d, c)),
 		secInfo: p.mon.overviewPage(func(section int) {
 			if section != secGPU || !p.usage.gpu.frame.IsHidden() { // graphics card without values
@@ -190,6 +197,10 @@ func (a *app) openPC(id string, section int) {
 			loadBackups()
 		case secSnapshots:
 			loadSnapshots()
+		case secServices:
+			loadServices()
+		case secDocker:
+			loadDocker()
 		}
 	}
 	a.page = p
@@ -226,12 +237,14 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 	p.off = p.planned.add("system-shutdown", "", "")
 	p.planned.action("dialog-cancel", i18n.T("Cancel"), "", func() { a.cancelShutdown(id) })
 
-	open := func(s *section, section int, icon, text, sub string) {
-		s.open(icon, text, sub, func() { p.open(section) })
+	open := func(s *section, section int, icon, text, sub string) *row {
+		return s.open(icon, text, sub, func() { p.open(section) })
 	}
 	s := newSection(page, i18n.T("Manage"), "")
 	open(s, secPrograms, "system-software-install", i18n.T("Programs"), i18n.T("Search, install and remove programs on this PC"))
 	open(s, secUpdates, "system-software-update", i18n.T("Updates"), i18n.T("Check for updates and install them"))
+	p.services = open(s, secServices, "preferences-system-services", i18n.T("Services"), i18n.T("Programs in the background: restart or stop them"))
+	p.docker = open(s, secDocker, "application-x-container", "Docker", i18n.T("Containers: restart, stop and update them"))
 	open(s, secAccounts, "system-users", i18n.T("User accounts"), i18n.T("Create and lock accounts, set a new password"))
 	open(s, secBackup, "folder-sync", i18n.T("Backup"), i18n.T("Save the home folders every day and restore them"))
 	open(s, secSnapshots, "camera-photo", i18n.T("System snapshots"), i18n.T("Go back if an update goes wrong"))
@@ -286,6 +299,15 @@ func (a *app) updatePage(p *pcPage, d parent.DeviceView) {
 		for _, b := range view.Storage(d.Status.Info) {
 			p.usage.disk.setNow(percent(float64(b.Percent)))
 		}
+	}
+	if d.Status != nil { // Docker only where it is installed
+		p.services.show(d.Status.Services > 0, true)
+		p.services.value.SetText(fmt.Sprintf(i18n.T("%d running"), d.Status.Services))
+		p.docker.show(d.Status.Docker, true)
+		p.docker.value.SetText(fmt.Sprintf(i18n.T("%d running"), d.Status.Containers))
+	} else {
+		p.services.show(false, false)
+		p.docker.show(false, false)
 	}
 	texts := view.Warnings(d, a.h.Loc, time.Now())
 	p.alert.setSub(strings.Join(texts, "\n"))

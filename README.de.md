@@ -355,6 +355,19 @@ Gut zu wissen:
 - **Ihr Router hat schon ein WireGuard-VPN** (UniFi, FRITZ!Box …)? Dann brauchen Sie weder Server noch Portfreigabe. Wählen Sie unter *Einstellungen* → *VPN einrichten …* den Punkt *Auf meinem Router* und tragen Sie einmal seine Adresse ein. Für jeden PC legen Sie im Router einen eigenen Client an, laden dessen Datei (`.conf`) herunter, schalten in Hearthguard *Homeoffice* für den PC ein und wählen diese Datei aus. Das VPN bleibt dann an, aber nur zum Verwalten: Was der PC sonst im Internet macht, läuft nicht darüber, und auch im eigenen Netz stört es nicht. Was der PC erreichen darf, bestimmen die Regeln Ihres Routers. Die Datei enthält den privaten Schlüssel des PCs; Hearthguard bewahrt sie nicht auf und bietet an, sie danach zu löschen.
 - Kommandozeile: `hearthguard vpn-server GERÄT ADRESSE [PORT]`, `vpn-router ADRESSE[:PORT]`, `vpn-an GERÄT [DATEI]`, `vpn-aus GERÄT`, `vpn`, `vpn-beenden ja`.
 
+## Dienste und Docker
+
+*Dienste* auf der Seite eines PCs zeigt, was im Hintergrund läuft, abgestürzte Dienste zuerst. Sie können sie neu starten, beenden und starten, dauerhaft ausschalten und ihr Protokoll lesen. Systemdienste sind ausgeblendet, bis Sie das Häkchen entfernen. SSH, Netzwerk, Anmeldung und die Dienste von Hearthguard selbst lassen sich hier nicht ändern: Ohne sie käme vielleicht niemand mehr auf den PC.
+
+*Docker* erscheint nur, wo es installiert ist. Die Container sind nach ihrem Compose-Projekt geordnet und lassen sich neu starten, beenden, starten und aktualisieren: einzeln, je Projekt oder alle auf einmal.
+
+- **Nach Updates suchen** fragt die Registrys von diesem PC aus und lädt nichts herunter. Abbilder aus Registrys mit Anmeldung lassen sich nicht prüfen; zum Aktualisieren muss root auf dem PC dort angemeldet sein.
+- **Aktualisieren** lädt das neueste Abbild und legt den Container aus seiner Compose-Datei neu an. Was er in Volumes oder Ordnern des PCs gespeichert hat, bleibt, alles andere darin geht verloren; Container ganz ohne Speicherort nennt Hearthguard vorher. Manche Programme stellen dabei ihre Daten um und können nicht mehr zurück, machen Sie deshalb vorher eine Sicherung. Die alten Abbilder bleiben auf dem PC.
+- Vorher vergleicht Hearthguard die Compose-Datei mit dem laufenden Container. Passen sie nicht mehr zusammen, fragt es, bevor es die Datei anwendet.
+- Nicht von hier aus aktualisieren lassen sich Container, die ohne Compose gestartet oder auf dem PC selbst gebaut wurden, die beendet sind oder mehrfach laufen.
+- Container, die das Netzwerk eines anderen nutzen, werden mit ihm zusammen neu gestartet.
+- Kommandozeile: `hearthguard dienste GERÄT [alle]`, `dienst GERÄT neustart|beenden|starten|an|aus|protokoll NAME`, `docker GERÄT [updates]`, `docker GERÄT neustart|beenden|starten|aktualisieren|protokoll NAME|PROJEKT|alle`.
+
 ## Benutzerkonten
 
 Seite eines PCs → *Benutzerkonten*. Hearthguard zeigt, wer dort ein Konto hat und wer Administrator, angemeldet oder gesperrt ist.

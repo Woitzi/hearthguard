@@ -115,6 +115,10 @@ type Status struct {
 	// who is logged in at the screen.
 	Restart bool     `json:"restart,omitempty"`
 	Users   []string `json:"users,omitempty"`
+	// Services and Containers: how many are running; Docker: it is installed.
+	Services   int  `json:"services,omitempty"`
+	Docker     bool `json:"docker,omitempty"`
+	Containers int  `json:"containers,omitempty"`
 }
 
 // SysInfo: overview of the PC.
