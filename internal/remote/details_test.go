@@ -14,6 +14,7 @@ func TestDisks(t *testing.T) {
 /dev/a 100 50 50 50% /var
 /dev/b 200 20 180 10% /var/mnt/my games
 /dev/c 9 1 8 1% /boot
+Hearthguard-x86_64.AppImage 9 9 0 100% /tmp/.mount_HearthAMoEhO
 `}
 	names := func() string {
 		var n []string

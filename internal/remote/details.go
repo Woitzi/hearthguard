@@ -169,6 +169,9 @@ func parseDisks(s map[string]string) (out []Disk) {
 			continue
 		}
 		mount := strings.Join(f[5:], " ")
+		if strings.Contains(mount, "/.mount_") { // a running AppImage, always full
+			continue
+		}
 		if firstLine(s["ostree"]) != "" && slices.Contains([]string{"/etc", "/var", "/var/home", "/sysroot"}, mount) && !root { // atomic systems
 			mount, root = "/", true // another drive there keeps its name
 		}
