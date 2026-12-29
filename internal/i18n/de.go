@@ -72,6 +72,8 @@ var de = map[string]string{
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
   hearthguard backup-target-remove NAME   forget a destination and its keys
+  hearthguard box-token TARGET            enter the API token of Hetzner, for snapshots of a Storage Box
+  hearthguard box-snapshots TARGET | box-snapshot TARGET [NAME]  show the snapshots or make one
   hearthguard backup DEVICE               show how the backups are going
   hearthguard backup-on DEVICE TARGET | backup-off DEVICE TARGET  back up the home folders daily
   hearthguard backup-now DEVICE TARGET [NAME]  back up right away, NAME helps to find it again
@@ -124,6 +126,8 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard sicherungsziel NAME ADRESSE BENUTZER  Ziel anlegen, fragt nach dem Passwort
       [sftp|nextcloud|s3 ORDNER]          S3: BUCKET/ORDNER; SFTP ohne Passwort: mit SSH-Schlüssel
   hearthguard sicherungsziel-weg NAME     Ziel samt Schlüsseln vergessen
+  hearthguard box-schluessel ZIEL         API-Token von Hetzner eingeben, für Snapshots einer Storage Box
+  hearthguard box-snapshots-zeigen ZIEL | box-snapshot-neu ZIEL [NAME]  Snapshots zeigen oder anlegen
   hearthguard sicherung GERÄT             zeigen, wie es um die Sicherungen steht
   hearthguard sicherung-an GERÄT ZIEL | sicherung-aus GERÄT ZIEL  Benutzerordner täglich sichern
   hearthguard sicherung-jetzt GERÄT ZIEL [NAME]  sofort sichern, unter NAME leicht wiederzufinden
@@ -834,8 +838,36 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Use an app password: in Nextcloud under Settings → Security → \"Create new app password\". The user is the one shown there. If a PC syncs this Nextcloud, take the folder out of the sync there, otherwise it downloads all backups.": "Nehmen Sie ein App-Passwort: in der Nextcloud unter Einstellungen → Sicherheit → „Neues App-Passwort erstellen“. Als Benutzer gilt der dort angezeigte. Gleicht ein PC diese Nextcloud ab, nehmen Sie den Ordner dort aus dem Abgleich, sonst lädt er alle Sicherungen herunter.",
 	"The address must look like this:": "Die Adresse muss so aussehen:",
 	"SSH key:":                         "SSH-Schlüssel:",
-	"No backup is set up.":             "Keine Sicherung eingerichtet.",
-	"Backup":                           "Sicherung",
+	"Hetzner refused the API token":    "Hetzner hat den API-Token abgelehnt",
+	"it does not belong to the project with the Storage Box %s":                         "er gehört nicht zum Projekt mit der Storage Box %s",
+	"Hetzner does not allow that. The API token needs the permission \"Read & Write\".": "Hetzner erlaubt das nicht. Der API-Token braucht das Recht „Lesen & Schreiben“.",
+	"The API token of Hetzner is missing.":                                              "Der API-Token von Hetzner fehlt.",
+	"This destination is not a Hetzner Storage Box.":                                    "Dieses Ziel ist keine Hetzner Storage Box.",
+	"This Storage Box allows no automatic snapshots.":                                   "Diese Storage Box erlaubt keine automatischen Snapshots.",
+	"automatic":                             "automatisch",
+	"Hetzner makes no snapshots by itself.": "Hetzner legt von selbst keine Snapshots an.",
+	"Hetzner makes snapshots by itself and keeps the last %d.": "Hetzner legt von selbst Snapshots an und behält die letzten %d.",
+	"Look for snapshots":   "Snapshots suchen",
+	"API token of Hetzner": "API-Token von Hetzner",
+	"API token:":           "API-Token:",
+	"API token: ":          "API-Token: ",
+	"Check the API token":  "API-Token prüfen",
+	"In the Hetzner console: open the project with the Storage Box → Security → API tokens → Generate, with \"Read & Write\". The token stays on this PC, the managed PCs never get it. It gives access to everything in that project, so the Storage Box should best have a project of its own.": "In der Hetzner-Konsole: das Projekt mit der Storage Box öffnen → Sicherheit → API-Tokens → Token generieren, mit „Lesen & Schreiben“. Der Token bleibt auf diesem PC, die verwalteten PCs bekommen ihn nie. Er gilt für alles in diesem Projekt, deshalb sollte die Storage Box am besten ein eigenes Projekt haben.",
+	"Snapshots of %s": "Snapshots von %s",
+	"A snapshot keeps the whole Storage Box as it is now. The PCs cannot delete it, so it protects the backups from malicious software. To go back to one, use the Hetzner console.": "Ein Snapshot hält die ganze Storage Box so fest, wie sie jetzt ist. Die PCs können ihn nicht löschen, er schützt die Sicherungen also vor Schadsoftware. Zurück zu einem Snapshot geht es in der Hetzner-Konsole.",
+	"New snapshot …":                       "Neuer Snapshot …",
+	"Name of the snapshot (may be empty):": "Name des Snapshots (darf leer sein):",
+	"Make a snapshot":                      "Snapshot anlegen",
+	"One every day":                        "Täglich einen",
+	"Switch on daily snapshots":            "Tägliche Snapshots einschalten",
+	"No longer automatically":              "Nicht mehr automatisch",
+	"Make no more snapshots automatically? Those that are there stay.": "Keine Snapshots mehr automatisch anlegen? Vorhandene bleiben erhalten.",
+	"Switch off automatic snapshots":                                   "Automatische Snapshots abschalten",
+	"Delete the snapshot \"%s\"? The backups themselves stay.":         "Den Snapshot „%s“ löschen? Die Sicherungen selbst bleiben.",
+	"Delete snapshot":                "Snapshot löschen",
+	"Snapshots of the Storage Box …": "Snapshots der Storage Box …",
+	"No backup is set up.":           "Keine Sicherung eingerichtet.",
+	"Backup":                         "Sicherung",
 	"Save the home folders every day and restore them": "Benutzerordner täglich sichern und wiederherstellen",
 	"Back up all": "Alle sichern",
 	"Save the home folders of all PCs every day":        "Die Benutzerordner aller PCs täglich sichern",

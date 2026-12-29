@@ -1,10 +1,12 @@
 package view
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/Woitzi/hearthguard/internal/hetzner"
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/remote"
@@ -17,6 +19,23 @@ func Snapshot(s remote.Snapshot, loc *time.Location) string {
 		text += " · " + name
 	}
 	return text
+}
+
+// BoxSnapshot names a snapshot of a Storage Box.
+func BoxSnapshot(s hetzner.Snapshot, loc *time.Location) string {
+	parts := []string{s.Created.In(loc).Format(i18n.T("Jan 2 15:04")), cmp.Or(s.Description, s.Name)}
+	if s.Automatic {
+		parts = append(parts, i18n.T("automatic"))
+	}
+	return strings.Join(append(parts, Size(float64(s.Stats.Size))), " · ")
+}
+
+// BoxPlan says whether snapshots are made automatically.
+func BoxPlan(b parent.StorageBox) string {
+	if b.Plan == nil {
+		return i18n.T("Hetzner makes no snapshots by itself.")
+	}
+	return fmt.Sprintf(i18n.T("Hetzner makes snapshots by itself and keeps the last %d."), b.Plan.Max)
 }
 
 // Backup returns how the backup to a destination is going, and whether that is fine.

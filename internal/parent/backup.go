@@ -33,6 +33,9 @@ type BackupTarget struct {
 	// SFTP without a password: the PCs log in with this key, the server has to know it
 	SSHKey    string `json:"ssh_key,omitempty"`
 	SSHPublic string `json:"ssh_public,omitempty"`
+	// for the snapshots of a Hetzner Storage Box. Stays on this PC: with it, the snapshots
+	// that protect the backups can be deleted.
+	HetznerToken string `json:"hetzner_token,omitempty"`
 	// PCs by device ID. They stay when a PC is removed: its backups are still there, and
 	// nobody can read them without the key.
 	PCs map[string]BackupPC `json:"pcs,omitempty"`

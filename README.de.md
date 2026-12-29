@@ -117,11 +117,11 @@ Jeder PC sichert seine Benutzerordner **einmal täglich von selbst**, auch wenn 
 | **Nextcloud** | die eigene oder eine gemietete |
 | **S3-Cloud-Speicher** | Hetzner Object Storage, Backblaze B2, Wasabi, MinIO, Amazon … |
 
-Mehrere zugleich sind möglich, zum Beispiel das NAS und eine Storage Box. SFTP, Nextcloud, S3 und Sicherungen mit Namen sind neuer als Version 0.11.0.
+Mehrere zugleich sind möglich, zum Beispiel das NAS und eine Storage Box. SFTP, Nextcloud, S3, Snapshots und Sicherungen mit Namen sind neuer als Version 0.11.0.
 
 > [!WARNING]
 > Bei SFTP, Nextcloud und S3 könnte Schadsoftware, die auf einem PC volle Rechte hat, die Sicherungen dort auch **löschen**. Lesen kann sie trotzdem niemand.
-> Davor schützt ein zweites Ziel oder ein Snapshot beim Anbieter.
+> Davor schützt ein zweites Ziel oder ein [Snapshot der Storage Box](#1-das-ziel-wählen).
 
 <details>
 <summary><b>Eigener Server oder NAS: rest-server mit Docker</b></summary>
@@ -160,6 +160,14 @@ Der neue Benutzer gilt nach etwa einer halben Minute.
 
 Bleibt das Passwort leer, legt Hearthguard einen SSH-Schlüssel an und zeigt die Zeile, die am Server in `.ssh/authorized_keys` gehört.
 Der Ordner beginnt im Benutzerordner; mit einem `/` davor beginnt er ganz oben.
+
+**Empfohlen: Snapshots der Storage Box.** Ein Snapshot hält die ganze Box so fest, wie sie ist. Die PCs können ihn nicht löschen, Ihre Sicherungen überstehen
+es also auch, wenn Schadsoftware sie löscht. In Hearthguard: *Einstellungen* → *Sicherungsziele* → auf die Box klicken → *Snapshots der Storage Box …*. Dort legen
+Sie einen von Hand an oder schalten *Täglich einen* ein; Hetzner macht das dann von selbst, auch wenn Ihr Haupt-PC aus ist, und behält die letzten (bis zu 10).
+
+- Nötig ist ein **API-Token**: Hetzner-Konsole → Projekt mit der Storage Box → *Sicherheit* → *API-Tokens* → *Token generieren*, mit *Lesen & Schreiben*.
+- Der Token liegt nur auf Ihrem Haupt-PC, nie auf den verwalteten PCs. Er gilt für alles in diesem Projekt, geben Sie der Box also ein eigenes.
+- Snapshots brauchen Platz auf der Box. Zurück zu einem geht es in der Hetzner-Konsole; alles danach Gesicherte ist dann weg.
 
 </details>
 
@@ -435,6 +443,7 @@ hearthguard konten buero-pc              # auch konto-neu, konto-sperren, konto-
 hearthguard sicherungsziel NAS http://192.168.1.10:8000 hearthguard   # Ziel anlegen
 hearthguard sicherung-an buero-pc NAS    # täglich sichern; „sicherung buero-pc“ zeigt den Stand
 hearthguard sicherungsziel Box u12345.your-storagebox.de u12345 sftp hearthguard   # auch nextcloud, s3
+hearthguard box-snapshots-zeigen Box     # auch box-schluessel Box, box-snapshot-neu Box NAME
 hearthguard sicherung-jetzt buero-pc NAS vor dem Umzug   # mit Namen
 hearthguard wiederherstellen buero-pc NAS latest anna Dokumente/Brief.odt   # eine Datei zurückholen
 ```

@@ -108,6 +108,8 @@ type Household struct {
 	// GameLookup: game name for a Steam AppID (nil = ask the Steam store).
 	GameLookup func(appID string) (string, error)
 
+	hetznerURL string // for tests, "" = Hetzner
+
 	mu        sync.Mutex
 	d         data
 	loadedMod time.Time // modification time of the file as last read

@@ -50,6 +50,8 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
   hearthguard backup-target-remove NAME   forget a destination and its keys
+  hearthguard box-token TARGET            enter the API token of Hetzner, for snapshots of a Storage Box
+  hearthguard box-snapshots TARGET | box-snapshot TARGET [NAME]  show the snapshots or make one
   hearthguard backup DEVICE               show how the backups are going
   hearthguard backup-on DEVICE TARGET | backup-off DEVICE TARGET  back up the home folders daily
   hearthguard backup-now DEVICE TARGET [NAME]  back up right away, NAME helps to find it again
@@ -96,6 +98,7 @@ var german = map[string]string{
 	"konten": "accounts", "konto-neu": "account-new", "konto-sperren": "account-lock", "konto-freigeben": "account-unlock", "konto-passwort": "account-password",
 	"sicherungen": "backups", "sicherungsziel": "backup-target", "sicherungsziel-weg": "backup-target-remove", "sicherung": "backup", "sicherung-an": "backup-on", "sicherung-aus": "backup-off",
 	"sicherung-jetzt": "backup-now", "sicherungsstaende": "snapshots", "wiederherstellen": "restore",
+	"box-schluessel": "box-token", "box-snapshots-zeigen": "box-snapshots", "box-snapshot-neu": "box-snapshot",
 	"verbinden": "connect", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
@@ -619,6 +622,30 @@ func run(cmdline []string) error {
 			return err
 		}
 		return h.RemoveBackupTarget(target)
+	case "box-token", "box-snapshots", "box-snapshot":
+		target, err := backupTarget(1)
+		if err != nil {
+			return err
+		}
+		switch cmd {
+		case "box-token":
+			token, err := readHidden(i18n.T("API token: "))
+			if err != nil {
+				return err
+			}
+			return h.SetHetznerToken(ctx, target, token)
+		case "box-snapshot":
+			return h.CreateBoxSnapshot(ctx, target, strings.Join(a[2:], " "))
+		}
+		box, err := h.StorageBox(ctx, target)
+		if err != nil {
+			return err
+		}
+		fmt.Println(view.BoxPlan(box))
+		for _, s := range box.Snapshots {
+			fmt.Println(view.BoxSnapshot(s, h.Loc))
+		}
+		return nil
 	case "backup":
 		return withDevice(func(id string) error {
 			list, err := h.Backups(ctx, id)

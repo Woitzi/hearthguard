@@ -222,10 +222,10 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 				n++
 			}
 		}
-		id, name, hasKey := t.ID, t.Name, t.SSHPublic != ""
+		id, name, hasKey, isBox := t.ID, t.Name, t.SSHPublic != "", t.IsStorageBox()
 		r := (*row)(nil)
 		r = s.clickable("network-server", name, t.Address, func() {
-			a.popup(r, func(menu *qt.QMenu) { a.targetActions(menu, id, name, hasKey) })
+			a.popup(r, func(menu *qt.QMenu) { a.targetActions(menu, id, name, hasKey, isBox) })
 		})
 		if n == 1 {
 			r.value.SetText("1 PC")
@@ -239,7 +239,7 @@ func (a *app) targetSection(page *qt.QVBoxLayout) {
 	})
 }
 
-func (a *app) targetActions(menu *qt.QMenu, id, name string, hasKey bool) {
+func (a *app) targetActions(menu *qt.QMenu, id, name string, hasKey, isBox bool) {
 	with := func(fn func(t parent.BackupTarget)) func() { // looked up only then, see targetMenu
 		return func() {
 			for _, t := range a.h.BackupTargets() {
@@ -248,6 +248,9 @@ func (a *app) targetActions(menu *qt.QMenu, id, name string, hasKey bool) {
 				}
 			}
 		}
+	}
+	if isBox {
+		menuItem(menu, "camera-photo", i18n.T("Snapshots of the Storage Box …"), func() { a.boxSnapshots(id) })
 	}
 	menuItem(menu, "dialog-password", i18n.T("Show recovery data"), with(func(t parent.BackupTarget) {
 		a.showText(t.Name, "", t.Recovery())

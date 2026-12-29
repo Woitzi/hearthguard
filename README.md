@@ -117,11 +117,11 @@ changes are transferred, and everything is encrypted before it leaves the PC. Th
 | **Nextcloud** | your own or one you rent |
 | **S3 cloud storage** | Hetzner Object Storage, Backblaze B2, Wasabi, MinIO, Amazon … |
 
-Several at once are possible, for example the NAS and a Storage Box. SFTP, Nextcloud, S3 and backups with a name are newer than version 0.11.0.
+Several at once are possible, for example the NAS and a Storage Box. SFTP, Nextcloud, S3, snapshots and backups with a name are newer than version 0.11.0.
 
 > [!WARNING]
 > With SFTP, Nextcloud and S3, malicious software that has full rights on a PC could also **delete the backups there**. Nobody can read them, though.
-> Protect yourself with a second destination or with snapshots at the provider.
+> Protect yourself with a second destination or with [snapshots of the Storage Box](#1-choose-the-destination).
 
 <details>
 <summary><b>Your own server or NAS: rest-server with Docker</b></summary>
@@ -160,6 +160,14 @@ The new user works after about half a minute.
 
 If you leave the password empty, Hearthguard creates an SSH key and shows the line that belongs into `.ssh/authorized_keys` on the server.
 The folder starts in the home folder of the user; with a `/` in front it starts at the very top.
+
+**Recommended: snapshots of the Storage Box.** A snapshot keeps the whole box as it is. The PCs cannot delete it, so your backups survive even if malicious
+software deletes them. In Hearthguard: *Settings* → *Backup destinations* → click the box → *Snapshots of the Storage Box …*. There you make one by hand or
+switch on *One every day*; Hetzner then makes it by itself, even while your main PC is off, and keeps the last ones (up to 10).
+
+- You need an **API token**: Hetzner console → project with the Storage Box → *Security* → *API tokens* → *Generate*, with *Read & Write*.
+- The token is stored only on your main PC, never on the managed PCs. It is valid for everything in that project, so give the box a project of its own.
+- Snapshots need space on the box. To go back to one, use the Hetzner console; everything saved after it is lost then.
 
 </details>
 
@@ -433,6 +441,7 @@ hearthguard accounts office-pc           # also account-new, account-lock, accou
 hearthguard backup-target NAS http://192.168.1.10:8000 hearthguard   # add a destination
 hearthguard backup-on office-pc NAS      # back up daily; "backup office-pc" shows how it is going
 hearthguard backup-target Box u12345.your-storagebox.de u12345 sftp hearthguard   # also nextcloud, s3
+hearthguard box-snapshots Box            # also box-token Box, box-snapshot Box NAME
 hearthguard backup-now office-pc NAS before the move   # with a name
 hearthguard restore office-pc NAS latest anna Documents/Letter.odt   # get back one file
 ```
