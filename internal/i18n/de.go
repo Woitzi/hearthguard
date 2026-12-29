@@ -61,6 +61,8 @@ var de = map[string]string{
   hearthguard restart DEVICE [MINUTES]    restart (now or in X min), e.g. for an installed update
   hearthguard cancel-shutdown DEVICE      cancel a planned shutdown or restart
   hearthguard connect ADDRESS CHILD [ADMINACCOUNT]  manage a PC over SSH only, nothing is installed there
+  hearthguard pair GROUP CODE [ADDRESS]   manage the PC that is showing this code
+  hearthguard show-code [ADMINACCOUNT]    let this PC be managed: shows a code for "pair"
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
@@ -121,6 +123,8 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard neustart GERÄT [MINUTEN]    neu starten (sofort oder in X Min), z. B. für ein Update
   hearthguard aus-abbrechen GERÄT         geplantes Ausschalten oder Neustarten abbrechen
   hearthguard verbinden ADRESSE KIND [ADMINKONTO]  PC nur über SSH verwalten, dort wird nichts installiert
+  hearthguard koppeln GRUPPE CODE [ADRESSE]  den PC verwalten, der gerade diesen Code zeigt
+  hearthguard code-zeigen [ADMINKONTO]    diesen PC verwalten lassen: zeigt einen Code für „koppeln“
   hearthguard programme GERÄT [SUCHE]     Programme auflisten oder suchen (Flatpak, apt, Snap)
   hearthguard installieren GERÄT PROGRAMM-ID | programm-weg GERÄT PROGRAMM-ID
   hearthguard updates GERÄT | aktualisieren GERÄT  Updates anzeigen oder installieren
@@ -986,4 +990,46 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"File or folder:":         "Datei oder Ordner:",
 	"As seen from the home folder, e.g. Documents/Letter.odt": "Vom Benutzerordner aus gesehen, z. B. Dokumente/Brief.odt",
 	"The files are here:": "Die Dateien liegen hier:",
+
+	// pairing by code
+	"That code is not right. Please have another look at the other PC.":                                  "Der Code stimmt nicht. Bitte sehen Sie noch einmal auf dem anderen PC nach.",
+	"That code is not valid any more. Please have the other PC show a new one.":                          "Der Code gilt nicht mehr. Bitte lassen Sie sich am anderen PC einen neuen anzeigen.",
+	"The other PC could not set up the access. It says why.":                                             "Der andere PC konnte den Zugang nicht einrichten. Dort steht, warum.",
+	"The other PC could not prove that it knows the code. Nothing was changed here.":                     "Der andere PC konnte nicht beweisen, dass er den Code kennt. Hier wurde nichts geändert.",
+	"The other PC did not answer properly.":                                                              "Der andere PC hat nicht richtig geantwortet.",
+	"The other PC does not answer. Is it still showing the code, and are both in the same network?":      "Der andere PC antwortet nicht. Zeigt er den Code noch an, und sind beide im selben Netz?",
+	"Nobody entered the code in time. Nothing was changed on this PC.":                                   "Niemand hat den Code rechtzeitig eingegeben. An diesem PC wurde nichts geändert.",
+	"A wrong code was entered too often. Nothing was changed on this PC.":                                "Es wurde zu oft ein falscher Code eingegeben. An diesem PC wurde nichts geändert.",
+	"Another program is using port %d, or a code is already being shown: %w":                             "Ein anderes Programm benutzt Port %d, oder es wird schon ein Code angezeigt: %w",
+	"This needs admin rights, but %s could not be started: %w":                                           "Dafür sind Admin-Rechte nötig, aber %s ließ sich nicht starten: %w",
+	"This PC could not be prepared: %s":                                                                  "Dieser PC ließ sich nicht vorbereiten: %s",
+	"This needs admin rights. Nothing was changed on this PC.":                                           "Dafür sind Admin-Rechte nötig. An diesem PC wurde nichts geändert.",
+	"There is no account %q on this PC.":                                                                 "Das Konto %q gibt es auf diesem PC nicht.",
+	"The SSH server (openssh-server) is missing on this PC and could not be installed.":                  "Der SSH-Server (openssh-server) fehlt auf diesem PC und ließ sich nicht installieren.",
+	"The SSH server of this PC does not start. \"systemctl status sshd\" says why.":                      "Der SSH-Server dieses PCs startet nicht. „systemctl status sshd“ sagt, warum.",
+	"The SSH server of this PC does not use port 22. Please connect it by hand: \"Connect PC (SSH)\".":   "Der SSH-Server dieses PCs benutzt nicht Port 22. Bitte verbinden Sie ihn von Hand: „PC verbinden (SSH)“.",
+	"The key could not be stored on this PC.":                                                            "Der Schlüssel ließ sich auf diesem PC nicht hinterlegen.",
+	"A code has 8 characters, e.g. ABCD-EFGH. The letters I and O and the digits 0 and 1 do not occur.":  "Ein Code hat 8 Zeichen, z. B. ABCD-EFGH. Die Buchstaben I und O und die Ziffern 0 und 1 kommen nicht vor.",
+	"No PC in this network is showing a code. If it is, please enter the address that it shows as well.": "Kein PC in diesem Netz zeigt gerade einen Code. Falls doch, geben Sie bitte auch die Adresse ein, die er anzeigt.",
+	"Several PCs are showing a code. Please enter the address as well: %s":                               "Mehrere PCs zeigen gerade einen Code. Bitte geben Sie auch die Adresse ein: %s",
+	"The code was right and %s accepts this PC's key now, but the first login failed: %w":                "Der Code war richtig, und %s nimmt den Schlüssel dieses PCs jetzt an, aber die erste Anmeldung ging schief: %w",
+	"Connected: %s (%s)\n":                               "Verbunden: %s (%s)\n",
+	"No account with admin rights was found on this PC.": "Auf diesem PC wurde kein Konto mit Admin-Rechten gefunden.",
+	"Code:    %s\nAddress: %s\n\nEnter the code on the main PC (\"Connect PC with a code\"). It is valid until %s, for one connection.\nWhoever enters it gets full control over this PC, with the account %s and root. Ctrl+C ends it.\n": "Code:    %s\nAdresse: %s\n\nGeben Sie den Code am Haupt-PC ein („PC per Code verbinden“). Er gilt bis %s und für eine Verbindung.\nWer ihn eingibt, bekommt volle Kontrolle über diesen PC, mit dem Konto %s und root. Strg+C beendet das.\n",
+	"Cancelled. Nothing was changed on this PC.":     "Abgebrochen. An diesem PC wurde nichts geändert.",
+	"Done: this PC is managed by %q now.\n":          "Fertig: Diesen PC verwaltet jetzt %q.\n",
+	"Connect PC with a code":                         "PC per Code verbinden",
+	"The other PC shows it, no password needed here": "Den Code zeigt der andere PC, ein Passwort ist hier nicht nötig",
+	"Or is this the PC to be managed?":               "Oder soll dieser PC verwaltet werden?",
+	"Let this PC be managed":                         "Diesen PC verwalten lassen",
+	"Shows a code to enter on the main PC":           "Zeigt einen Code, den Sie am Haupt-PC eingeben",
+	"empty = look for it in this network":            "leer = in diesem Netz suchen",
+	"Start Hearthguard on the PC you want to manage, choose \"Let this PC be managed\" there and enter the code it shows. Hearthguard then stores this PC's SSH key there. Nothing is installed.": "Starten Sie Hearthguard auf dem PC, den Sie verwalten möchten, wählen Sie dort „Diesen PC verwalten lassen“ und geben Sie hier den angezeigten Code ein. Hearthguard hinterlegt dort dann den SSH-Schlüssel dieses PCs. Installiert wird nichts.",
+	"Code:": "Code:",
+	"Another PC with Hearthguard can then look after this one: updates, programs, backups, accounts, shutting down. Only go on if that PC is yours or you trust the person at it, because it gets full control over this PC.\n\nHearthguard switches on SSH here and stores the key of the other PC for this account and for root. That needs your admin password.": "Ein anderer PC mit Hearthguard kann sich dann um diesen kümmern: Updates, Programme, Sicherungen, Konten, Ausschalten. Machen Sie nur weiter, wenn der andere PC Ihnen gehört oder Sie der Person dort vertrauen, denn er bekommt volle Kontrolle über diesen PC.\n\nHearthguard schaltet hier SSH ein und hinterlegt den Schlüssel des anderen PCs für dieses Konto und für root. Dafür ist Ihr Admin-Passwort nötig.",
+	"Preparing … Please confirm with the admin password.":                              "Wird vorbereitet … Bitte mit dem Admin-Passwort bestätigen.",
+	"Valid for %d:%02d more minutes, for one connection. Closing this window ends it.": "Gilt noch %d:%02d Minuten und für eine Verbindung. Schließen dieses Fensters beendet das.",
+	"Enter this code on the main PC, under \"Connect PC with a code\":":                "Geben Sie diesen Code am Haupt-PC unter „PC per Code verbinden“ ein:",
+	"Address of this PC: ": "Adresse dieses PCs: ",
+	"Done: this PC is managed by \"%s\" now.\n\nHearthguard is not needed on this PC any more, you can close it.": "Fertig: Diesen PC verwaltet jetzt „%s“.\n\nHearthguard wird auf diesem PC nicht mehr gebraucht, Sie können es schließen.",
 }

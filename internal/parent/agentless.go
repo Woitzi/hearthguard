@@ -391,11 +391,9 @@ func EnsureAccess(ctx context.Context, host, admin, password, askPass string, op
 	if err := checkTarget(host, admin); err != nil {
 		return err
 	}
-	key, err := PublicKey()
+	key, err := ensureKey(ctx)
 	if err != nil {
-		if key, err = createKey(ctx); err != nil {
-			return err
-		}
+		return err
 	}
 	base := []string{"-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", "-o", "ControlPath=none", "-l", admin}
 	base = append(base, options...)

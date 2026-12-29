@@ -84,7 +84,33 @@ hostname -I
 **3. In the app:** "Add group", then "Connect PC (SSH)" – enter the address, your admin account there and its password.
 Hearthguard stores this PC's SSH key in that account; from then on it logs in without a password.
 
+**Newer than version 0.11.0:** steps 2 and 3 also work [with a code](#connect-a-pc-with-a-code), without a terminal and without a password on the main PC.
+
 **What next?** Click a PC to see its page. [Set up the backup](#backup), and have a look at the [warnings](#warnings) now and then.
+
+## Connect a PC with a code
+
+1. **On the PC you want to manage,** start the same AppImage and choose "Let this PC be managed" (on the start page or in the settings).
+   After your admin password it shows a code such as `ABCD-EFGH`.
+2. **On your main PC,** choose "Connect PC with a code" in the group and enter it. Hearthguard looks for the other PC in your network by itself;
+   if it does not find it, enter the address below the code as well.
+
+After that it is managed over SSH like every other PC, and nothing asks for a password. You can delete the AppImage there.
+
+**What happens on that PC:** SSH is switched on (and let through by firewalld or ufw), and the SSH key of your main PC is stored for the admin account and for `root`, [as described below](#no-password-just-the-ssh-key).
+Nothing is installed; only if the SSH server is missing on Fedora, Debian or Ubuntu, `openssh-server` is added. Bazzite brings it along. If you close
+the window without connecting, SSH and the firewall go back to how they were.
+
+**Why this is safe:**
+
+- A code is valid for **one connection, 10 minutes and 5 attempts**. Port 47148 is only open while it is shown.
+- **Both sides prove** to each other that they know the code, and the proof only fits that very connection. Somebody in between who passes everything on gets nowhere.
+- The main PC also learns the **SSH host key** this way, so it does not have to trust the first contact blindly.
+- Only public keys and the name of the account are transferred, no password.
+
+On the command line: `hearthguard show-code` there and `hearthguard pair GROUP CODE [ADDRESS]` here. A PC whose SSH server does not use port 22 has to be connected by hand.
+
+Newer than version 0.11.0.
 
 ## Warnings
 
@@ -296,12 +322,12 @@ get it right when you connect them. Nothing is ever removed because of a profile
 ## Passwords and security
 
 - **Looking needs no password:** overview, load, the program list and the search for updates.
-- **Neither does anything else**, once a PC was connected with its password: the SSH key is enough ([how this works](#no-password-just-the-ssh-key)).
+- **Neither does anything else**, once a PC was connected with a code or its password: the SSH key is enough ([how this works](#no-password-just-the-ssh-key)).
 - **Your main PC is the key:** whoever can use your account there can log in to the managed PCs.
 
 ## No password, just the SSH key
 
-The admin account's password is needed once per PC, normally when connecting it. With it, Hearthguard stores the SSH key of
+The admin account's password is needed once per PC, normally when connecting it ([with a code](#connect-a-pc-with-a-code) you enter it on that PC). With it, Hearthguard stores the SSH key of
 your main PC for `root` as well, so the rights belong to the key, not to the admin account. The password is never saved.
 **This also means:** whoever has your key has full rights on all managed PCs.
 
@@ -469,6 +495,8 @@ before 0.6.0 (`sudo rm /boot/grub2/user.cfg`). Update agents older than 0.6.0 wi
 ```sh
 hearthguard add-office Accounting        # add a group
 hearthguard connect office-pc Accounting admin   # connect a PC over SSH (its key must be accepted there)
+hearthguard show-code                  # on the PC to be managed: show a code
+hearthguard pair Accounting ABCD-EFGH  # on the main PC: connect the PC that shows it
 hearthguard status                       # sync and show everything
 hearthguard shutdown office-pc 15 | restart office-pc 15 | cancel-shutdown office-pc
 hearthguard console office-pc            # SSH console
@@ -542,7 +570,7 @@ Do you like Hearthguard? I am happy about a coffee: ☕ https://buymeacoffee.com
 
 ## Thanks
 
-Thanks to [FamilyTux](https://github.com/mordu646/familytux) by mordu646 (GPL-3.0) for the ideas behind updates and programs over SSH.
+Thanks to [FamilyTux](https://github.com/mordu646/familytux) by mordu646 (GPL-3.0) for the ideas behind updates and programs over SSH and connecting with a code.
 
 Thanks to [Kleeblatt](https://github.com/mordu646/kleeblatt) – a small server manager for Debian
 over SSH – for the inspiration.
