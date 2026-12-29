@@ -93,8 +93,9 @@ type data struct {
 	Profiles      []*Profile `json:"profiles,omitempty"`
 	ProfilesReady bool       `json:"profiles_ready,omitempty"`
 
-	Backups []*BackupTarget `json:"backups,omitempty"`
-	VPN     VPN             `json:"vpn,omitzero"`
+	Backups   []*BackupTarget `json:"backups,omitempty"`
+	VPN       VPN             `json:"vpn,omitzero"`
+	VPNRouter VPNRouter       `json:"vpn_router,omitzero"` // instead of VPN, see routervpn.go
 }
 
 // Transport sends a command to a device (real: ssh; in tests: directly).

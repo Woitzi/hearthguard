@@ -187,13 +187,8 @@ func (h *Household) SetUpVPN(ctx context.Context, server, address string, port i
 	if !h.isSSH(server) {
 		return ErrAgentless
 	}
-	h.mu.Lock()
-	h.refresh()
-	d := h.device(server)
-	router := d != nil && d.RouterVPN != ""
-	h.mu.Unlock()
-	if router {
-		return errors.New(i18n.T("This PC uses the VPN of your router. Please switch that off in its settings first."))
+	if _, on := h.VPNRouter(); on {
+		return errOtherVPN
 	}
 	old := h.VPN()
 	v := VPN{Server: server, Address: address, Port: port, Net: old.Net, Key: old.Key}
@@ -395,8 +390,6 @@ func (h *Household) JoinVPN(ctx context.Context, id string) (connected bool, err
 			return ErrAgentless
 		case v.Server == id:
 			return errors.New(i18n.T("This PC is the server of the VPN."))
-		case p.RouterVPN != "":
-			return errors.New(i18n.T("This PC uses the VPN of your router. Please switch that off in its settings first."))
 		}
 		if p.VPN.IP == "" {
 			ip, err := h.freeIP(v)
@@ -495,7 +488,14 @@ func (h *Household) LeaveVPN(ctx context.Context, id string) (note string, err e
 	router := d != nil && d.RouterVPN != ""
 	h.mu.Unlock()
 	if router {
-		return h.leaveRouterVPN(ctx, id)
+		reached, err := h.leaveRouterVPN(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if !reached {
+			return i18n.T("The PC could not be reached, so it still has the access. Please delete its client in the router, then it no longer gets in."), nil
+		}
+		return i18n.T("The VPN is switched off on the PC. Please also delete its client in the router."), nil
 	}
 	v := h.VPN()
 	if v.On() {
@@ -540,6 +540,9 @@ func (h *Household) leave(ctx context.Context, id string) error {
 func (h *Household) EndVPN(ctx context.Context) (missed []string, err error) {
 	h.vpnWork.Lock()
 	defer h.vpnWork.Unlock()
+	if _, on := h.VPNRouter(); on {
+		return h.endRouterVPN(ctx)
+	}
 	v, devices := h.VPN(), h.vpnDevices()
 	ids := []string{v.Server}
 	for _, d := range devices {

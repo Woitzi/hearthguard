@@ -223,10 +223,14 @@ func TestRouterVPN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := v
-	bad.Host = "a;b"
-	if _, err := h.JoinRouterVPN(ctx, laptop, bad); err == nil || len(n.ran) > 0 {
+	if _, err := h.JoinRouterVPN(ctx, laptop, v); !errors.Is(err, ErrNoVPN) {
+		t.Errorf("joined nothing: %v", err)
+	}
+	if _, err := h.SetVPNRouter(ctx, "a;b", 51820); err == nil {
 		t.Error("bad address accepted")
+	}
+	if old, err := h.SetVPNRouter(ctx, " home.example.org ", 51821); err != nil || len(old) > 0 {
+		t.Fatal(old, err)
 	}
 	if ok, err := h.JoinRouterVPN(ctx, laptop, v); err != nil || ok { // at home it does not answer there
 		t.Fatal(ok, err)
@@ -234,8 +238,20 @@ func TestRouterVPN(t *testing.T) {
 	if _, err := h.JoinRouterVPN(ctx, desk, v); err == nil {
 		t.Error("the same file for two PCs")
 	}
-	other := v
-	other.IP = "127.0.0.8"
+	if s := n.ran["laptop"]; !strings.Contains(s, "home.example.org:51821") || strings.Contains(s, "vpn.example.org") {
+		t.Error("not the address from the settings:", s)
+	}
+	read := func(ip, server string) remote.RouterVPN {
+		v, err := remote.ParseRouterVPN("[Interface]\nPrivateKey = " + key + "\nAddress = " + ip + "/32\n[Peer]\nPublicKey = " + strings.Repeat(server, 42) + "A=\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if _, err := h.JoinRouterVPN(ctx, desk, read("127.0.0.7", "b")); err == nil {
+		t.Error("file of a different router accepted")
+	}
+	other := read("127.0.0.8", "a")
 	if _, err := h.JoinRouterVPN(ctx, laptop, other); err == nil {
 		t.Error("a second file might cut the only way to the PC")
 	}
@@ -253,7 +269,7 @@ func TestRouterVPN(t *testing.T) {
 			t.Errorf("%s: %q", d.Name, d.RouterVPN)
 		}
 	}
-	if h.RemoveDevice(ctx, laptop, true) == nil || h.SetUpVPN(ctx, laptop, "vpn.example.org", 51830) == nil {
+	if h.RemoveDevice(ctx, laptop, true) == nil || h.SetUpVPN(ctx, desk, "vpn.example.org", 51830) == nil {
 		t.Error("removed or made a server while it is in the VPN of the router")
 	}
 	for _, away := range []bool{true, false} {
@@ -269,5 +285,36 @@ func TestRouterVPN(t *testing.T) {
 	}
 	if err := h.RemoveDevice(ctx, laptop, true); err != nil {
 		t.Error(err)
+	}
+	if v, _ := h.VPNRouter(); v.Key != "" || v.Address == "" {
+		t.Errorf("a wrong file would keep out the right ones: %+v", v)
+	}
+
+	// switching it off everywhere: nothing is forgotten if it fails on a PC that answers
+	n.away = map[string]bool{"127.0.0.8": true, "127.0.0.9": true}
+	if _, err := h.JoinRouterVPN(ctx, desk, v); err != nil {
+		t.Fatal(err)
+	}
+	n.away["desk"] = true
+	if missed, err := h.SetVPNRouter(ctx, "new.example.org", 51820); err != nil || len(missed) != 1 || missed[0] != "desk" {
+		t.Error(missed, err)
+	}
+	n.away["desk"] = false
+	if missed, err := h.SetVPNRouter(ctx, "new.example.org", 51820); err != nil || len(missed) > 0 || !strings.Contains(n.ran["desk"], "'new.example.org:51820'") {
+		t.Error(missed, err)
+	}
+	n.stuck = "desk"
+	if _, err := h.EndVPN(ctx); err == nil {
+		t.Error("failure not reported")
+	}
+	if _, on := h.VPNRouter(); !on {
+		t.Error("forgotten although it is still on")
+	}
+	n.stuck, n.away["desk"] = "", true
+	if missed, err := h.EndVPN(ctx); err != nil || len(missed) != 1 {
+		t.Error(missed, err)
+	}
+	if _, on := h.VPNRouter(); on {
+		t.Error("still on")
 	}
 }

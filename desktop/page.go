@@ -574,15 +574,10 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 				a.openPC(d.ID, secSettings)
 			}
 		}
-		if d.VPN.IP == "" {
-			a.routerVPN(s, d, again)
-		}
-		if d.RouterVPN != "" {
-			// one VPN is enough
-		} else if v.On() {
+		if _, byRouter := a.h.VPNRouter(); v.On() || byRouter {
 			a.vpnToggle(s, d, i18n.T("Home office"), again)
 		} else {
-			s.open("network-vpn", i18n.T("Use the VPN of Hearthguard"), i18n.T("First set up the VPN in the settings"), func() { a.goTo(place{area: atSettings}) })
+			s.open("network-vpn", i18n.T("Home office"), i18n.T("First set up the VPN in the settings"), func() { a.goTo(place{area: atSettings}) })
 		}
 	}
 	newSection(lay, "", "").danger("list-remove", i18n.T("Remove from the list"), i18n.T("Nothing is uninstalled there"), func() { a.removeDevice(d.ID, d.Name) })

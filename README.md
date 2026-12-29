@@ -351,8 +351,8 @@ Good to know:
 - Every PC makes its private key itself, and the key never leaves it. Nothing has to be changed on the router in the home office.
 - **Lost a PC?** Switch *Home office* off: the server no longer lets it in, even if the PC itself cannot be reached.
 - The server needs a public address. With a connection without an IPv4 address of its own (DS-Lite), it only works over IPv6.
-- **Your router already has a WireGuard VPN** (UniFi, FRITZ!Box …)? Then you need neither a server nor a port forwarding. In the router, create a client for the PC and download its file (`.conf`). In the settings of the PC, choose *Use the VPN of the router …* and that file. The VPN then stays on, but only for managing: what else the PC does on the internet does not go through it, and it does not get in the way in your own network either. What the PC may reach is up to the rules of your router. Every PC needs a client of its own; the file contains its private key, so delete it afterwards.
-- Command line: `hearthguard vpn-server DEVICE ADDRESS [PORT]`, `vpn-on DEVICE`, `vpn-off DEVICE`, `vpn-router DEVICE FILE [ADDRESS[:PORT]]`, `vpn`, `vpn-end yes`.
+- **Your router already has a WireGuard VPN** (UniFi, FRITZ!Box …)? Then you need neither a server nor a port forwarding. Under *Settings* → *Set up VPN …* choose *On my router* and enter its address once. For every PC, create a client of its own in the router, download its file (`.conf`), switch on *Home office* for the PC in Hearthguard and choose that file. The VPN then stays on, but only for managing: what else the PC does on the internet does not go through it, and it does not get in the way in your own network either. What the PC may reach is up to the rules of your router. The file contains the private key of the PC; Hearthguard does not keep it and offers to delete it afterwards.
+- Command line: `hearthguard vpn-server DEVICE ADDRESS [PORT]`, `vpn-router ADDRESS[:PORT]`, `vpn-on DEVICE [FILE]`, `vpn-off DEVICE`, `vpn`, `vpn-end yes`.
 
 ## User accounts
 

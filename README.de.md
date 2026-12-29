@@ -352,8 +352,8 @@ Gut zu wissen:
 - Jeder PC erzeugt seinen privaten Schlüssel selbst, und der Schlüssel verlässt ihn nie. Im Homeoffice muss am Router nichts geändert werden.
 - **PC verloren?** *Homeoffice* ausschalten: Der Server lässt ihn nicht mehr hinein, auch wenn der PC selbst nicht erreichbar ist.
 - Der Server braucht eine öffentliche Adresse. Bei Anschlüssen ohne eigene IPv4-Adresse (DS-Lite) geht es nur über IPv6.
-- **Ihr Router hat schon ein WireGuard-VPN** (UniFi, FRITZ!Box …)? Dann brauchen Sie weder Server noch Portfreigabe. Legen Sie im Router einen Client für den PC an und laden Sie dessen Datei (`.conf`) herunter. In den Einstellungen des PCs wählen Sie *VPN des Routers nutzen …* und diese Datei. Das VPN bleibt dann an, aber nur zum Verwalten: Was der PC sonst im Internet macht, läuft nicht darüber, und auch im eigenen Netz stört es nicht. Was der PC erreichen darf, bestimmen die Regeln Ihres Routers. Jeder PC braucht einen eigenen Client; die Datei enthält seinen privaten Schlüssel, löschen Sie sie danach.
-- Kommandozeile: `hearthguard vpn-server GERÄT ADRESSE [PORT]`, `vpn-an GERÄT`, `vpn-aus GERÄT`, `vpn-router GERÄT DATEI [ADRESSE[:PORT]]`, `vpn`, `vpn-beenden ja`.
+- **Ihr Router hat schon ein WireGuard-VPN** (UniFi, FRITZ!Box …)? Dann brauchen Sie weder Server noch Portfreigabe. Wählen Sie unter *Einstellungen* → *VPN einrichten …* den Punkt *Auf meinem Router* und tragen Sie einmal seine Adresse ein. Für jeden PC legen Sie im Router einen eigenen Client an, laden dessen Datei (`.conf`) herunter, schalten in Hearthguard *Homeoffice* für den PC ein und wählen diese Datei aus. Das VPN bleibt dann an, aber nur zum Verwalten: Was der PC sonst im Internet macht, läuft nicht darüber, und auch im eigenen Netz stört es nicht. Was der PC erreichen darf, bestimmen die Regeln Ihres Routers. Die Datei enthält den privaten Schlüssel des PCs; Hearthguard bewahrt sie nicht auf und bietet an, sie danach zu löschen.
+- Kommandozeile: `hearthguard vpn-server GERÄT ADRESSE [PORT]`, `vpn-router ADRESSE[:PORT]`, `vpn-an GERÄT [DATEI]`, `vpn-aus GERÄT`, `vpn`, `vpn-beenden ja`.
 
 ## Benutzerkonten
 

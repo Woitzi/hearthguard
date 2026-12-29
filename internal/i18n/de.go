@@ -72,9 +72,10 @@ var de = map[string]string{
   hearthguard account-password DEVICE ACCOUNT  set a new password and show it
   hearthguard vpn                         show the VPN for the home office and who is connected
   hearthguard vpn-server DEVICE ADDRESS [PORT]  make a PC its server; ADDRESS: of your network on the internet
-  hearthguard vpn-on DEVICE | vpn-off DEVICE  give a PC access to the VPN or take it away
-  hearthguard vpn-router DEVICE FILE [ADDRESS[:PORT]]  use the VPN of your router (file of a WireGuard client)
-  hearthguard vpn-end yes                 switch the VPN of Hearthguard off on all PCs
+  hearthguard vpn-router ADDRESS[:PORT]   use your router as the server (WireGuard, e.g. UniFi or FRITZ!Box)
+  hearthguard vpn-on DEVICE [FILE] | vpn-off DEVICE  give a PC access to the VPN or take it away;
+      FILE: only with the router, the configuration of its WireGuard client
+  hearthguard vpn-end yes                 switch the VPN off on all PCs
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
@@ -141,9 +142,10 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard konto-passwort GERÄT KONTO  neues Passwort setzen und anzeigen
   hearthguard vpn                         das VPN fürs Homeoffice zeigen und wer verbunden ist
   hearthguard vpn-server GERÄT ADRESSE [PORT]  einen PC zum Server machen; ADRESSE: Ihres Netzes im Internet
-  hearthguard vpn-an GERÄT | vpn-aus GERÄT  einem PC den Zugang zum VPN geben oder nehmen
-  hearthguard vpn-router GERÄT DATEI [ADRESSE[:PORT]]  das VPN Ihres Routers nutzen (Datei eines WireGuard-Clients)
-  hearthguard vpn-beenden ja              das VPN von Hearthguard auf allen PCs ausschalten
+  hearthguard vpn-router ADRESSE[:PORT]   Ihren Router als Server nutzen (WireGuard, z. B. UniFi oder FRITZ!Box)
+  hearthguard vpn-an GERÄT [DATEI] | vpn-aus GERÄT  einem PC Zugang zum VPN geben oder nehmen;
+      DATEI: nur beim Router, die Konfiguration seines WireGuard-Clients
+  hearthguard vpn-beenden ja              das VPN auf allen PCs ausschalten
   hearthguard sicherungen                 Sicherungsziele mit den Schlüsseln zeigen
   hearthguard sicherungsziel NAME ADRESSE BENUTZER  Ziel anlegen, fragt nach dem Passwort
       [sftp|nextcloud|s3 ORDNER]          S3: BUCKET/ORDNER; SFTP ohne Passwort: mit SSH-Schlüssel
@@ -1090,23 +1092,21 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"The settings of the VPN could not be saved on this PC, e.g. because the disk is full.": "Die Einstellungen des VPN ließen sich auf diesem PC nicht speichern, z. B. weil die Platte voll ist.",
 	"Switch home office on":                                                                 "Homeoffice einschalten",
 	"Switch home office off":                                                                "Homeoffice ausschalten",
-	"Please connect the PC first that is to be the server.":                                 "Bitte verbinden Sie zuerst den PC, der der Server werden soll.",
-	"Server:":                           "Server:",
-	"Server":                            "Server",
-	"This PC is the server of the VPN.": "Dieser PC ist der Server des VPN.",
+	"Server:":                                                                               "Server:",
+	"Server":                                                                                "Server",
+	"This PC is the server of the VPN.":                                                     "Dieser PC ist der Server des VPN.",
 	"WireGuard could not be installed on this PC. Please check its internet connection and its updates.": "WireGuard ließ sich auf diesem PC nicht installieren. Bitte prüfen Sie seine Internetverbindung und seine Updates.",
 	"Reached through the VPN right now":                                              "Wird gerade über das VPN erreicht",
 	"The server should always be on. WireGuard is installed there if it is missing.": "Der Server sollte immer laufen. Fehlt WireGuard dort, wird es installiert.",
 	"Set up VPN":       "VPN einrichten",
 	"Set up VPN …":     "VPN einrichten …",
 	"The VPN is full.": "Das VPN ist voll.",
-	"In your router, please forward this UDP port to the server. Hearthguard cannot do that for you.":                                                                                                                               "Bitte leiten Sie diesen UDP-Port in Ihrem Router an den Server weiter. Das kann Hearthguard nicht für Sie erledigen.",
-	"The VPN is not running on the server.":                                                                                                                                                                                         "Das VPN läuft auf dem Server nicht.",
-	"The address under which your network can be reached from the internet: a fixed IP or a name that always leads to it (DynDNS).":                                                                                                 "Die Adresse, unter der Ihr Netz aus dem Internet erreichbar ist: eine feste IP oder ein Name, der immer dorthin führt (DynDNS).",
-	"The server is ready, but these PCs could not be told about the change: %s. Once they can be reached, please switch \"Home office\" off and on again there.":                                                                    "Der Server ist bereit, aber diese PCs wissen noch nichts von der Änderung: %s. Sobald sie erreichbar sind, schalten Sie dort bitte „Homeoffice“ aus und wieder ein.",
-	"For PCs outside your network. They connect to a PC of yours that is always on, and Hearthguard manages them through it. They get no access to your network or to each other, and their other internet traffic stays as it is.": "Für PCs außerhalb Ihres Netzes. Sie verbinden sich mit einem Ihrer PCs, der immer läuft, und Hearthguard verwaltet sie darüber. Zugriff auf Ihr Netz oder aufeinander bekommen sie nicht, und ihr übriger Internetverkehr bleibt, wie er ist.",
-	"The port must be between 1 and 65535.": "Der Port muss zwischen 1 und 65535 liegen.",
-	"The access is gone. The PC itself could not be reached, so the settings of the VPN are still there; they no longer work.": "Der Zugang ist entzogen. Der PC selbst war nicht erreichbar, deshalb liegen die Einstellungen des VPN dort noch; sie funktionieren nicht mehr.",
+	"In your router, please forward this UDP port to the server. Hearthguard cannot do that for you.":                                                            "Bitte leiten Sie diesen UDP-Port in Ihrem Router an den Server weiter. Das kann Hearthguard nicht für Sie erledigen.",
+	"The VPN is not running on the server.":                                                                                                                      "Das VPN läuft auf dem Server nicht.",
+	"The address under which your network can be reached from the internet: a fixed IP or a name that always leads to it (DynDNS).":                              "Die Adresse, unter der Ihr Netz aus dem Internet erreichbar ist: eine feste IP oder ein Name, der immer dorthin führt (DynDNS).",
+	"The server is ready, but these PCs could not be told about the change: %s. Once they can be reached, please switch \"Home office\" off and on again there.": "Der Server ist bereit, aber diese PCs wissen noch nichts von der Änderung: %s. Sobald sie erreichbar sind, schalten Sie dort bitte „Homeoffice“ aus und wieder ein.",
+	"The port must be between 1 and 65535.":                                                                                                                      "Der Port muss zwischen 1 und 65535 liegen.",
+	"The access is gone. The PC itself could not be reached, so the settings of the VPN are still there; they no longer work.":                                   "Der Zugang ist entzogen. Der PC selbst war nicht erreichbar, deshalb liegen die Einstellungen des VPN dort noch; sie funktionieren nicht mehr.",
 	"Port (UDP):":       "Port (UDP):",
 	"last connected: ":  "zuletzt verbunden: ",
 	"connected":         "verbunden",
@@ -1176,24 +1176,28 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"End connection":                                                                                                                "Verbindung beenden",
 
 	// VPN of the router
-	"This is not the file of a WireGuard client. In your router, please create a client for this PC and download its configuration file (.conf).":                                                                                                                                "Das ist nicht die Datei eines WireGuard-Clients. Bitte legen Sie im Router einen Client für diesen PC an und laden Sie dessen Konfigurationsdatei (.conf) herunter.",
-	"The PC is set up, but it does not answer through the VPN yet. As long as it is in your network, that may be normal: many routers do not allow this way from inside. Otherwise please check whether the router lets your network reach the VPN (firewall), and the address.": "Der PC ist eingerichtet, antwortet aber noch nicht über das VPN. Solange er in Ihrem Netz ist, kann das normal sein: Viele Router erlauben diesen Weg von innen nicht. Sonst prüfen Sie bitte, ob der Router Ihr Netz ins VPN lässt (Firewall), und die Adresse.",
-	"This PC already uses the VPN of Hearthguard. Please switch that off first.":                                                  "Dieser PC nutzt schon das VPN von Hearthguard. Bitte schalten Sie das zuerst aus.",
+	"This is not the file of a WireGuard client. In your router, please create a client for this PC and download its configuration file (.conf).": "Das ist nicht die Datei eines WireGuard-Clients. Bitte legen Sie im Router einen Client für diesen PC an und laden Sie dessen Konfigurationsdatei (.conf) herunter.",
+	"The PC is set up, but it does not answer through the VPN yet. As long as it is in your network, that may be normal: many routers do not allow this way from inside. Otherwise please check whether the router lets your network reach the VPN (firewall), and the address and the port in the settings.\n\nThe file you chose contains the key of the PC. Please delete it as soon as the connection works.": "Der PC ist eingerichtet, antwortet aber noch nicht über das VPN. Solange er in Ihrem Netz ist, kann das normal sein: Viele Router erlauben diesen Weg von innen nicht. Sonst prüfen Sie bitte, ob der Router Ihr Netz ins VPN lässt (Firewall), und die Adresse und den Port in den Einstellungen.\n\nDie ausgewählte Datei enthält den Schlüssel des PCs. Bitte löschen Sie sie, sobald die Verbindung klappt.",
 	"Another PC already uses this file. Please create a client of its own in the router for every PC.":                            "Ein anderer PC nutzt diese Datei schon. Bitte legen Sie im Router für jeden PC einen eigenen Client an.",
 	"The VPN is switched off on the PC. Please also delete its client in the router.":                                             "Das VPN ist auf dem PC ausgeschaltet. Bitte löschen Sie auch dessen Client im Router.",
 	"The PC could not be reached, so it still has the access. Please delete its client in the router, then it no longer gets in.": "Der PC war nicht erreichbar und hat den Zugang deshalb noch. Bitte löschen Sie dessen Client im Router, dann kommt er nicht mehr hinein.",
 	"This PC uses the VPN of your router. Please switch that off in its settings first.":                                          "Dieser PC nutzt das VPN Ihres Routers. Bitte schalten Sie das zuerst in seinen Einstellungen aus.",
-	"Address there: ":   "Adresse dort: ",
-	"VPN of the router": "VPN des Routers",
-	"Switch the VPN off on this PC? If it is not in your network, it can then no longer be managed.": "Das VPN auf diesem PC ausschalten? Ist er nicht in Ihrem Netz, kann er dann nicht mehr verwaltet werden.",
-	"Use the VPN of the router …":                         "VPN des Routers nutzen …",
-	"For routers with WireGuard, e.g. UniFi or FRITZ!Box": "Für Router mit WireGuard, z. B. UniFi oder FRITZ!Box",
-	"Configuration file of the WireGuard client":          "Konfigurationsdatei des WireGuard-Clients",
-	"WireGuard": "WireGuard",
+	"Configuration file of the WireGuard client":                                                                                  "Konfigurationsdatei des WireGuard-Clients",
 	"All files": "Alle Dateien",
-	"Every PC needs a client of its own in the router. Do not use the file on any other device.": "Jeder PC braucht im Router einen eigenen Client. Benutzen Sie die Datei auf keinem anderen Gerät.",
-	"Address of the PC:": "Adresse des PCs:",
-	"Under this address the PC finds your router from outside. If the file contains an address of your home network, enter your public one here (fixed IP or DynDNS).": "Unter dieser Adresse findet der PC Ihren Router von außen. Steht in der Datei eine Adresse aus Ihrem Heimnetz, tragen Sie hier Ihre öffentliche ein (feste IP oder DynDNS).",
-	"The PC is connected through the VPN of the router.": "Der PC ist über das VPN des Routers verbunden.",
-	"Use the VPN of Hearthguard":                         "VPN von Hearthguard nutzen",
+	"There already is a VPN with a different server. Please switch it off in the settings first.":                                                                                            "Es gibt schon ein VPN mit einem anderen Server. Bitte schalten Sie es zuerst in den Einstellungen aus.",
+	"This file belongs to a different VPN server than those of the other PCs. If you have set the VPN up anew in the router, please save its address in the settings again.":                 "Diese Datei gehört zu einem anderen VPN-Server als die der anderen PCs. Falls Sie das VPN im Router neu eingerichtet haben, speichern Sie bitte seine Adresse in den Einstellungen noch einmal.",
+	"The address is saved. These PCs could not be reached and still use the previous one: %s. Please save it again when they can be reached.":                                                "Die Adresse ist gespeichert. Diese PCs waren nicht erreichbar und nutzen noch die bisherige: %s. Bitte speichern Sie sie noch einmal, wenn sie erreichbar sind.",
+	"Please also delete the clients of the PCs in the router.":                                                                                                                               "Bitte löschen Sie auch die Clients der PCs im Router.",
+	"For PCs outside your network. They connect to your router or to a PC of yours that is always on, and Hearthguard manages them through it. Their other internet traffic stays as it is.": "Für PCs außerhalb Ihres Netzes. Sie verbinden sich mit Ihrem Router oder mit einem Ihrer PCs, der immer läuft, und Hearthguard verwaltet sie darüber. Ihr übriger Internetverkehr bleibt, wie er ist.",
+	"For every PC, please create a WireGuard client of its own in the router and download its file; you choose it when you switch the PC on here.":                                           "Legen Sie bitte für jeden PC im Router einen eigenen WireGuard-Client an und laden Sie dessen Datei herunter; Sie wählen sie aus, wenn Sie den PC hier einschalten.",
+	"Address missing, please enter it here": "Adresse fehlt, bitte hier eintragen",
+	"%s · port %d":                          "%s · Port %d",
+	"Server: your router":                   "Server: Ihr Router",
+	"The PC is connected through the VPN of the router.\n\nThe file you chose contains its key and is no longer needed. Delete it now?": "Der PC ist über das VPN des Routers verbunden.\n\nDie ausgewählte Datei enthält seinen Schlüssel und wird nicht mehr gebraucht. Jetzt löschen?",
+	"On my router (UniFi, FRITZ!Box …)":                              "Auf meinem Router (UniFi, FRITZ!Box …)",
+	"On one of my PCs":                                               "Auf einem meiner PCs",
+	"Where does the VPN server run?":                                 "Wo läuft der VPN-Server?",
+	"WireGuard has to be switched on in the router as a VPN server.": "Im Router muss WireGuard als VPN-Server eingeschaltet sein.",
+	"The file names port %d, but the settings say %d. If that is not on purpose, please correct the port in the settings first.": "In der Datei steht Port %d, in den Einstellungen %d. Falls das keine Absicht ist, korrigieren Sie bitte zuerst den Port in den Einstellungen.",
+	"Continue anyway?": "Trotzdem fortfahren?",
 }

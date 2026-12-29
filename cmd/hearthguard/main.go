@@ -52,9 +52,10 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard account-password DEVICE ACCOUNT  set a new password and show it
   hearthguard vpn                         show the VPN for the home office and who is connected
   hearthguard vpn-server DEVICE ADDRESS [PORT]  make a PC its server; ADDRESS: of your network on the internet
-  hearthguard vpn-on DEVICE | vpn-off DEVICE  give a PC access to the VPN or take it away
-  hearthguard vpn-router DEVICE FILE [ADDRESS[:PORT]]  use the VPN of your router (file of a WireGuard client)
-  hearthguard vpn-end yes                 switch the VPN of Hearthguard off on all PCs
+  hearthguard vpn-router ADDRESS[:PORT]   use your router as the server (WireGuard, e.g. UniFi or FRITZ!Box)
+  hearthguard vpn-on DEVICE [FILE] | vpn-off DEVICE  give a PC access to the VPN or take it away;
+      FILE: only with the router, the configuration of its WireGuard client
+  hearthguard vpn-end yes                 switch the VPN off on all PCs
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
@@ -646,6 +647,17 @@ func run(cmdline []string) error {
 			return err
 		})
 	case "vpn":
+		if v, on := h.VPNRouter(); on {
+			fmt.Println(v.Endpoint())
+			for _, c := range h.Children() {
+				for _, d := range c.Devices {
+					if d.RouterVPN != "" {
+						fmt.Printf("%s: %s\n", d.Name, d.RouterVPN)
+					}
+				}
+			}
+			return nil
+		}
 		v := h.VPN()
 		if !v.On() {
 			return parent.ErrNoVPN
@@ -677,43 +689,49 @@ func run(cmdline []string) error {
 		}
 		return err
 	case "vpn-on":
+		join, pending := h.JoinVPN, parent.VPNPending
+		if router, on := h.VPNRouter(); on {
+			file, err := a.at(2)
+			if err != nil {
+				return err
+			}
+			v, err := remote.ReadRouterVPN(file)
+			if err != nil {
+				return err
+			}
+			if router.Address != "" {
+				if note := router.OtherPort(v); note != "" {
+					fmt.Println(note)
+				}
+			}
+			join = func(ctx context.Context, id string) (bool, error) { return h.JoinRouterVPN(ctx, id, v) }
+			pending = parent.RouterVPNPending
+		}
 		return withDevice(func(id string) error {
-			connected, err := h.JoinVPN(ctx, id)
+			connected, err := join(ctx, id)
 			if err == nil && connected {
 				fmt.Println(i18n.T("connected"))
 			} else if err == nil {
-				fmt.Println(parent.VPNPending)
+				fmt.Println(pending)
 			}
 			return err
 		})
 	case "vpn-router":
-		file, err := a.at(2)
+		address, err := a.at(1)
 		if err != nil {
 			return err
 		}
-		text, err := os.ReadFile(file)
-		if err != nil {
-			return err
-		}
-		v, err := remote.ParseRouterVPN(string(text))
-		if err != nil {
-			return err
-		}
-		if len(a) > 3 {
-			v.Host = a[3]
-			if host, port, err := net.SplitHostPort(a[3]); err == nil {
-				v.Host = host
-				if v.Port, err = strconv.Atoi(port); err != nil {
-					return fmt.Errorf(i18n.T("%q is not a port number"), port)
-				}
+		port := parent.DefaultRouterPort
+		if host, p, err := net.SplitHostPort(address); err == nil {
+			address = host
+			if port, err = strconv.Atoi(p); err != nil {
+				return fmt.Errorf(i18n.T("%q is not a port number"), p)
 			}
 		}
-		return withDevice(func(id string) error {
-			connected, err := h.JoinRouterVPN(ctx, id, v)
-			if err == nil && connected {
-				fmt.Println(i18n.T("connected"))
-			} else if err == nil {
-				fmt.Println(parent.RouterVPNPending)
+		return withPassword(func() error {
+			missed, err := h.SetVPNRouter(ctx, address, port)
+			if err == nil && len(missed) > 0 {
+				fmt.Printf(parent.OldRouterAddress+"\n", strings.Join(missed, ", "))
 			}
 			return err
 		})
@@ -730,8 +748,12 @@ func run(cmdline []string) error {
 			return errors.New(i18n.T("please confirm: hearthguard vpn-end yes"))
 		}
 		return withPassword(func() error {
+			_, router := h.VPNRouter()
 			missed, err := h.EndVPN(ctx)
-			if err == nil && len(missed) > 0 {
+			if err == nil && router {
+				fmt.Println(parent.DeleteClients)
+			}
+			if len(missed) > 0 {
 				fmt.Printf(i18n.T("The VPN is off. These PCs could not be reached and still have its settings: %s")+"\n", strings.Join(missed, ", "))
 			}
 			return err

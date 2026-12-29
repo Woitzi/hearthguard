@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 
@@ -23,6 +24,18 @@ type RouterVPN struct {
 	Host                       string // address of the router on the internet
 	Port                       int
 	mtu                        int // 0 = not in the file
+}
+
+// Key is the public key of the router.
+func (v RouterVPN) Key() string { return v.public }
+
+// ReadRouterVPN reads the file of a client.
+func ReadRouterVPN(file string) (RouterVPN, error) {
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return RouterVPN{}, err
+	}
+	return ParseRouterVPN(string(text))
 }
 
 // ParseRouterVPN reads the configuration file of a WireGuard client.
@@ -106,6 +119,14 @@ func (p PC) JoinRouterVPN(ctx context.Context, password string, v RouterVPN) err
 	_, err := publicKey(p.rootInput(ctx, password, v.private+" "+v.preshared, vpnCommon+vpnRouter,
 		v.IP, v.public, strconv.Itoa(v.mtu), net.JoinHostPort(v.Host, strconv.Itoa(v.Port))))
 	return vpnError(err)
+}
+
+// SetVPNEndpoint notes a new address of the router. A connection that works stays as it is; the
+// PC uses the address as soon as there is no contact any more (see hearthguard-vpn-renew).
+func (p PC) SetVPNEndpoint(ctx context.Context, password, endpoint string) error {
+	_, err := p.vpn(ctx, password, `[ -e $dir/$i.endpoint ] || no off
+printf '%s\n' "$1" > $dir/$i.endpoint.new && mv $dir/$i.endpoint.new $dir/$i.endpoint || no write`, endpoint)
+	return err
 }
 
 // At returns the options for ssh to reach a PC at another address, under its usual name.
