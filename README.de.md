@@ -10,7 +10,8 @@
   <a href="https://buymeacoffee.com/woitzi"><img src="docs/badge-coffee.svg" alt="Buy Me a Coffee"></a>
 </p>
 
-<p align="center"><a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage"><img src="docs/download-de.svg" alt="AppImage herunterladen"></a></p>
+<p align="center"><a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage"><img src="docs/download-de.svg" alt="AppImage herunterladen"></a>
+<a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-Pair-x86_64"><img src="docs/download-pair-de.svg" alt="Das kleine Koppel-Programm herunterladen"></a></p>
 
 <p align="center">
   <a href="#schnellstart">Schnellstart</a> ·
@@ -52,12 +53,15 @@
 | 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian und Ubuntu auch alle apt-Pakete und Snaps |
 | ⬆️ **Updates** | Sehen, was neu ist, und mit Fortschrittsbalken und laufendem Protokoll installieren – für rpm-ostree, dnf, apt, Flatpak und Snap |
 | ⚠️ **Warnungen** | Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, Sicherung fehlt, PC lange nicht gesehen |
-| 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS, eine Hetzner Storage Box (SFTP), Nextcloud oder S3; mit Status und Wiederherstellen |
+| 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS, eine Hetzner Storage Box (SFTP), Nextcloud oder S3; mit Status und Wiederherstellen. **Ganze PCs** lassen sich auf eine leere Festplatte zurückspielen (Debian, Ubuntu); auf einem rest-server werden alte Sicherungen auf Wunsch jede Woche gelöscht |
+| 🔗 **Verbinden per Code** | Der andere PC zeigt einen Code, Sie geben ihn ein – ohne Terminal, ohne Passwort am Haupt-PC |
 | 📸 **System-Snapshots** | Das System vor einem Update festhalten und zurückkehren, wenn es schiefgeht (btrfs, z. B. Fedora) |
 | 👤 **Benutzerkonten** | Konten anlegen und sperren, neues Passwort setzen |
 | 🏢 **Gruppen** | Alle PCs einer Gruppe aktualisieren, sichern, neu starten oder ausschalten; Programmprofile legen fest, was jeder PC haben soll |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
 | 🌍 **Deutsch und Englisch** | App und Kommandozeile |
+
+<p align="center"><img src="docs/how-de.svg" alt="Ihr Haupt-PC verwaltet die anderen PCs über SSH; sie sichern auf Ihren Server oder Ihr NAS und können dort nichts löschen" width="820"></p>
 
 Alles läuft über **SSH**, ohne Cloud, Konto oder Server. Auf den verwalteten PCs muss **nichts installiert** werden.
 Nur die Sicherung braucht mehr: einen Server, ein NAS oder Cloud-Speicher als Ziel und das Programm restic, das Hearthguard dort von selbst installiert.
@@ -84,7 +88,7 @@ hostname -I
 **3. In der App:** „Gruppe hinzufügen“, dann „PC verbinden (SSH)“ – Adresse, Ihr Admin-Konto dort und dessen Passwort
 eintragen. Hearthguard hinterlegt dort den SSH-Schlüssel dieses PCs und meldet sich danach ohne Passwort an.
 
-**Neuer als Version 0.11.0:** Schritt 2 und 3 gehen auch [mit einem Code](#pc-per-code-verbinden), ohne Terminal und ohne Passwort am Haupt-PC.
+**Noch einfacher:** Schritt 2 und 3 gehen auch [mit einem Code](#pc-per-code-verbinden), ohne Terminal und ohne Passwort am Haupt-PC.
 
 **Und dann?** Ein Klick auf einen PC öffnet seine Seite. [Richten Sie die Sicherung ein](#sicherung-backup), und schauen Sie ab und zu in die [Warnungen](#warnungen).
 
@@ -94,6 +98,8 @@ eintragen. Hearthguard hinterlegt dort den SSH-Schlüssel dieses PCs und meldet 
    Nach Ihrem Admin-Passwort zeigt es einen Code wie `ABCD-EFGH`. Das AppImage kann das auch: „Diesen PC verwalten lassen“, auf der Startseite oder in den Einstellungen.
 2. **Auf Ihrem Haupt-PC** in der Gruppe „PC per Code verbinden“ wählen und ihn eingeben. Hearthguard sucht den anderen PC selbst in Ihrem Netz;
    findet es ihn nicht, geben Sie auch die Adresse ein, die unter dem Code steht.
+
+<p align="center"><img src="docs/code-de.png" alt="Fenster mit dem Code, der am Haupt-PC eingegeben wird" width="480"></p>
 
 Danach wird er wie jeder andere PC über SSH verwaltet, und nichts fragt nach einem Passwort. Das kleine Programm hat dann ausgedient: Nichts davon läuft weiter, Sie können es löschen.
 
@@ -111,8 +117,6 @@ das Fenster, ohne zu verbinden, sind SSH und Firewall wieder wie vorher.
 Das kleine Programm öffnet seine Fenster mit `kdialog` oder `zenity`, die KDE und GNOME meist mitbringen; fehlen beide, zeigt es den Code in einem Terminal.
 
 Auf der Kommandozeile: dort `hearthguard code-zeigen`, hier `hearthguard koppeln GRUPPE CODE [ADRESSE]`. Einen PC, dessen SSH-Server nicht Port 22 benutzt, verbinden Sie von Hand.
-
-Neuer als Version 0.11.0.
 
 ## Warnungen
 
@@ -147,7 +151,7 @@ Jeder PC sichert seine Benutzerordner **einmal täglich von selbst**, auch wenn 
 | **Nextcloud** | die eigene oder eine gemietete |
 | **S3-Cloud-Speicher** | Hetzner Object Storage, Backblaze B2, Wasabi, MinIO, Amazon … |
 
-Mehrere zugleich sind möglich, zum Beispiel das NAS und eine Storage Box. SFTP, Nextcloud, S3, Snapshots und Sicherungen mit Namen sind neuer als Version 0.11.0.
+Mehrere zugleich sind möglich, zum Beispiel das NAS und eine Storage Box.
 
 > [!WARNING]
 > Bei SFTP, Nextcloud und S3 könnte Schadsoftware, die auf einem PC volle Rechte hat, die Sicherungen dort auch **löschen**. Lesen kann sie trotzdem niemand.
@@ -278,6 +282,8 @@ Unter Unraid legen Sie einen zweiten Container wie den ersten an: ein freier Hos
 Dann in Hearthguard: *Einstellungen* → *Sicherungsziele* → auf das Ziel klicken → *Alte Sicherungen löschen …*. Dort die Adresse des zweiten Servers und sein Passwort eintragen.
 Hearthguard **zeigt zuerst, was gelöscht würde**, und fragt nach. Danach passiert es jede Woche, solange Hearthguard auf Ihrem Haupt-PC läuft.
 
+<p align="center"><img src="docs/clean-de.png" alt="Liste der alten Sicherungen, die gelöscht würden, je PC" width="540"></p>
+
 - Einen Zugang, den auch die PCs benutzen könnten, lehnt Hearthguard ab.
 - Sicherungen, die Schadsoftware mit einem alten Datum anlegt, verdrängen die echten nicht: Es zählt, wann Ihr Haupt-PC eine Sicherung zum ersten Mal gesehen hat.
 - Wer einen PC monatelang beherrscht, füllt dessen Sicherungen trotzdem mit eigenen Daten. Machen Sie ab und zu eine Sicherung mit Namen, die wird nie gelöscht.
@@ -303,9 +309,7 @@ und Einstellungen mit. Jede Sicherung ist ein Stand außerhalb des PCs, zu dem e
 - Daten auf weiteren Festplatten sind nicht dabei; Hearthguard zeigt an, welche Ordner das betrifft.
 - Nicht dabei sind Zwischenspeicher, Papierkörbe und installierte Steam-Spiele.
 
-Neuer als Version 0.11.0.
-
-**Bisherige Grenzen:** Alte Sicherungen werden noch nicht gelöscht, der Platzbedarf wächst also mit den Änderungen. Mit `http://` geht das
+**Bisherige Grenzen:** Mit `http://` geht das
 Passwort des Servers unverschlüsselt durchs Netz; außerhalb des eigenen Netzes `https://` verwenden.
 
 ## System-Snapshots
@@ -321,8 +325,6 @@ bleibt als Snapshot erhalten, Sie können also wieder vor.
 - Auch Daten außerhalb der Benutzerordner, z. B. von Datenbanken, gehen zurück, ebenso eine Sicherung, die erst nach dem Snapshot in Hearthguard eingerichtet wurde: dann neu einschalten.
 - Benutzerkonten, Passwörter und Sperren bleiben, wie sie jetzt sind. Wer gesperrt wurde, kommt also nicht wieder hinein.
 - Ein Snapshot liegt auf derselben Festplatte. **Er ersetzt keine Sicherung.**
-
-Neuer als Version 0.11.0.
 
 ## Benutzerkonten
 

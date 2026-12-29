@@ -10,7 +10,8 @@
   <a href="https://buymeacoffee.com/woitzi"><img src="docs/badge-coffee.svg" alt="Buy Me a Coffee"></a>
 </p>
 
-<p align="center"><a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage"><img src="docs/download-en.svg" alt="Download the AppImage"></a></p>
+<p align="center"><a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-x86_64.AppImage"><img src="docs/download-en.svg" alt="Download the AppImage"></a>
+<a href="https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-Pair-x86_64"><img src="docs/download-pair-en.svg" alt="Download the small pairing program"></a></p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -52,12 +53,15 @@
 | 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian and Ubuntu also all apt packages and snaps |
 | ⬆️ **Updates** | See what is new, then install it with a progress bar and a live log – for rpm-ostree, dnf, apt, Flatpak and Snap |
 | ⚠️ **Warnings** | Storage almost full, security updates waiting, restart overdue, service crashed, backup missing, PC not seen for long |
-| 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS, a Hetzner Storage Box (SFTP), Nextcloud or S3; with status and restore |
+| 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS, a Hetzner Storage Box (SFTP), Nextcloud or S3; with status and restore. **Whole PCs** can be brought back onto an empty disk (Debian, Ubuntu); on a rest-server, old backups are deleted every week if you like |
+| 🔗 **Connect with a code** | The other PC shows a code, you enter it – no terminal, no password on the main PC |
 | 📸 **System snapshots** | Keep the system before an update and go back if it goes wrong (btrfs, e.g. Fedora) |
 | 👤 **User accounts** | Create and lock accounts, set a new password |
 | 🏢 **Groups** | Update, back up, restart or shut down all PCs of a group; program profiles say what every PC should have |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
 | 🌍 **English and German** | App and command line |
+
+<p align="center"><img src="docs/how-en.svg" alt="Your main PC manages the other PCs over SSH; they save their backups to your server or NAS and cannot delete them" width="820"></p>
 
 Everything runs over **SSH**, without a cloud, an account or a server. **Nothing needs to be installed** on the managed PCs.
 Only the backup needs more: a server, a NAS or cloud storage as the destination, and the program restic, which Hearthguard installs there by itself.
@@ -84,7 +88,7 @@ hostname -I
 **3. In the app:** "Add group", then "Connect PC (SSH)" – enter the address, your admin account there and its password.
 Hearthguard stores this PC's SSH key in that account; from then on it logs in without a password.
 
-**Newer than version 0.11.0:** steps 2 and 3 also work [with a code](#connect-a-pc-with-a-code), without a terminal and without a password on the main PC.
+**Even easier:** steps 2 and 3 also work [with a code](#connect-a-pc-with-a-code), without a terminal and without a password on the main PC.
 
 **What next?** Click a PC to see its page. [Set up the backup](#backup), and have a look at the [warnings](#warnings) now and then.
 
@@ -94,6 +98,8 @@ Hearthguard stores this PC's SSH key in that account; from then on it logs in wi
    After your admin password it shows a code such as `ABCD-EFGH`. The AppImage can do the same: "Let this PC be managed", on the start page or in the settings.
 2. **On your main PC,** choose "Connect PC with a code" in the group and enter it. Hearthguard looks for the other PC in your network by itself;
    if it does not find it, enter the address below the code as well.
+
+<p align="center"><img src="docs/code-en.png" alt="Window with the code that is entered on the main PC" width="480"></p>
 
 After that it is managed over SSH like every other PC, and nothing asks for a password. The small program has done its job then: nothing of it keeps running, you can delete it.
 
@@ -111,8 +117,6 @@ the window without connecting, SSH and the firewall go back to how they were.
 The small program opens its windows with `kdialog` or `zenity`, which KDE and GNOME usually bring along; without them it shows the code in a terminal.
 
 On the command line: `hearthguard show-code` there and `hearthguard pair GROUP CODE [ADDRESS]` here. A PC whose SSH server does not use port 22 has to be connected by hand.
-
-Newer than version 0.11.0.
 
 ## Warnings
 
@@ -147,7 +151,7 @@ changes are transferred, and everything is encrypted before it leaves the PC. Th
 | **Nextcloud** | your own or one you rent |
 | **S3 cloud storage** | Hetzner Object Storage, Backblaze B2, Wasabi, MinIO, Amazon … |
 
-Several at once are possible, for example the NAS and a Storage Box. SFTP, Nextcloud, S3, snapshots and backups with a name are newer than version 0.11.0.
+Several at once are possible, for example the NAS and a Storage Box.
 
 > [!WARNING]
 > With SFTP, Nextcloud and S3, malicious software that has full rights on a PC could also **delete the backups there**. Nobody can read them, though.
@@ -278,6 +282,8 @@ On Unraid, add a second container like the first one: a free host port, the **sa
 Then in Hearthguard: *Settings* → *Backup destinations* → click the destination → *Delete old backups …*. Enter the address of the second server and its password.
 Hearthguard first **shows what would be deleted** and asks. After that it happens every week while Hearthguard is running on your main PC.
 
+<p align="center"><img src="docs/clean-en.png" alt="List of the old backups that would be deleted, for each PC" width="540"></p>
+
 - Hearthguard refuses a login that the PCs could use as well.
 - Backups that malicious software adds with an old date do not push out the real ones: what counts is when your main PC first saw a backup.
 - Still, whoever controls a PC for months fills its backups with their own data. Make a backup with a name now and then, those are never deleted.
@@ -303,9 +309,7 @@ saved every day. Each backup is a state outside of the PC that it can return to,
 - Data on other disks is not included; Hearthguard shows which folders that affects.
 - Left out are caches, trash folders and installed Steam games.
 
-Newer than version 0.11.0.
-
-**Limits so far:** old backups are not deleted yet, so the space needed grows with the changes. With `http://` the server's password
+**Limits so far:** with `http://` the server's password
 crosses the network unencrypted; outside your own network use `https://`.
 
 ## System snapshots
@@ -320,8 +324,6 @@ Page of a PC → *System snapshots*. A snapshot keeps the system as it is: progr
 - Data outside the home folders, e.g. of databases, goes back as well, and so does a backup set up in Hearthguard after the snapshot: switch it on again.
 - User accounts, passwords and locks stay as they are now, so nobody who was locked out gets back in.
 - A snapshot is on the same disk. **It does not replace a backup.**
-
-Newer than version 0.11.0.
 
 ## User accounts
 
