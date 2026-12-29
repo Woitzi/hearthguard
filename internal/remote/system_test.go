@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"context"
 	"errors"
 	"os/exec"
 	"strings"
@@ -48,7 +49,7 @@ func TestRestoreOnlyLive(t *testing.T) {
 			t.Error(source, string(out), err)
 		}
 	}
-	if err := (PC{}).RestoreSystem(t.Context(), "", Repo{}, "12345678", LiveDisk{Path: "/dev/sda; true"}); err == nil {
+	if _, err := (PC{}).RestoreSystem(t.Context(), "", Repo{}, "12345678", LiveDisk{Path: "/dev/sda; true"}); err == nil {
 		t.Error("strange disk")
 	}
 }
@@ -65,6 +66,16 @@ func TestPlainConnectError(t *testing.T) {
 	e := ConnectError("ssh: connect to host x port 22: No route to host")
 	if plain(e) != e || plain(errors.New(string(e))).Error() == string(e) {
 		t.Error(plain(e))
+	}
+}
+
+func TestChangedHostKey(t *testing.T) {
+	pc := PC{Shell: func(context.Context, string) (string, string, error) {
+		return "", "@@@@\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.", exec.Command("sh", "-c", "exit 255").Run()
+	}}
+	_, err := pc.run(t.Context(), "true")
+	if no := ConnectError(""); !errors.As(err, &no) || strings.Contains(err.Error(), "@@") {
+		t.Error(err)
 	}
 }
 

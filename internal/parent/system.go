@@ -3,6 +3,7 @@ package parent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -69,7 +70,8 @@ func (h *Household) LiveSnapshots(ctx context.Context, l *LiveSystem, target, so
 	return out, err
 }
 
-// RestoreSystem erases the disk and brings the PC back. live hears how it goes.
+// RestoreSystem erases the disk and brings the PC back. live hears how it goes. The SSH host
+// keys of the PC come along and are recorded here.
 func (h *Household) RestoreSystem(ctx context.Context, l *LiveSystem, target, source, snapshot string, disk remote.LiveDisk, live func(line string)) error {
 	repo, err := h.findRepo(target, source)
 	if err != nil {
@@ -77,7 +79,21 @@ func (h *Household) RestoreSystem(ctx context.Context, l *LiveSystem, target, so
 	}
 	pc := l.pc
 	pc.Live = live
-	return pc.RestoreSystem(ctx, l.password, repo, snapshot, disk)
+	keys, err := pc.RestoreSystem(ctx, l.password, repo, snapshot, disk)
+	h.mu.Lock()
+	host := ""
+	if d := h.device(source); d != nil {
+		host = d.Host
+	}
+	h.mu.Unlock()
+	if host == "" || len(keys) == 0 {
+		return err
+	}
+	// Something else may have answered at its address in the meantime, e.g. the live system.
+	if e := pinHostKeys(context.WithoutCancel(ctx), host, keys); e != nil {
+		err = errors.Join(err, fmt.Errorf(i18n.T("The PC is back, only its SSH key could not be recorded on this PC: %w"), e))
+	}
+	return err
 }
 
 // FindBackupSource finds a PC that has backups there, by name or ID. It need not be in

@@ -288,20 +288,25 @@ if [ -n "$loader" ]; then
     efibootmgr -q -c -d "$2" -p "$n" -L "$(sed -n 's/^os //p' "$work/facts")" -l "$loader" 2>/dev/null
   fi
 fi
+# From now on this PC answers with these keys, so nobody has to trust them blindly.
+for k in "$t"/etc/ssh/ssh_host_*_key.pub; do [ ! -f "$k" ] || awk '{ print "@@hostkey", $1, $2; exit }' "$k"; done
 sync; umount -R "$t" || exit 1
 [ $rc = 0 ] || { echo @sys-partly; tail -n 10 "$work/why"; }
 `
 
 // RestoreSystem erases a disk of the PC, which has to run a live system, and brings back
 // the system of a backup there. Live hears how it goes.
-func (p PC) RestoreSystem(ctx context.Context, password string, repo Repo, snapshot string, disk LiveDisk) error {
+func (p PC) RestoreSystem(ctx context.Context, password string, repo Repo, snapshot string, disk LiveDisk) (hostKeys []string, err error) {
 	if !snapshotID.MatchString(snapshot) || !diskPath.MatchString(disk.Path) {
-		return errors.New("invalid backup or disk")
+		return nil, errors.New("invalid backup or disk")
 	}
 	live, partly := p.Live, false
 	var rest []string
 	p.Live = func(l string) {
+		key, isKey := strings.CutPrefix(l, "@@hostkey ")
 		switch {
+		case isKey:
+			hostKeys = append(hostKeys, key)
 		case l == "@sys-partly":
 			partly = true
 		case partly:
@@ -310,11 +315,11 @@ func (p PC) RestoreSystem(ctx context.Context, password string, repo Repo, snaps
 			live(l)
 		}
 	}
-	_, err := p.backup(ctx, password, repo, "HG_NEEDS=16\n"+useRestic+restoreSystem, snapshot, disk.Path, strconv.FormatUint(disk.Size, 10))
+	_, err = p.backup(ctx, password, repo, "HG_NEEDS=16\n"+useRestic+restoreSystem, snapshot, disk.Path, strconv.FormatUint(disk.Size, 10))
 	if err == nil && partly {
-		return errors.New(i18n.T("The PC is back, but not everything could be restored:") + "\n" + strings.Join(rest, "\n"))
+		return hostKeys, errors.New(i18n.T("The PC is back, but not everything could be restored:") + "\n" + strings.Join(rest, "\n"))
 	}
-	return err
+	return hostKeys, err
 }
 
 // System: is it a backup of the whole PC?

@@ -27,6 +27,9 @@ func TestPinHostKeys(t *testing.T) {
 	if err := pinHostKeys(ctx, "kid.local", []string{b}); err != nil {
 		t.Fatal(err)
 	}
+	if pinHostKeys(ctx, "kid.local", []string{b, "ssh-ed25519 AAAA\n* " + a}) == nil { // changes nothing
+		t.Error("strange key")
+	}
 	got, _ := os.ReadFile(file)
 	if string(got) != "other "+a+"\nkid.local "+b+"\n" {
 		t.Errorf("%q", got)

@@ -116,6 +116,9 @@ func (p PC) run(ctx context.Context, body string) (string, error) {
 	if errors.As(err, &ee) {
 		switch ee.ExitCode() {
 		case 255: // of ssh itself
+			if strings.Contains(text, "REMOTE HOST IDENTIFICATION HAS CHANGED") { // its long warning in capitals only frightens
+				text = i18n.T("This PC has a different SSH key than the last time. If it was set up again, connect it once more with a code. Otherwise something else may be answering at its address.")
+			}
 			return "", ConnectError(text)
 		case exitNeedPassword:
 			return "", ErrPassword

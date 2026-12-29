@@ -92,6 +92,11 @@ func lastingName(ctx context.Context, hostname, ip string) string {
 // pinHostKeys records the host keys that came with the pairing, so ssh does not have to trust
 // the first contact. Older ones for this address are replaced: the code vouches for the new ones.
 func pinHostKeys(ctx context.Context, host string, keys []string) error {
+	for _, k := range keys {
+		if !pair.IsHostKey(k) {
+			return errors.New("invalid host key")
+		}
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err

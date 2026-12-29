@@ -1035,6 +1035,8 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Which account with admin rights should the main PC use?":                                              "Welches Konto mit Admin-Rechten soll der Haupt-PC benutzen?",
 	"Continue":                          "Weiter",
 	"Press Enter to close this window.": "Zum Schließen dieses Fensters Enter drücken.",
-	"Address of this PC: ":              "Adresse dieses PCs: ",
+	"This PC has a different SSH key than the last time. If it was set up again, connect it once more with a code. Otherwise something else may be answering at its address.": "Dieser PC hat einen anderen SSH-Schlüssel als beim letzten Mal. Falls er neu eingerichtet wurde, verbinden Sie ihn noch einmal per Code. Sonst antwortet unter seiner Adresse vielleicht etwas anderes.",
+	"The PC is back, only its SSH key could not be recorded on this PC: %w":                                                                                                   "Der PC ist zurück, nur sein SSH-Schlüssel ließ sich auf diesem PC nicht eintragen: %w",
+	"Address of this PC: ": "Adresse dieses PCs: ",
 	"Done: this PC is managed by \"%s\" now.\n\nHearthguard is not needed on this PC any more, you can close it.": "Fertig: Diesen PC verwaltet jetzt „%s“.\n\nHearthguard wird auf diesem PC nicht mehr gebraucht, Sie können es schließen.",
 }

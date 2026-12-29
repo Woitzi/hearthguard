@@ -90,6 +90,9 @@ var (
 	accountPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*\$?$`)
 )
 
+// IsHostKey: type and data of a public SSH host key, nothing else.
+func IsHostKey(s string) bool { return hostKeyPattern.MatchString(s) }
+
 func newCode() string {
 	b := make([]byte, codeLength)
 	rand.Read(b) // never fails
@@ -342,7 +345,7 @@ func connect(ctx context.Context, address, code, key, name string) (Answer, erro
 		return Answer{}, ErrAnswer
 	}
 	for _, k := range ans.HostKeys {
-		if !hostKeyPattern.MatchString(k) {
+		if !IsHostKey(k) {
 			return Answer{}, ErrAnswer
 		}
 	}
