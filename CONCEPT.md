@@ -39,6 +39,20 @@ Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only 
 4. **User accounts** ✔: create, lock, reset the password. The account Hearthguard logs in with and the last admin account cannot be locked.
 5. **Backup with status:** back up the home folders; last successful backup, size and errors per PC; a warning if it is too old. Destination selectable per group: own NAS/server or cloud, also both at once **[fixed]**. **[proposal]** restic (encrypted, stores only changes) **[done]** to a server or NAS with rest-server, where the PCs cannot delete anything; also to SFTP (e.g. the Hetzner Storage Box), Nextcloud and S3 **[done]**, where they can; backups with a name **[done]**; snapshots of the Storage Box, which the PCs cannot delete **[done]**. Snapshots of the system on the PC (btrfs), also before updates, and going back to them **[done]**. Next: deleting old backups. It is only finished once restoring has been tested, too.
 
+### Still open (as of 29 Dec)
+
+**To build**
+- Deleting old backups, with a separate login that only the main PC knows
+- Searching, installing and removing programs with dnf (Fedora)
+- Deleting user accounts; creating an account for a whole group
+- Syncing the settings between several main PCs; pairing PCs with a code
+- A command for "snapshot before every update" (so far only in the app)
+
+**To test on real devices**
+- Snapshots of a real Hetzner Storage Box (so far only tested against a simulated API)
+- System snapshots outside a virtual machine
+- System update with progress display on Bazzite
+
 ## Features
 
 ### Basic wishes **[fixed]**

@@ -40,6 +40,20 @@ Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noc
 4. **Benutzerkonten** ✔: anlegen, sperren, Passwort zurücksetzen. Das Konto, mit dem Hearthguard sich anmeldet, und das letzte Admin-Konto lassen sich nicht sperren.
 5. **Backup mit Status:** die Benutzerordner sichern, dazu letzte erfolgreiche Sicherung, Größe und Fehler je PC; Warnung, wenn sie zu alt ist. Ziel je Gruppe wählbar: eigenes NAS/Server oder Cloud, auch beides zugleich **[fest]**. **[Vorschlag]** restic (verschlüsselt, speichert nur Änderungen) **[fertig]** zu einem Server oder NAS mit rest-server, wo die PCs nichts löschen können; auch zu SFTP (z. B. der Hetzner Storage Box), Nextcloud und S3 **[fertig]**, wo sie es können; Sicherungen mit Namen **[fertig]**; Snapshots der Storage Box, die die PCs nicht löschen können **[fertig]**. System-Snapshots am PC (btrfs), auch vor Updates, samt Zurückkehren **[fertig]**. Als Nächstes: Löschen alter Sicherungen. Fertig ist es erst, wenn auch das Wiederherstellen getestet ist.
 
+### Noch offen (Stand 29.12.)
+
+**Bauen**
+- Alte Sicherungen löschen, mit einem eigenen Zugang, den nur der Haupt-PC kennt
+- Programme über dnf (Fedora) suchen, installieren und entfernen
+- Benutzerkonten löschen; ein Konto für eine ganze Gruppe anlegen
+- Einstellungen zwischen mehreren Haupt-PCs abgleichen; PCs per Code koppeln
+- Befehl für „Snapshot vor jedem Update“ (bisher nur in der App)
+
+**An echten Geräten prüfen**
+- Snapshots einer echten Hetzner Storage Box (bisher nur gegen eine nachgestellte Schnittstelle getestet)
+- System-Snapshots außerhalb einer virtuellen Maschine
+- Systemupdate mit Fortschrittsanzeige auf Bazzite
+
 ## Funktionen
 
 ### Grundwünsche **[fest]**
