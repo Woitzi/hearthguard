@@ -19,6 +19,7 @@ import (
 
 	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
+	"github.com/Woitzi/hearthguard/internal/pair"
 	"github.com/Woitzi/hearthguard/internal/parent"
 	"github.com/Woitzi/hearthguard/internal/remote"
 	"github.com/Woitzi/hearthguard/internal/view"
@@ -39,6 +40,8 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard restart DEVICE [MINUTES]    restart (now or in X min), e.g. for an installed update
   hearthguard cancel-shutdown DEVICE      cancel a planned shutdown or restart
   hearthguard connect ADDRESS CHILD [ADMINACCOUNT]  manage a PC over SSH only, nothing is installed there
+  hearthguard pair GROUP CODE [ADDRESS]   manage the PC that is showing this code
+  hearthguard show-code [ADMINACCOUNT]    let this PC be managed: shows a code for "pair"
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
@@ -103,7 +106,7 @@ var german = map[string]string{
 	"sicherung-jetzt": "backup-now", "sicherungsstaende": "snapshots", "wiederherstellen": "restore",
 	"system-snapshots-zeigen": "system-snapshots", "system-snapshot-neu": "system-snapshot", "system-snapshot-weg": "system-snapshot-delete", "system-zurueck": "system-back",
 	"box-schluessel": "box-token", "box-snapshots-zeigen": "box-snapshots", "box-snapshot-neu": "box-snapshot",
-	"verbinden": "connect", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
+	"verbinden": "connect", "koppeln": "pair", "code-zeigen": "show-code", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
 
@@ -199,12 +202,15 @@ func run(cmdline []string) error {
 			i18n.T("Then here: hearthguard add-device ADDRESS CHILD\n"), key)
 		return nil
 	}
+	if cmd == "show-code" { // on the managed PC
+		return showCode(a[1:])
+	}
 	h, err := parent.OpenDefault(os.Getenv("HEARTHGUARD_TZ"), parent.SSH{})
 	if err != nil {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "backup-on", "snapshots",
+	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "pair", "backup-on", "snapshots",
 		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot"}, cmd) {
 		limit = parent.LongAction
 	}
@@ -340,6 +346,27 @@ func run(cmdline []string) error {
 		}
 		_, err = h.AddSSHDevice(ctx, host, admin, id)
 		return err
+	case "pair":
+		id, err := child(1)
+		if err != nil {
+			return err
+		}
+		code, err := a.at(2)
+		if err != nil {
+			return err
+		}
+		address, _ := a.at(3)
+		if id, err = h.Pair(ctx, code, address, id); err != nil {
+			return err
+		}
+		for _, c := range h.Children() {
+			for _, d := range c.Devices {
+				if d.ID == id {
+					fmt.Printf(i18n.T("Connected: %s (%s)\n"), d.Name, d.Host)
+				}
+			}
+		}
+		return nil
 	case "programs":
 		return withDevice(func(id string) error {
 			apps, note, err := h.Programs(ctx, id, nil)
@@ -890,4 +917,30 @@ func printStatus(h *parent.Household) {
 			}
 		}
 	}
+}
+
+// showCode lets this PC be managed; it ends when the main PC is connected.
+func showCode(a args) error {
+	account, _ := a.at(0)
+	if account == "" {
+		admins := pair.Admins()
+		if len(admins) == 0 {
+			return errors.New(i18n.T("No account with admin rights was found on this PC."))
+		}
+		account = admins[0]
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	name, err := pair.Offer(ctx, account, pair.AsRoot(false), func(s pair.Shown) {
+		fmt.Printf(i18n.T("Code:    %s\nAddress: %s\n\nEnter the code on the main PC (\"Connect PC with a code\"). It is valid until %s, for one connection.\nWhoever enters it gets full control over this PC, with the account %s and root. Ctrl+C ends it.\n"),
+			s.Code, strings.Join(s.Addresses, ", "), s.Until.Format("15:04"), account)
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return errors.New(i18n.T("Cancelled. Nothing was changed on this PC."))
+		}
+		return err
+	}
+	fmt.Printf(i18n.T("Done: this PC is managed by %q now.\n"), name)
+	return nil
 }

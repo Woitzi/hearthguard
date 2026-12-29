@@ -31,7 +31,7 @@ Feste Sicherheitsregeln für beide, eine Folge der blockierten PCs mit 0.5.0/0.6
 2. Die Einrichtung ändert nichts, wenn sich danach kein anderes Admin-Konto am PC anmelden könnte.
 3. Der Not-Aus hebt alles auf – aus der Ferne oder direkt am PC, ohne Netzwerk und ohne funktionierenden Agenten.
 
-Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noch Zeitregeln brauchen ✔; Updates und Flatpak-Programme aus der Ferne ✔; Koppeln per Code; Programme über apt und Snaps ✔ (die Suche findet alle Pakete, auch ohne Katalog); Programme über dnf; Sperren und Abriegeln ohne Dienst.
+Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noch Zeitregeln brauchen ✔; Updates und Flatpak-Programme aus der Ferne ✔; Koppeln per Code ✔ (`internal/pair`: TLS 1.3, beide Seiten beweisen den Code für diese Verbindung, danach nur SSH-Schlüssel); Programme über apt und Snaps ✔ (die Suche findet alle Pakete, auch ohne Katalog); Programme über dnf; Sperren und Abriegeln ohne Dienst.
 
 ### Büro verwalten **[fest, 28.12.]**, in dieser Reihenfolge
 1. **Gruppenaktionen** ✔: Updates, Programme und Neustart für alle PCs einer Gruppe, mit einem Ergebnis je PC. Ein PC, der nicht antwortet, hält die anderen nicht auf.
@@ -46,13 +46,14 @@ Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noc
 - Alte Sicherungen löschen, mit einem eigenen Zugang, den nur der Haupt-PC kennt
 - Programme über dnf (Fedora) suchen, installieren und entfernen
 - Benutzerkonten löschen; ein Konto für eine ganze Gruppe anlegen
-- Einstellungen zwischen mehreren Haupt-PCs abgleichen; PCs per Code koppeln
+- Einstellungen zwischen mehreren Haupt-PCs abgleichen
 - Befehl für „Snapshot vor jedem Update“ (bisher nur in der App)
 
 **An echten Geräten prüfen**
 - Snapshots einer echten Hetzner Storage Box (bisher nur gegen eine nachgestellte Schnittstelle getestet)
 - System-Snapshots außerhalb einer virtuellen Maschine
 - Systemupdate mit Fortschrittsanzeige auf Bazzite
+- PC per Code verbinden, mit dem Passwortfenster von KDE und GNOME, auf Bazzite
 
 ## Funktionen
 

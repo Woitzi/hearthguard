@@ -84,7 +84,33 @@ hostname -I
 **3. In der App:** „Gruppe hinzufügen“, dann „PC verbinden (SSH)“ – Adresse, Ihr Admin-Konto dort und dessen Passwort
 eintragen. Hearthguard hinterlegt dort den SSH-Schlüssel dieses PCs und meldet sich danach ohne Passwort an.
 
+**Neuer als Version 0.11.0:** Schritt 2 und 3 gehen auch [mit einem Code](#pc-per-code-verbinden), ohne Terminal und ohne Passwort am Haupt-PC.
+
 **Und dann?** Ein Klick auf einen PC öffnet seine Seite. [Richten Sie die Sicherung ein](#sicherung-backup), und schauen Sie ab und zu in die [Warnungen](#warnungen).
+
+## PC per Code verbinden
+
+1. **Auf dem PC, den Sie verwalten möchten,** dasselbe AppImage starten und „Diesen PC verwalten lassen“ wählen (auf der Startseite oder in den Einstellungen).
+   Nach Ihrem Admin-Passwort zeigt er einen Code wie `ABCD-EFGH`.
+2. **Auf Ihrem Haupt-PC** in der Gruppe „PC per Code verbinden“ wählen und ihn eingeben. Hearthguard sucht den anderen PC selbst in Ihrem Netz;
+   findet es ihn nicht, geben Sie auch die Adresse ein, die unter dem Code steht.
+
+Danach wird er wie jeder andere PC über SSH verwaltet, und nichts fragt nach einem Passwort. Das AppImage können Sie dort löschen.
+
+**Was auf jenem PC passiert:** SSH wird eingeschaltet (und von firewalld oder ufw durchgelassen), und der SSH-Schlüssel Ihres Haupt-PCs wird für das Admin-Konto und für `root` hinterlegt, [wie unten beschrieben](#ohne-passwort-mit-dem-ssh-schlüssel).
+Installiert wird nichts; nur wenn auf Fedora, Debian oder Ubuntu der SSH-Server fehlt, kommt `openssh-server` dazu. Bazzite bringt ihn mit. Schließen Sie
+das Fenster, ohne zu verbinden, sind SSH und Firewall wieder wie vorher.
+
+**Warum das sicher ist:**
+
+- Ein Code gilt für **eine Verbindung, 10 Minuten und 5 Versuche**. Port 47148 ist nur offen, solange er angezeigt wird.
+- **Beide Seiten beweisen** einander, dass sie den Code kennen, und der Beweis passt nur zu genau dieser Verbindung. Wer dazwischen sitzt und alles weiterreicht, kommt nicht weiter.
+- Der Haupt-PC erfährt so auch den **SSH-Host-Schlüssel** und muss dem ersten Kontakt nicht blind vertrauen.
+- Übertragen werden nur öffentliche Schlüssel und der Name des Kontos, kein Passwort.
+
+Auf der Kommandozeile: dort `hearthguard code-zeigen`, hier `hearthguard koppeln GRUPPE CODE [ADRESSE]`. Einen PC, dessen SSH-Server nicht Port 22 benutzt, verbinden Sie von Hand.
+
+Neuer als Version 0.11.0.
 
 ## Warnungen
 
@@ -275,12 +301,12 @@ es gleich beim Verbinden bekommen. Wegen eines Profils wird nie etwas entfernt.
 ## Passwörter und Sicherheit
 
 - **Ansehen braucht kein Passwort:** Übersicht, Auslastung, Programmliste und die Suche nach Updates.
-- **Alles andere auch nicht**, sobald ein PC mit seinem Passwort verbunden wurde: Der SSH-Schlüssel genügt ([so funktioniert das](#ohne-passwort-mit-dem-ssh-schlüssel)).
+- **Alles andere auch nicht**, sobald ein PC per Code oder mit seinem Passwort verbunden wurde: Der SSH-Schlüssel genügt ([so funktioniert das](#ohne-passwort-mit-dem-ssh-schlüssel)).
 - **Ihr Haupt-PC ist der Schlüssel:** Wer dort Ihr Konto benutzen kann, kommt auch auf die verwalteten PCs.
 
 ## Ohne Passwort, mit dem SSH-Schlüssel
 
-Das Passwort des Admin-Kontos ist je PC einmal nötig, normalerweise beim Verbinden. Damit hinterlegt Hearthguard den
+Das Passwort des Admin-Kontos ist je PC einmal nötig, normalerweise beim Verbinden ([per Code](#pc-per-code-verbinden) geben Sie es an jenem PC ein). Damit hinterlegt Hearthguard den
 SSH-Schlüssel Ihres Haupt-PCs auch für `root`; die Rechte hängen also am Schlüssel, nicht am Admin-Konto. Gespeichert wird
 das Passwort nie. **Das heißt auch:** Wer Ihren Schlüssel hat, hat volle Rechte auf allen verwalteten PCs.
 
@@ -450,6 +476,8 @@ gesetztes Startmenü-Passwort (`sudo rm /boot/grub2/user.cfg`). Agenten vor 0.6.
 ```sh
 hearthguard buero-neu Buchhaltung        # Gruppe anlegen
 hearthguard verbinden buero-pc Buchhaltung admin   # PC per SSH verbinden (er muss den Schlüssel schon kennen)
+hearthguard code-zeigen                  # auf dem PC, der verwaltet werden soll: Code anzeigen
+hearthguard koppeln Buchhaltung ABCD-EFGH  # am Haupt-PC: den PC verbinden, der ihn zeigt
 hearthguard status                       # alles abgleichen und anzeigen
 hearthguard aus buero-pc 15 | neustart buero-pc 15 | aus-abbrechen buero-pc
 hearthguard konsole buero-pc             # SSH-Konsole
@@ -523,7 +551,7 @@ Gefällt dir Hearthguard? Über einen Kaffee freue ich mich: ☕ https://buymeac
 
 ## Danke
 
-Danke an [FamilyTux](https://github.com/mordu646/familytux) von mordu646 (GPL-3.0) für die Ideen zu Updates und Programmen über SSH.
+Danke an [FamilyTux](https://github.com/mordu646/familytux) von mordu646 (GPL-3.0) für die Ideen zu Updates und Programmen über SSH und zum Verbinden per Code.
 
 Danke an [Kleeblatt](https://github.com/mordu646/kleeblatt) – ein kleiner Server-Manager für Debian
 über SSH – für die Inspiration.

@@ -73,6 +73,7 @@ func (a *app) sidebar() *qt.QWidget {
 	lay.SetContentsMargins(10, 12, 10, 12)
 	lay.AddWidget2(a.side.QWidget, 1)
 	add, menu := menuButton("list-add", i18n.T("Add"), i18n.T("Add a PC or a group"))
+	menu.AddAction2(qt.QIcon_FromTheme("network-connect"), i18n.T("Connect PC with a code")).OnTriggered(func() { a.pairDialog("") })
 	menu.AddAction2(qt.QIcon_FromTheme("network-connect"), i18n.T("Connect PC (SSH)")).OnTriggered(func() { a.connectDialog("") })
 	menu.AddAction2(qt.QIcon_FromTheme("list-add-user"), addGroupText()).OnTriggered(func() { a.addGroupDialog(false) })
 	if a.h.ScreenTime {
@@ -204,6 +205,7 @@ func (a *app) welcome(page *qt.QVBoxLayout) {
 		return
 	}
 	s.action("list-add", addGroupText(), i18n.T("e.g. family or office"), func() { a.addGroupDialog(true) })
+	newSection(page, i18n.T("Or is this the PC to be managed?"), "").action("network-connect", i18n.T("Let this PC be managed"), i18n.T("Shows a code to enter on the main PC"), a.showCodeDialog)
 }
 
 // pcRow: name and state of a PC with its most important meters; opens its page.
@@ -280,6 +282,7 @@ func (a *app) groupPage(page *qt.QVBoxLayout, id string) {
 	for _, d := range c.Devices {
 		a.pcRow(s, d)
 	}
+	s.action("network-connect", i18n.T("Connect PC with a code"), i18n.T("The other PC shows it, no password needed here"), func() { a.pairDialog(id) })
 	s.action("network-connect", i18n.T("Connect PC (SSH)"), "", func() { a.connectDialog(id) })
 
 	p, chosen := a.h.GroupProfile(id)
@@ -360,6 +363,7 @@ func (a *app) settingsPage(page *qt.QVBoxLayout) {
 	heading(page, i18n.T("Settings"))
 	newSection(page, i18n.T("General"), "").toggle("system-run", i18n.T("Start at login"), i18n.T("Hearthguard then waits in the system tray"), parent.Autostart(), a.setAutostart)
 	a.targetSection(page)
+	newSection(page, i18n.T("This PC"), "").action("network-connect", i18n.T("Let this PC be managed"), i18n.T("Shows a code to enter on the main PC"), a.showCodeDialog)
 	s := newSection(page, "Language / Sprache", "")
 	for _, l := range i18n.Languages {
 		s.choice(languageName(l), "", l == i18n.Setting(), func() {

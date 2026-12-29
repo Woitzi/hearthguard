@@ -30,7 +30,7 @@ Fixed safety rules for both, a consequence of the frozen PCs with 0.5.0/0.6.0:
 2. Setup changes nothing if no other admin account could log in at the PC afterwards.
 3. Emergency off lifts everything – remotely, or at the PC itself without a network and without a working agent.
 
-Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only needed for time rules ✔; updates and Flatpak programs remotely ✔; pairing by code; apt programs and snaps ✔ (the search finds all packages, also without a catalog); dnf programs; lock and lockdown without the service.
+Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only needed for time rules ✔; updates and Flatpak programs remotely ✔; pairing by code ✔ (`internal/pair`: TLS 1.3, both sides prove the code for that connection, then only SSH keys); apt programs and snaps ✔ (the search finds all packages, also without a catalog); dnf programs; lock and lockdown without the service.
 
 ### Managing an office **[fixed, 28 Dec]**, in this order
 1. **Group actions** ✔: updates, programs and restart for all PCs of a group, with a result per PC. A PC that does not answer does not hold up the others.
@@ -45,13 +45,14 @@ Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only 
 - Deleting old backups, with a separate login that only the main PC knows
 - Searching, installing and removing programs with dnf (Fedora)
 - Deleting user accounts; creating an account for a whole group
-- Syncing the settings between several main PCs; pairing PCs with a code
+- Syncing the settings between several main PCs
 - A command for "snapshot before every update" (so far only in the app)
 
 **To test on real devices**
 - Snapshots of a real Hetzner Storage Box (so far only tested against a simulated API)
 - System snapshots outside a virtual machine
 - System update with progress display on Bazzite
+- Connecting a PC with a code, with the password window of KDE and GNOME, on Bazzite
 
 ## Features
 
