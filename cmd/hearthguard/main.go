@@ -49,6 +49,10 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard account-new DEVICE ACCOUNT [FULL-NAME] [admin]  create an account, the password is shown
   hearthguard account-lock DEVICE ACCOUNT | account-unlock DEVICE ACCOUNT  lock (logs out) or unlock
   hearthguard account-password DEVICE ACCOUNT  set a new password and show it
+  hearthguard vpn                         show the VPN for the home office and who is connected
+  hearthguard vpn-server DEVICE ADDRESS [PORT]  make a PC its server; ADDRESS: of your network on the internet
+  hearthguard vpn-on DEVICE | vpn-off DEVICE  give a PC access to the VPN or take it away
+  hearthguard vpn-end yes                 switch the VPN off on all PCs
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
@@ -110,6 +114,7 @@ var german = map[string]string{
 	"profile": "profiles", "profil-neu": "profile-new", "profil-loeschen": "profile-delete", "profil-dazu": "profile-add", "profil-weg": "profile-remove",
 	"gruppe-profil": "group-profile", "gruppe-pruefen": "check-group", "gruppe-ergaenzen": "complete-group",
 	"konten": "accounts", "konto-neu": "account-new", "konto-sperren": "account-lock", "konto-freigeben": "account-unlock", "konto-passwort": "account-password",
+	"vpn-an": "vpn-on", "vpn-aus": "vpn-off", "vpn-beenden": "vpn-end",
 	"sicherungen": "backups", "sicherungsziel": "backup-target", "sicherungsziel-weg": "backup-target-remove", "sicherung": "backup", "sicherung-an": "backup-on", "sicherung-aus": "backup-off", "vollsicherung-an": "system-backup-on", "vollsicherung-aus": "system-backup-off", "pc-zurueckspielen": "bring-back",
 	"sicherung-jetzt": "backup-now", "sicherungsstaende": "snapshots", "wiederherstellen": "restore",
 	"system-snapshots-zeigen": "system-snapshots", "system-snapshot-neu": "system-snapshot", "system-snapshot-weg": "system-snapshot-delete", "system-zurueck": "system-back",
@@ -223,7 +228,7 @@ func run(cmdline []string) error {
 	}
 	limit := time.Minute
 	if slices.Contains([]string{"install", "remove-program", "updates", "update", "programs", "warnings", "pair", "backup-on", "system-backup-on", "snapshots",
-		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login"}, cmd) {
+		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login", "vpn-server", "vpn-on", "vpn-off", "vpn-end"}, cmd) {
 		limit = parent.LongAction
 	}
 	if cmd == "restore" || cmd == "bring-back" {
@@ -263,14 +268,10 @@ func run(cmdline []string) error {
 		}
 		return h.FindBackupTarget(name)
 	}
-	withDevice := func(fn func(id string) error) error {
-		id, err := device(1)
-		if err != nil {
-			return err
-		}
+	withPassword := func(fn func() error) error {
 		// ask for the password of the admin account if the action needs it
 		for {
-			err := fn(id)
+			err := fn()
 			var need *parent.PasswordError
 			if !errors.As(err, &need) {
 				return err
@@ -283,6 +284,13 @@ func run(cmdline []string) error {
 			cancel() // typing must not use up the time
 			ctx, cancel = context.WithTimeout(context.Background(), limit)
 		}
+	}
+	withDevice := func(fn func(id string) error) error {
+		id, err := device(1)
+		if err != nil {
+			return err
+		}
+		return withPassword(func() error { return fn(id) })
 	}
 
 	switch cmd {
@@ -632,6 +640,66 @@ func run(cmdline []string) error {
 			}
 			if err == nil || errors.Is(err, remote.ErrNotRenewed) {
 				fmt.Printf(i18n.T("Account: %s\nPassword: %s\n\nPlease pass it on now, Hearthguard does not keep it.")+"\n", name, pw)
+			}
+			return err
+		})
+	case "vpn":
+		v := h.VPN()
+		if !v.On() {
+			return parent.ErrNoVPN
+		}
+		fmt.Println(v.Endpoint())
+		return withPassword(func() error {
+			list, err := h.VPNStates(ctx)
+			for _, s := range list {
+				fmt.Printf("%s: %s\n", s.Name, view.VPNState(s, h.Loc))
+			}
+			return err
+		})
+	case "vpn-server":
+		address, err := a.at(2)
+		if err != nil {
+			return err
+		}
+		port := parent.DefaultVPNPort
+		if len(a) > 3 {
+			if port, err = strconv.Atoi(a[3]); err != nil {
+				return fmt.Errorf(i18n.T("%q is not a port number"), a[3])
+			}
+		} else if v := h.VPN(); v.On() {
+			port = v.Port
+		}
+		err = withDevice(func(id string) error { return h.SetUpVPN(ctx, id, address, port) })
+		if err == nil {
+			fmt.Printf(i18n.T("The server is ready. In your router, please forward UDP port %d to it.")+"\n", port)
+		}
+		return err
+	case "vpn-on":
+		return withDevice(func(id string) error {
+			connected, err := h.JoinVPN(ctx, id)
+			if err == nil && connected {
+				fmt.Println(i18n.T("connected"))
+			} else if err == nil {
+				fmt.Println(parent.VPNPending)
+			}
+			return err
+		})
+	case "vpn-off":
+		return withDevice(func(id string) error {
+			note, err := h.LeaveVPN(ctx, id)
+			if note != "" {
+				fmt.Println(note)
+			}
+			return err
+		})
+	case "vpn-end":
+		if s, _ := a.at(1); s != "yes" && s != "ja" {
+			return errors.New(i18n.T("please confirm: hearthguard vpn-end yes"))
+		}
+		return withPassword(func() error {
+			missed, err := h.EndVPN(ctx)
+			if err == nil && len(missed) > 0 {
+				fmt.Printf(i18n.T("The VPN is off. These PCs could not be reached and still have its settings: %s")+"\n", strings.Join(missed, ", "))
 			}
 			return err
 		})

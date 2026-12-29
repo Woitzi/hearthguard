@@ -56,6 +56,7 @@ type PC struct {
 	// KnownHosts: a file for the key of the host instead of the usual one; a live system has a
 	// different key than the PC that usually answers at this address.
 	KnownHosts string
+	Options    []string          // more options for ssh, see Through
 	Live       func(line string) // receives the output of an update while it runs (may be nil)
 }
 
@@ -186,6 +187,7 @@ func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 	} else if path := controlPath(); path != "" { // reuse the connection for 2 minutes
 		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120", "-o", "ControlPath="+path)
 	}
+	args = append(args, p.Options...)
 	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", p.Host, "sh -s")...)
 	cmd.Stdin = strings.NewReader(script)
 	var out, errb bytes.Buffer
@@ -221,7 +223,7 @@ func controlPath() string {
 // hangUp ends the shared connection: it keeps the rights the key had when it was opened.
 func (p PC) hangUp(ctx context.Context) {
 	if path := controlPath(); p.Shell == nil && path != "" {
-		_ = exec.CommandContext(ctx, "ssh", "-O", "exit", "-o", "ControlPath="+path, "-l", p.Admin, "--", p.Host).Run() // there may be none
+		_ = exec.CommandContext(ctx, "ssh", append([]string{"-O", "exit", "-o", "ControlPath=" + path, "-l", p.Admin}, append(slices.Clone(p.Options), "--", p.Host)...)...).Run() // there may be none
 	}
 }
 

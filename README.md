@@ -57,6 +57,7 @@
 | 🔗 **Connect with a code** | The other PC shows a code, you enter it – no terminal, no password on the main PC |
 | 📸 **System snapshots** | Keep the system before an update and go back if it goes wrong (btrfs, e.g. Fedora) |
 | 👤 **User accounts** | Create and lock accounts, set a new password |
+| 🏡 **Home office** | Manage PCs outside your network through a VPN of your own (WireGuard) |
 | 🏢 **Groups** | Update, back up, restart or shut down all PCs of a group; program profiles say what every PC should have |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
 | 🌍 **English and German** | App and command line |
@@ -324,6 +325,22 @@ Page of a PC → *System snapshots*. A snapshot keeps the system as it is: progr
 - Data outside the home folders, e.g. of databases, goes back as well, and so does a backup set up in Hearthguard after the snapshot: switch it on again.
 - User accounts, passwords and locks stay as they are now, so nobody who was locked out gets back in.
 - A snapshot is on the same disk. **It does not replace a backup.**
+
+## VPN for the home office
+
+With this, Hearthguard also manages PCs that are not in your network. They connect by themselves to one of your PCs that is always on (the *server*), and Hearthguard reaches them through it. It uses WireGuard, which is installed if it is missing.
+
+1. Connect the PC that is to be the server. Then *Settings* → *Set up VPN …*: enter the server and the address of your network on the internet (a fixed IP or DynDNS).
+2. In your router, forward the UDP port shown (51830) to the server. Hearthguard cannot do that for you.
+3. Switch on *Home office* for each PC that leaves, while it is still in your network.
+
+Good to know:
+
+- **Only for managing:** These PCs get no access to your network, to the server or to each other. Their other internet traffic does not go through the VPN. Backups to a NAS in your network therefore only continue once the PC is back.
+- Every PC makes its private key itself, and the key never leaves it. Nothing has to be changed on the router in the home office.
+- **Lost a PC?** Switch *Home office* off: the server no longer lets it in, even if the PC itself cannot be reached.
+- The server needs a public address. With a connection without an IPv4 address of its own (DS-Lite), it only works over IPv6.
+- Command line: `hearthguard vpn-server DEVICE ADDRESS [PORT]`, `vpn-on DEVICE`, `vpn-off DEVICE`, `vpn`, `vpn-end yes`.
 
 ## User accounts
 

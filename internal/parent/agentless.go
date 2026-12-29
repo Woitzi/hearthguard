@@ -68,20 +68,16 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 		h.mu.Unlock()
 		return ErrNotFound
 	}
-	d, password, mk := *p, h.passwords[id], h.pc
+	d, password := *p, h.passwords[id]
 	h.mu.Unlock()
 	if d.Admin == "" {
 		return ErrNoAdmin
 	}
-	pc := remote.PC{Host: d.Host, Admin: d.Admin}
-	if mk != nil {
-		pc = mk(d)
+	pc, err := h.route(d)
+	if err != nil {
+		return fmt.Errorf("%s: %w", d.Name, err)
 	}
-	if d.SSH { // the ID of the others belongs to the service, which checks it itself
-		pc.ID = d.ID
-	}
-	pc.Root = d.Root
-	err := h.openRoot(&pc, d, password)
+	err = h.openRoot(&pc, d, password)
 	if err == nil {
 		err = fn(pc, password)
 	}
@@ -241,6 +237,9 @@ func (h *Household) probe(ctx context.Context, id string, save bool) error {
 			h.live[id] = live{status: &st, load: st.Load}
 		}
 		return nil
+	}
+	if st.Info != nil {
+		h.refreshRestored(id, time.Duration(st.Info.UptimeSeconds)*time.Second)
 	}
 	return h.change(func() error {
 		d := h.device(id)

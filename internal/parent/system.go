@@ -86,6 +86,9 @@ func (h *Household) RestoreSystem(ctx context.Context, l *LiveSystem, target, so
 	pc := l.pc
 	pc.Live = live
 	keys, err := pc.RestoreSystem(ctx, l.password, repo, snapshot, disk)
+	if err == nil {
+		err = h.vpnRestored(source)
+	}
 	h.mu.Lock()
 	host := ""
 	if d := h.device(source); d != nil {

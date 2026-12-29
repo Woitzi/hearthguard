@@ -67,6 +67,7 @@ type Device struct {
 	SnapBefore bool      `json:"snap_before,omitempty"`
 	Warnings   []Warning `json:"warnings,omitempty"` // see warning.go
 	Missed     Missed    `json:"missed,omitzero"`
+	VPN        VPNMember `json:"vpn,omitzero"` // see vpn.go
 }
 
 // live: last state and last error of a device (in memory only). The load comes separately
@@ -89,6 +90,7 @@ type data struct {
 	ProfilesReady bool       `json:"profiles_ready,omitempty"`
 
 	Backups []*BackupTarget `json:"backups,omitempty"`
+	VPN     VPN             `json:"vpn,omitzero"`
 }
 
 // Transport sends a command to a device (real: ssh; in tests: directly).
@@ -130,6 +132,8 @@ type Household struct {
 	histFiles  sync.Mutex               // held while writing or deleting them; before mu
 	cleaning   sync.Mutex               // held while old backups are deleted; before mu
 	cleanPause time.Time                // no attempt before; guarded by cleaning
+	vpnWork    sync.Mutex               // held while the VPN is changed; before mu
+	overVPN    map[string]bool          // by device ID: the VPN was the way that worked last
 	iconLocks  sync.Map                 // device ID → *sync.Mutex
 	pc         func(d Device) remote.PC // nil = real ssh; replaced in tests
 }
@@ -171,6 +175,7 @@ type DeviceView struct {
 	PeerWarning string
 	Game        string // name of the game running right now ("" = none)
 	NoTimeRules bool   // the child has time rules, but this PC lacks the service for them
+	OverVPN     bool   // it is reached through the VPN right now
 }
 
 // Online: it answered last time.
@@ -197,7 +202,7 @@ func (h *Household) Children() []ChildView {
 			for app, sec := range d.Games[day] {
 				v.Games[h.gameName(app)] += sec
 			}
-			dv := DeviceView{Device: *d, Err: h.live[d.ID].err, NoTimeRules: d.SSH && !rules.Office}
+			dv := DeviceView{Device: *d, Err: h.live[d.ID].err, NoTimeRules: d.SSH && !rules.Office, OverVPN: d.VPN.Key != "" && h.overVPN[d.ID]}
 			if d.SSH && d.ShutdownAt != nil && now.Sub(*d.ShutdownAt) > time.Minute {
 				dv.ShutdownAt = nil // it did shut down; the next contact updates the entry
 			}
@@ -424,6 +429,19 @@ func (h *Household) AddDevice(ctx context.Context, host, childID string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	h.mu.Lock()
+	var same []string // entries that this one replaces
+	for _, d := range h.d.Devices {
+		if d.SSH && d.Host == host {
+			same = append(same, d.ID)
+		}
+	}
+	h.mu.Unlock()
+	for _, id := range same {
+		if err := h.inVPN(id); err != nil {
+			return err
+		}
+	}
 	st, err := h.call(ctx, host, protocol.Request{})
 	if err != nil {
 		return err
@@ -493,6 +511,9 @@ var ErrPartlySynced = errors.New(i18n.T("device assigned, but not all devices we
 // and removes it. If it is not reachable, it stays registered – except with force (the
 // agent there may then keep locking until it is uninstalled).
 func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) error {
+	if err := h.inVPN(id); err != nil { // otherwise it would keep its access
+		return err
+	}
 	if err := h.stopBackups(ctx, id); err != nil && !force {
 		return err
 	}

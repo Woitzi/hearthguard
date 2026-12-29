@@ -37,9 +37,13 @@ func (h *Household) DeleteSystemSnapshot(ctx context.Context, id, snapshot strin
 
 // RollBack makes a PC go back to a snapshot and restarts it.
 func (h *Household) RollBack(ctx context.Context, id, snapshot string) error {
-	return h.on(id, func(pc remote.PC, pw string) error {
+	err := h.on(id, func(pc remote.PC, pw string) error {
 		return pc.RollBack(ctx, pw, snapshot, i18n.T("before going back"))
 	})
+	if err != nil {
+		return err
+	}
+	return h.vpnRestored(id)
 }
 
 // SetSnapBefore: whether Hearthguard makes a snapshot before every update of this PC.

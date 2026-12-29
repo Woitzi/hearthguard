@@ -363,6 +363,7 @@ func (a *app) settingsPage(page *qt.QVBoxLayout) {
 	heading(page, i18n.T("Settings"))
 	newSection(page, i18n.T("General"), "").toggle("system-run", i18n.T("Start at login"), i18n.T("Hearthguard then waits in the system tray"), parent.Autostart(), a.setAutostart)
 	a.targetSection(page)
+	a.vpnSection(page)
 	newSection(page, i18n.T("This PC"), "").action("network-connect", i18n.T("Let this PC be managed"), i18n.T("Shows a code to enter on the main PC"), a.showCodeDialog)
 	s := newSection(page, "Language / Sprache", "")
 	for _, l := range i18n.Languages {

@@ -57,6 +57,7 @@
 | 🔗 **Verbinden per Code** | Der andere PC zeigt einen Code, Sie geben ihn ein – ohne Terminal, ohne Passwort am Haupt-PC |
 | 📸 **System-Snapshots** | Das System vor einem Update festhalten und zurückkehren, wenn es schiefgeht (btrfs, z. B. Fedora) |
 | 👤 **Benutzerkonten** | Konten anlegen und sperren, neues Passwort setzen |
+| 🏡 **Homeoffice** | PCs außerhalb Ihres Netzes über ein eigenes VPN (WireGuard) verwalten |
 | 🏢 **Gruppen** | Alle PCs einer Gruppe aktualisieren, sichern, neu starten oder ausschalten; Programmprofile legen fest, was jeder PC haben soll |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
 | 🌍 **Deutsch und Englisch** | App und Kommandozeile |
@@ -325,6 +326,22 @@ bleibt als Snapshot erhalten, Sie können also wieder vor.
 - Auch Daten außerhalb der Benutzerordner, z. B. von Datenbanken, gehen zurück, ebenso eine Sicherung, die erst nach dem Snapshot in Hearthguard eingerichtet wurde: dann neu einschalten.
 - Benutzerkonten, Passwörter und Sperren bleiben, wie sie jetzt sind. Wer gesperrt wurde, kommt also nicht wieder hinein.
 - Ein Snapshot liegt auf derselben Festplatte. **Er ersetzt keine Sicherung.**
+
+## VPN fürs Homeoffice
+
+Damit verwaltet Hearthguard auch PCs, die nicht in Ihrem Netz stehen. Sie verbinden sich von sich aus mit einem Ihrer PCs, der immer läuft (dem *Server*), und Hearthguard erreicht sie darüber. Es nutzt WireGuard; fehlt es, wird es installiert.
+
+1. Den PC verbinden, der der Server werden soll. Dann *Einstellungen* → *VPN einrichten …*: Server und die Adresse Ihres Netzes im Internet eintragen (feste IP oder DynDNS).
+2. In Ihrem Router den angezeigten UDP-Port (51830) an den Server weiterleiten. Das kann Hearthguard nicht für Sie erledigen.
+3. *Homeoffice* bei jedem PC einschalten, der hinausgeht, solange er noch in Ihrem Netz ist.
+
+Gut zu wissen:
+
+- **Nur zum Verwalten:** Diese PCs bekommen keinen Zugriff auf Ihr Netz, auf den Server oder aufeinander. Ihr übriger Internetverkehr läuft nicht durchs VPN. Sicherungen auf ein NAS in Ihrem Netz laufen deshalb erst wieder, wenn der PC zurück ist.
+- Jeder PC erzeugt seinen privaten Schlüssel selbst, und der Schlüssel verlässt ihn nie. Im Homeoffice muss am Router nichts geändert werden.
+- **PC verloren?** *Homeoffice* ausschalten: Der Server lässt ihn nicht mehr hinein, auch wenn der PC selbst nicht erreichbar ist.
+- Der Server braucht eine öffentliche Adresse. Bei Anschlüssen ohne eigene IPv4-Adresse (DS-Lite) geht es nur über IPv6.
+- Kommandozeile: `hearthguard vpn-server GERÄT ADRESSE [PORT]`, `vpn-an GERÄT`, `vpn-aus GERÄT`, `vpn`, `vpn-beenden ja`.
 
 ## Benutzerkonten
 

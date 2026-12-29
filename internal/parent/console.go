@@ -43,20 +43,27 @@ func (h *Household) SetAdminForHost(host, admin string) error {
 	return h.SetAdmin(id, admin)
 }
 
-// ConsoleCommand: ssh call for a device's console (program + arguments).
+// ConsoleCommand: ssh call for a device's console (program + arguments). With the VPN it may
+// take a few seconds to find out how the PC can be reached.
 func (h *Household) ConsoleCommand(id string) ([]string, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.refresh()
-	d := h.device(id)
-	switch {
-	case d == nil:
+	p := h.device(id)
+	if p == nil {
+		h.mu.Unlock()
 		return nil, ErrNotFound
-	case d.Admin == "":
+	}
+	d := *p
+	h.mu.Unlock()
+	if d.Admin == "" {
 		return nil, ErrNoAdmin
 	}
-	return []string{"ssh", "-t", "-o", "ControlPath=none", "-o", "StrictHostKeyChecking=accept-new",
-		"-l", d.Admin, "--", d.Host}, nil
+	pc, err := h.route(d)
+	if err != nil {
+		return nil, err
+	}
+	args := append([]string{"ssh", "-t", "-o", "ControlPath=none", "-o", "StrictHostKeyChecking=accept-new"}, pc.Options...)
+	return append(args, "-l", d.Admin, "--", d.Host), nil
 }
 
 // ErrNoAdmin: no admin account is known for the device yet.

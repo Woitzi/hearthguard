@@ -40,6 +40,16 @@ Nächste Schritte **[fest, 28.12.]**: PCs über SSH ohne den Dienst, den nur noc
 4. **Benutzerkonten** ✔: anlegen, sperren, Passwort zurücksetzen. Das Konto, mit dem Hearthguard sich anmeldet, und das letzte Admin-Konto lassen sich nicht sperren.
 5. **Backup mit Status:** die Benutzerordner sichern, dazu letzte erfolgreiche Sicherung, Größe und Fehler je PC; Warnung, wenn sie zu alt ist. Ziel je Gruppe wählbar: eigenes NAS/Server oder Cloud, auch beides zugleich **[fest]**. **[Vorschlag]** restic (verschlüsselt, speichert nur Änderungen) **[fertig]** zu einem Server oder NAS mit rest-server, wo die PCs nichts löschen können; auch zu SFTP (z. B. der Hetzner Storage Box), Nextcloud und S3 **[fertig]**, wo sie es können; Sicherungen mit Namen **[fertig]**; Snapshots der Storage Box, die die PCs nicht löschen können **[fertig]**. System-Snapshots am PC (btrfs), auch vor Updates, samt Zurückkehren **[fertig]**. Alte Sicherungen auf einem rest-server löschen, mit einem Zugang, den nur der Haupt-PC hat **[erledigt]**. Fertig ist es erst, wenn auch das Wiederherstellen getestet ist.
 
+### VPN fürs Homeoffice **[fertig 29.12.]**
+WireGuard in Sternform: Ein verwalteter PC, der immer läuft, ist der Server, die anderen wählen sich dort ein. Der Haupt-PC ist nicht im VPN, seine SSH-Verbindungen gehen über den Server (`ProxyCommand`). Nur zum Verwalten: Eigene nftables-Regeln am Server verhindern, dass jemand aus dem VPN den Server, das Netz dahinter oder andere erreicht, auch wenn dort z. B. Docker das Weiterleiten eingeschaltet hat. Hearthguard probiert zuerst den Weg, der zuletzt ging, dann den anderen. In VMs mit Debian 13, Ubuntu 26.04 und Fedora 45 getestet, samt Neustart. Offen: PCs koppeln, die schon im Homeoffice stehen; Zugriff auf Dateien im Büro.
+
+### Bildschirm aus der Ferne (KVM) **[geplant]**
+Den Bildschirm eines PCs sehen und bedienen, mit so wenig Verzögerung wie möglich.
+- **Nur mit Zustimmung [fest, 29.12.]:** Die Person am PC muss jede Verbindung bestätigen; ohne Antwort gilt sie als abgelehnt. Während der Sitzung bleibt eine Meldung mit Beenden-Knopf sichtbar.
+- **Ausnahme je PC [fest, 29.12.]:** Solange niemand angemeldet ist, geht es auch ohne Bestätigung. Ab Werk ausgeschaltet.
+- **[Vorschlag]** Ein Helfer, der nur während der Sitzung über SSH läuft: Bild vom Kernel (DRM/KMS, auch der Anmeldebildschirm), H.264 auf der Grafikkarte, Eingabe über uinput. Als Erstes messen: Bild, Eingabe und Verzögerung auf AMD/Intel und NVIDIA.
+- **Grenze:** BIOS, Bootmenü und das Passwort einer verschlüsselten Platte brauchen Hardware (z. B. JetKVM, PiKVM). Geplant ist je PC ein Feld, das deren Seite öffnet.
+
 ### Noch offen (Stand 29.12.)
 
 **Bauen**

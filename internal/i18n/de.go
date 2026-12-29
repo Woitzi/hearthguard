@@ -70,6 +70,10 @@ var de = map[string]string{
   hearthguard account-new DEVICE ACCOUNT [FULL-NAME] [admin]  create an account, the password is shown
   hearthguard account-lock DEVICE ACCOUNT | account-unlock DEVICE ACCOUNT  lock (logs out) or unlock
   hearthguard account-password DEVICE ACCOUNT  set a new password and show it
+  hearthguard vpn                         show the VPN for the home office and who is connected
+  hearthguard vpn-server DEVICE ADDRESS [PORT]  make a PC its server; ADDRESS: of your network on the internet
+  hearthguard vpn-on DEVICE | vpn-off DEVICE  give a PC access to the VPN or take it away
+  hearthguard vpn-end yes                 switch the VPN off on all PCs
   hearthguard backups                     show the backup destinations with the keys
   hearthguard backup-target NAME ADDRESS USER   add a destination, asks for the password
       [sftp|nextcloud|s3 FOLDER]          S3: BUCKET/FOLDER; SFTP without a password: with an SSH key
@@ -134,6 +138,10 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard konto-neu GERÄT KONTO [VOLLER NAME] [admin]  Konto anlegen, das Passwort wird angezeigt
   hearthguard konto-sperren GERÄT KONTO | konto-freigeben GERÄT KONTO  sperren (meldet ab) oder freigeben
   hearthguard konto-passwort GERÄT KONTO  neues Passwort setzen und anzeigen
+  hearthguard vpn                         das VPN fürs Homeoffice zeigen und wer verbunden ist
+  hearthguard vpn-server GERÄT ADRESSE [PORT]  einen PC zum Server machen; ADRESSE: Ihres Netzes im Internet
+  hearthguard vpn-an GERÄT | vpn-aus GERÄT  einem PC den Zugang zum VPN geben oder nehmen
+  hearthguard vpn-beenden ja              das VPN auf allen PCs ausschalten
   hearthguard sicherungen                 Sicherungsziele mit den Schlüsseln zeigen
   hearthguard sicherungsziel NAME ADRESSE BENUTZER  Ziel anlegen, fragt nach dem Passwort
       [sftp|nextcloud|s3 ORDNER]          S3: BUCKET/ORDNER; SFTP ohne Passwort: mit SSH-Schlüssel
@@ -1069,4 +1077,55 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Delete the old backups on \"%s\" now, and from now on every week while Hearthguard is running? Nobody can bring them back.": "Die alten Sicherungen auf „%s“ jetzt löschen, und künftig jede Woche, solange Hearthguard läuft? Niemand kann sie zurückholen.",
 	"Address of this PC: ": "Adresse dieses PCs: ",
 	"Done: this PC is managed by \"%s\" now.\n\nHearthguard is not needed on this PC any more, you can close it.": "Fertig: Diesen PC verwaltet jetzt „%s“.\n\nHearthguard wird auf diesem PC nicht mehr gebraucht, Sie können es schließen.",
+	"First set up the VPN in the settings":                                                  "Zuerst das VPN in den Einstellungen einrichten",
+	"The firewall rules for the VPN could not be loaded, so it was not switched on.":        "Die Firewall-Regeln für das VPN ließen sich nicht laden, deshalb wurde es nicht eingeschaltet.",
+	"%q is not a port number":                                                               "%q ist keine Portnummer",
+	"The server is ready. In your router, please forward UDP port %d to it.":                "Der Server ist bereit. Bitte leiten Sie in Ihrem Router den UDP-Port %d an ihn weiter.",
+	"please confirm: hearthguard vpn-end yes":                                               "bitte bestätigen: hearthguard vpn-beenden ja",
+	"With this, Hearthguard also reaches the PC when it is not in your network.":            "Damit erreicht Hearthguard den PC auch, wenn er nicht in Ihrem Netz ist.",
+	"Another program on this PC already uses this UDP port. Please choose a different one.": "Diesen UDP-Port benutzt auf diesem PC schon ein anderes Programm. Bitte wählen Sie einen anderen.",
+	"Choose the server and its address on the internet":                                     "Den Server und seine Adresse im Internet festlegen",
+	"The settings of the VPN could not be saved on this PC, e.g. because the disk is full.": "Die Einstellungen des VPN ließen sich auf diesem PC nicht speichern, z. B. weil die Platte voll ist.",
+	"Switch home office on":                                                                 "Homeoffice einschalten",
+	"Switch home office off":                                                                "Homeoffice ausschalten",
+	"Please connect the PC first that is to be the server.":                                 "Bitte verbinden Sie zuerst den PC, der der Server werden soll.",
+	"Server:":                           "Server:",
+	"Server":                            "Server",
+	"This PC is the server of the VPN.": "Dieser PC ist der Server des VPN.",
+	"WireGuard could not be installed on this PC. Please check its internet connection and its updates.": "WireGuard ließ sich auf diesem PC nicht installieren. Bitte prüfen Sie seine Internetverbindung und seine Updates.",
+	"Reached through the VPN right now":                                              "Wird gerade über das VPN erreicht",
+	"The server should always be on. WireGuard is installed there if it is missing.": "Der Server sollte immer laufen. Fehlt WireGuard dort, wird es installiert.",
+	"Set up VPN":       "VPN einrichten",
+	"Set up VPN …":     "VPN einrichten …",
+	"The VPN is full.": "Das VPN ist voll.",
+	"In your router, please forward this UDP port to the server. Hearthguard cannot do that for you.":                                                                                                                               "Bitte leiten Sie diesen UDP-Port in Ihrem Router an den Server weiter. Das kann Hearthguard nicht für Sie erledigen.",
+	"The VPN is not running on the server.":                                                                                                                                                                                         "Das VPN läuft auf dem Server nicht.",
+	"The address under which your network can be reached from the internet: a fixed IP or a name that always leads to it (DynDNS).":                                                                                                 "Die Adresse, unter der Ihr Netz aus dem Internet erreichbar ist: eine feste IP oder ein Name, der immer dorthin führt (DynDNS).",
+	"The server is ready, but these PCs could not be told about the change: %s. Once they can be reached, please switch \"Home office\" off and on again there.":                                                                    "Der Server ist bereit, aber diese PCs wissen noch nichts von der Änderung: %s. Sobald sie erreichbar sind, schalten Sie dort bitte „Homeoffice“ aus und wieder ein.",
+	"For PCs outside your network. They connect to a PC of yours that is always on, and Hearthguard manages them through it. They get no access to your network or to each other, and their other internet traffic stays as it is.": "Für PCs außerhalb Ihres Netzes. Sie verbinden sich mit einem Ihrer PCs, der immer läuft, und Hearthguard verwaltet sie darüber. Zugriff auf Ihr Netz oder aufeinander bekommen sie nicht, und ihr übriger Internetverkehr bleibt, wie er ist.",
+	"The port must be between 1 and 65535.": "Der Port muss zwischen 1 und 65535 liegen.",
+	"The access is gone. The PC itself could not be reached, so the settings of the VPN are still there; they no longer work.": "Der Zugang ist entzogen. Der PC selbst war nicht erreichbar, deshalb liegen die Einstellungen des VPN dort noch; sie funktionieren nicht mehr.",
+	"Port (UDP):":       "Port (UDP):",
+	"last connected: ":  "zuletzt verbunden: ",
+	"connected":         "verbunden",
+	"not connected yet": "noch nicht verbunden",
+	"no free address range found for the VPN": "kein freier Adressbereich für das VPN gefunden",
+	"Take away the access to the VPN? If this PC is not in your network, it can then no longer be managed.": "Den Zugang zum VPN entziehen? Ist dieser PC nicht in Ihrem Netz, lässt er sich danach nicht mehr verwalten.",
+	"This PC is the server of the VPN. Please switch the VPN off in the settings first.":                    "Dieser PC ist der Server des VPN. Bitte schalten Sie das VPN zuerst in den Einstellungen aus.",
+	"The VPN is running on the server.":                                                                     "Das VPN läuft auf dem Server.",
+	"Please set up the VPN in the settings first.":                                                          "Bitte richten Sie zuerst das VPN in den Einstellungen ein.",
+	"This PC has access to the VPN. Please switch off \"Home office\" in its settings first.":               "Dieser PC hat Zugang zum VPN. Bitte schalten Sie zuerst in seinen Einstellungen „Homeoffice“ aus.",
+	"WireGuard does not start on this PC. The reason is shown there by: journalctl -u wg-quick@hearthguard": "WireGuard startet auf diesem PC nicht. Den Grund zeigt dort: journalctl -u wg-quick@hearthguard",
+	"The VPN is off. These PCs could not be reached and still have its settings: %s":                        "Das VPN ist aus. Diese PCs waren nicht erreichbar und haben noch die Einstellungen: %s",
+	"VPN for the home office": "VPN fürs Homeoffice",
+	"Switch the VPN off on all PCs? Those in the home office can then no longer be managed until they are back in your network.":                                                                                                                               "Das VPN auf allen PCs ausschalten? Die im Homeoffice lassen sich dann nicht mehr verwalten, bis sie wieder in Ihrem Netz sind.",
+	"The VPN already has a server. To use a different PC, please switch the VPN off first.":                                                                                                                                                                    "Das VPN hat schon einen Server. Für einen anderen PC schalten Sie das VPN bitte zuerst aus.",
+	"The PC is set up, but it has not reached the server yet. If it is in the same network as the server, that may be normal: many routers do not allow this way from inside. Otherwise please check the port forwarding in the router (UDP) and the address.": "Der PC ist eingerichtet, hat den Server aber noch nicht erreicht. Steht er im selben Netz wie der Server, kann das normal sein: Viele Router lassen diesen Weg von innen nicht zu. Sonst prüfen Sie bitte die Portweiterleitung im Router (UDP) und die Adresse.",
+	"When this snapshot was made, WireGuard was not installed yet, so the PC would lose its VPN. Please switch \"Home office\" or the VPN off first. Nothing was changed.":                                                                                     "Als dieser Snapshot entstand, war WireGuard noch nicht installiert, der PC würde sein VPN also verlieren. Bitte schalten Sie zuerst „Homeoffice“ bzw. das VPN aus. Es wurde nichts geändert.",
+	"Console":                     "Konsole",
+	"Switch VPN off":              "VPN ausschalten",
+	"Check connections":           "Verbindungen prüfen",
+	"Home office":                 "Homeoffice",
+	"%s · from outside: %s (UDP)": "%s · von außen: %s (UDP)",
+	"WireGuard (wireguard-tools) is missing on this PC, and Hearthguard cannot install it on this system. Please install it there by hand.": "WireGuard (wireguard-tools) fehlt auf diesem PC, und Hearthguard kann es auf diesem System nicht installieren. Bitte installieren Sie es dort von Hand.",
 }

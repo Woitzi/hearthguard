@@ -520,29 +520,36 @@ func (a *app) toggleBlock(id string) {
 // openConsole opens a terminal with SSH to the admin account of the managed PC. The admin
 // account is asked for the first time and then remembered.
 func (a *app) openConsole(id, name string) {
-	argv, err := a.h.ConsoleCommand(id)
-	if errors.Is(err, parent.ErrNoAdmin) {
-		admin, ok := askName(i18n.T("Admin account on ")+name+i18n.T(" (the same one as during setup):"), "")
-		if !ok || strings.TrimSpace(admin) == "" {
-			return
+	var argv []string
+	a.run(i18n.T("Console"), actionTime, func(context.Context) (err error) {
+		argv, err = a.h.ConsoleCommand(id)
+		return err
+	}, func(err error) {
+		a.status("", 0)
+		if errors.Is(err, parent.ErrNoAdmin) {
+			admin, ok := askName(i18n.T("Admin account on ")+name+i18n.T(" (the same one as during setup):"), "")
+			if !ok || strings.TrimSpace(admin) == "" {
+				return
+			}
+			if err = a.h.SetAdmin(id, admin); err == nil {
+				a.openConsole(id, name)
+				return
+			}
 		}
-		if err = a.h.SetAdmin(id, admin); err == nil {
-			argv, err = a.h.ConsoleCommand(id)
+		if err == nil {
+			argv, err = parent.TerminalCommand(nil, argv)
 		}
-	}
-	if err == nil {
-		argv, err = parent.TerminalCommand(nil, argv)
-	}
-	if err == nil {
-		cmd := exec.Command(argv[0], argv[1:]...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // independent window
-		if err = cmd.Start(); err == nil {
-			go cmd.Wait()
-			a.status(i18n.T("Console for ")+name+i18n.T(" opened – enter the password in the terminal"), 8000)
-			return
+		if err == nil {
+			cmd := exec.Command(argv[0], argv[1:]...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // independent window
+			if err = cmd.Start(); err == nil {
+				go cmd.Wait()
+				a.status(i18n.T("Console for ")+name+i18n.T(" opened – enter the password in the terminal"), 8000)
+				return
+			}
 		}
-	}
-	qt.QMessageBox_Warning(a.win.QWidget, title, plain(i18n.T("Open console: ")+err.Error()))
+		qt.QMessageBox_Warning(a.win.QWidget, title, plain(i18n.T("Open console: ")+err.Error()))
+	})
 }
 
 var uninstallNote = i18n.T("\n\nAll locks, the service and this app's access will be deleted there. ") +

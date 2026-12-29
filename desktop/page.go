@@ -554,6 +554,18 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 	lay.AddLayout(row.QLayout)
 
 	lay.AddSpacing(14)
+	if v := a.h.VPN(); d.SSH && v.Server != d.ID {
+		s := newSection(lay, "", i18n.T("With this, Hearthguard also reaches the PC when it is not in your network."))
+		if v.On() {
+			a.vpnToggle(s, d, i18n.T("Home office"), func() {
+				if a.page != nil && a.page.id == d.ID && a.page.section == secSettings {
+					a.openPC(d.ID, secSettings)
+				}
+			})
+		} else {
+			s.open("network-vpn", i18n.T("Home office"), i18n.T("First set up the VPN in the settings"), func() { a.goTo(place{area: atSettings}) })
+		}
+	}
 	newSection(lay, "", "").danger("list-remove", i18n.T("Remove from the list"), i18n.T("Nothing is uninstalled there"), func() { a.removeDevice(d.ID, d.Name) })
 	lay.AddStretch()
 	return scrolled(w)

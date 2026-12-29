@@ -95,6 +95,7 @@ func snapshotError(err error) error {
 		{"@snap-nested", i18n.T("Some data of this PC is stored in a way that going back would lose it, e.g. of Docker or virtual machines. Nothing was changed.")},
 		{"@snap-again", i18n.T("Going back failed, e.g. because the disk is full. The system was not changed.")},
 		{"@snap-busy", i18n.T("Updates or programs are being installed on this PC. Please wait until that is finished.")},
+		{"@snap-vpn", i18n.T("When this snapshot was made, WireGuard was not installed yet, so the PC would lose its VPN. Please switch \"Home office\" or the VPN off first. Nothing was changed.")},
 		{"@snap-gone", i18n.T("This snapshot no longer exists.")},
 	} {
 		if strings.Contains(err.Error(), x[0]) {
@@ -221,6 +222,19 @@ rm -f "$dir/merge"
 for x in root/.ssh var/lib/hearthguard-accounts; do
   [ -d "$new/${x%/*}" ] || continue
   rm -rf "$new/$x"; [ ! -d "/$x" ] || cp -a "/$x" "$new/$x" || give_up again
+done
+# and the VPN: otherwise the PC could no longer be reached, or a PC that was locked out gets in again
+vpn="etc/wireguard/hearthguard.key etc/wireguard/hearthguard.conf etc/wireguard/hearthguard.endpoint etc/hearthguard-vpn.nft etc/hearthguard-vpn-renew"
+for x in hearthguard-vpn-guard.service hearthguard-vpn-renew.service hearthguard-vpn-renew.timer wg-quick@hearthguard.service.d \
+  multi-user.target.wants/wg-quick@hearthguard.service multi-user.target.wants/hearthguard-vpn-guard.service timers.target.wants/hearthguard-vpn-renew.timer; do
+  vpn="$vpn etc/systemd/system/$x"
+done
+if [ -e /etc/wireguard/hearthguard.conf ]; then # programs do not come along
+  [ -e "$new/usr/bin/wg-quick" ] && { [ ! -e /etc/hearthguard-vpn.nft ] || [ -e "$new/usr/sbin/nft" ]; } || give_up vpn
+fi
+for x in $vpn; do
+  rm -rf "$new/$x"
+  [ ! -e "/$x" ] || { mkdir -p "$new/${x%/*}" && cp -a "/$x" "$new/$x"; } || give_up again
 done
 # The kernels are not in the snapshot if /boot is separate: one that is there has to fit.
 fits() { [ -s "$new/usr/lib/modules/$1/modules.dep" ] || [ -s "$new/lib/modules/$1/modules.dep" ]; }

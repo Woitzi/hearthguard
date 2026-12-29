@@ -39,6 +39,16 @@ Next steps **[fixed, 28 Dec]**: PCs over SSH without the service, which is only 
 4. **User accounts** ✔: create, lock, reset the password. The account Hearthguard logs in with and the last admin account cannot be locked.
 5. **Backup with status:** back up the home folders; last successful backup, size and errors per PC; a warning if it is too old. Destination selectable per group: own NAS/server or cloud, also both at once **[fixed]**. **[proposal]** restic (encrypted, stores only changes) **[done]** to a server or NAS with rest-server, where the PCs cannot delete anything; also to SFTP (e.g. the Hetzner Storage Box), Nextcloud and S3 **[done]**, where they can; backups with a name **[done]**; snapshots of the Storage Box, which the PCs cannot delete **[done]**. Snapshots of the system on the PC (btrfs), also before updates, and going back to them **[done]**. Deleting old backups on a rest-server, with a login only the main PC has **[done]**. It is only finished once restoring has been tested, too.
 
+### VPN for the home office **[done 29 Dec]**
+WireGuard as a star: one managed PC that is always on is the server, the others connect to it. The main PC is not in the VPN, its SSH connections go through the server (`ProxyCommand`). Only for managing: nftables rules of its own on the server keep everybody in the VPN from reaching the server, the network behind it or each other, even if e.g. Docker has switched on forwarding there. Hearthguard first tries the way that worked last, then the other one. Tested in VMs with Debian 13, Ubuntu 26.04 and Fedora 45, including a restart. Open: pairing PCs that are already in the home office; access to files in the office.
+
+### Remote screen (KVM) **[planned]**
+See and use the screen of a PC, with as little delay as possible.
+- **Only with consent [fixed, 29 Dec]:** the person at the PC has to confirm every connection; no answer means no. During the session a notice with a button to end it stays visible.
+- **Exception per PC [fixed, 29 Dec]:** as long as nobody is logged in, it also works without confirmation. Switched off by default.
+- **[proposal]** A helper that only runs during the session, over SSH: picture from the kernel (DRM/KMS, also the login screen), H.264 on the graphics card, input through uinput. To be measured first: picture, input and delay on AMD/Intel and NVIDIA.
+- **Limit:** BIOS, boot menu and the password of an encrypted disk need hardware (e.g. JetKVM, PiKVM). Planned: a field per PC that opens its page.
+
 ### Still open (as of 29 Dec)
 
 **To build**
