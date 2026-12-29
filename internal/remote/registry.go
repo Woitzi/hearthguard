@@ -5,19 +5,51 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 // Is there a newer image? This PC asks the registry itself and only for the checksum, so
 // nothing is downloaded and the managed PC has nothing to do.
 
-var imageClient = &http.Client{Timeout: 15 * time.Second}
+// The names of the images come from the managed PC. It must not be able to send this one to
+// addresses in the home network, neither directly nor by a redirect.
+var imageClient = &http.Client{
+	Timeout: 15 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" || len(via) >= 5 {
+			return errors.New("redirect refused")
+		}
+		return nil
+	},
+	Transport: &http.Transport{
+		ForceAttemptHTTP2: true,
+		DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+			return publicAddress(address)
+		}}).DialContext,
+	},
+}
+
+var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
+
+func publicAddress(address string) error {
+	a, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if ip := a.Addr().Unmap(); !ip.IsGlobalUnicast() || ip.IsPrivate() || carrierNAT.Contains(ip) {
+		return errors.New("not a public address: " + address)
+	}
+	return nil
+}
 
 // imageRef splits the name of an image: registry, repository and tag. ok = false: it means
 // one certain image, there cannot be a newer one.

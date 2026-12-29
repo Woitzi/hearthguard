@@ -360,7 +360,7 @@ Good to know:
 
 *Docker* only appears where it is installed. The containers are grouped by their Compose project and can be restarted, stopped, started and updated, one by one, by project or all at once.
 
-- **Search for updates** asks the registries from this PC and downloads nothing. Images from registries with a login cannot be checked; to update them, root has to be logged in to the registry on that PC.
+- **Search for updates** asks the registries from this PC and downloads nothing. Images from registries with a login or in your own network cannot be checked; to update them, root has to be logged in to the registry on that PC.
 - **Update** fetches the newest image and makes the container again from its Compose file. What it stored in volumes or folders of the PC stays, everything else in it is lost; Hearthguard names containers without any storage first. Some programs convert their data then and cannot go back, so please make a backup first. The old images stay on the PC.
 - Hearthguard first compares the Compose file with the running container. If they no longer match, it asks before it applies the file.
 - Containers started without Compose, built on the PC itself, stopped, or running several times cannot be updated from here.

@@ -155,6 +155,14 @@ func TestFindNewer(t *testing.T) {
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 	host = u.Host
+	if _, err := imageDigest(t.Context(), host+"/my/app:1"); err == nil || !strings.Contains(err.Error(), "not a public address") {
+		t.Error("asked an address of this network:", err)
+	}
+	for address, ok := range map[string]bool{"1.1.1.1:443": true, "[2606:4700::1111]:443": true, "10.0.0.1:443": false, "[::ffff:192.168.0.1]:443": false, "169.254.1.1:443": false, "[fd00::1]:443": false, "[::1]:443": false, "100.64.0.1:443": false} {
+		if (publicAddress(address) == nil) != ok {
+			t.Error(address)
+		}
+	}
 	old := imageClient
 	imageClient = srv.Client()
 	defer func() { imageClient = old }()

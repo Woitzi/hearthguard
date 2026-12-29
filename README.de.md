@@ -361,7 +361,7 @@ Gut zu wissen:
 
 *Docker* erscheint nur, wo es installiert ist. Die Container sind nach ihrem Compose-Projekt geordnet und lassen sich neu starten, beenden, starten und aktualisieren: einzeln, je Projekt oder alle auf einmal.
 
-- **Nach Updates suchen** fragt die Registrys von diesem PC aus und lädt nichts herunter. Abbilder aus Registrys mit Anmeldung lassen sich nicht prüfen; zum Aktualisieren muss root auf dem PC dort angemeldet sein.
+- **Nach Updates suchen** fragt die Registrys von diesem PC aus und lädt nichts herunter. Abbilder aus Registrys mit Anmeldung oder im eigenen Netzwerk lassen sich nicht prüfen; zum Aktualisieren muss root auf dem PC dort angemeldet sein.
 - **Aktualisieren** lädt das neueste Abbild und legt den Container aus seiner Compose-Datei neu an. Was er in Volumes oder Ordnern des PCs gespeichert hat, bleibt, alles andere darin geht verloren; Container ganz ohne Speicherort nennt Hearthguard vorher. Manche Programme stellen dabei ihre Daten um und können nicht mehr zurück, machen Sie deshalb vorher eine Sicherung. Die alten Abbilder bleiben auf dem PC.
 - Vorher vergleicht Hearthguard die Compose-Datei mit dem laufenden Container. Passen sie nicht mehr zusammen, fragt es, bevor es die Datei anwendet.
 - Nicht von hier aus aktualisieren lassen sich Container, die ohne Compose gestartet oder auf dem PC selbst gebaut wurden, die beendet sind oder mehrfach laufen.
