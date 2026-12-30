@@ -10,12 +10,10 @@ const dnfChosen = `if list=$(timeout 30 dnf -q --disablerepo="*" repoquery --use
   printf '%s\n' "$list" | sed -n 's/^[Uu]ser	//p'
 else echo @@chosenfailed; fi`
 
-// dnfSearch prints the packages whose name or summary contains every word. "dnf search"
-// would also find those that contain only one of them. The list of all packages is kept for
-// some hours, as people search while typing; the lock makes the next search wait for it
-// instead of fetching it as well. $inst are the installed ones, which may be in no source.
-func dnfSearch(words []string) string {
-	s := `d=${XDG_CACHE_HOME:-$HOME/.cache}/hearthguard; f=$d/packages
+// dnfAll puts the names and summaries of all packages into $all. The list is kept for some
+// hours, as people search while typing; the lock makes the next search wait for it instead of
+// fetching it as well.
+const dnfAll = `d=${XDG_CACHE_HOME:-$HOME/.cache}/hearthguard; f=$d/packages
 if mkdir -p "$d" && touch "$d/lock"; then exec 9>"$d/lock"; flock -w 60 9; fi 2>/dev/null
 if [ -n "$(find "$f" -mmin -360 2>/dev/null)" ] && [ ! /etc/yum.repos.d -nt "$f" ]; then all=$(cat "$f")
 elif all=$(dnf -q --setopt="*.skip_if_unavailable=0" repoquery --qf "%{name}	%{summary}\n" 2>/dev/null) && [ -n "$all" ]; then
@@ -24,7 +22,13 @@ else # a source does not answer: the others will do, but that list is not kept
   all=$(dnf -q repoquery --qf "%{name}	%{summary}\n") || exit 1
 fi
 exec 9>&-
-{ printf '%s\n' "$all"; printf '%s\n' "$inst"; }`
+`
+
+// dnfSearch prints the packages whose name or summary contains every word. "dnf search"
+// would also find those that contain only one of them. $inst are the installed ones, which
+// may be in no source.
+func dnfSearch(words []string) string {
+	s := dnfAll + `{ printf '%s\n' "$all"; printf '%s\n' "$inst"; }`
 	for _, w := range words {
 		s += " | grep -iF -e " + Quote(w)
 	}

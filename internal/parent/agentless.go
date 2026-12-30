@@ -280,8 +280,29 @@ func remoteApp(a catalog.App) remote.App {
 func (h *Household) InstallApp(ctx context.Context, id string, a catalog.App) error {
 	defer h.CheckSoon(id)
 	return h.on(id, func(pc remote.PC, pw string) error {
+		if a.Key() == catalog.DockerID {
+			return pc.InstallDocker(ctx, pw)
+		}
 		return pc.InstallApp(ctx, pw, remoteApp(a))
 	})
+}
+
+// SendFile copies a package file of one's own to the PC; InstallFile or DropFile follows.
+func (h *Household) SendFile(ctx context.Context, id, file string) (o remote.OwnFile, err error) {
+	err = h.on(id, func(pc remote.PC, _ string) (err error) {
+		o, err = pc.SendFile(ctx, file)
+		return err
+	})
+	return o, err
+}
+
+func (h *Household) InstallFile(ctx context.Context, id string, o remote.OwnFile) error {
+	defer h.CheckSoon(id)
+	return h.on(id, func(pc remote.PC, pw string) error { return pc.InstallFile(ctx, pw, o) })
+}
+
+func (h *Household) DropFile(ctx context.Context, id string, o remote.OwnFile) {
+	_ = h.on(id, func(pc remote.PC, _ string) error { pc.DropFile(ctx, o); return nil })
 }
 
 // Notice: what else the password is used for ("" = nothing).

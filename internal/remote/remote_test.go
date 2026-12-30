@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,7 +41,7 @@ fi
 [ "$1" = -S ] && shift; [ "$1" = -p ] && shift 2
 IFS= read -r got; [ "$got" = "$want" ] || exit 1
 exec "$@"`)
-	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf", "apt-get", "apt-cache", "apt-mark", "dpkg-query", "snap", "skopeo", "visudo", "rpm"} {
+	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf", "apt-get", "apt-cache", "apt-mark", "dpkg-query", "snap", "skopeo", "visudo", "rpm", "dpkg-deb", "docker"} {
 		write(n, `printf '%s\n' "${0##*/} $*" >> "${0%/*}/log"`+"\n"+tools[n])
 	}
 	write("systemd-run", `printf '%s\n' "systemd-run $*" >> "${0%/*}/log"
@@ -56,6 +57,15 @@ exec "$@"`)
 		err := cmd.Run()
 		return out.String(), errb.String(), err
 	}}
+	pc.Stream = func(ctx context.Context, script string, in io.Reader) (string, string, error) {
+		cmd := exec.CommandContext(ctx, "sh", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		cmd.Stdin = in
+		var out, errb bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err := cmd.Run()
+		return out.String(), errb.String(), err
+	}
 	return pc, func() string { b, _ := os.ReadFile(logFile); return string(b) }
 }
 

@@ -63,6 +63,7 @@ type Section struct {
 }
 
 var Sections = []Section{
+	{"server", []string{serverCategory}},
 	{"games", []string{"Game"}},
 	{"learn", []string{"Education", "Science"}},
 	{"create", []string{"Graphics", "AudioVideo", "Audio", "Video"}},

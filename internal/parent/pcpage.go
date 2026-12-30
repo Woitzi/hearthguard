@@ -60,6 +60,9 @@ func (h *Household) Programs(ctx context.Context, id string, icons func()) (apps
 	return h.programsWith(ctx, id, in, icons)
 }
 
+// availableTime: dnf may have to load its lists first.
+const availableTime = 90 * time.Second
+
 // programsWith is Programs for a PC whose installed programs are already known.
 func (h *Household) programsWith(ctx context.Context, id string, in remote.Installed, icons func()) (apps []catalog.App, note string, err error) {
 	cache, err := catalogCache()
@@ -68,6 +71,7 @@ func (h *Household) programsWith(ctx context.Context, id string, in remote.Insta
 	}
 	var files []remote.CatalogFile
 	var parts [][]catalog.App
+	browse, missing := false, false // there is a catalog; the selection for servers could not be made
 	err = h.on(id, func(pc remote.PC, _ string) error {
 		var errs []error
 		var snaps []catalog.App
@@ -88,6 +92,20 @@ func (h *Household) programsWith(ctx context.Context, id string, in remote.Insta
 		if len(snaps) > 0 {
 			parts = append(parts, snaps)
 		}
+		browse = len(found) > 0
+		if in.Search {
+			if !browse {
+				// only an extra: without it the installed programs are listed nevertheless
+				ctx, cancel := context.WithTimeout(ctx, availableTime)
+				have, err := pc.Available(ctx, catalog.ServerPackages())
+				cancel()
+				missing = err != nil
+				parts = append(parts, catalog.ServerApps(have))
+			}
+			if !slices.ContainsFunc(in.Snaps, func(s remote.Snap) bool { return s.Name == "docker" }) {
+				parts = append(parts, []catalog.App{catalog.Docker(in.Packages, browse)})
+			}
+		}
 		if in.NoSnaps && snapErr == nil {
 			snapErr = errors.New(i18n.T("The Snap service of this PC does not answer; installed snaps are missing here."))
 		}
@@ -96,10 +114,13 @@ func (h *Household) programsWith(ctx context.Context, id string, in remote.Insta
 		}
 		return errors.Join(append(errs, snapErr)...)
 	})
-	if err == nil && len(parts) == 0 {
+	if err == nil && !browse {
 		note = i18n.T("This PC has no program catalog. It needs Flatpak with Flathub, or the software center of Debian or Ubuntu.")
 		if in.Search { // usually a server
 			note = i18n.T("This PC has no program catalog to browse, but the search finds all its packages.")
+		}
+		if missing {
+			note = i18n.T("The selection for servers is missing, as the package sources of this PC do not answer.")
 		}
 	}
 	if icons != nil {

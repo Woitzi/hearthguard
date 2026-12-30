@@ -61,6 +61,47 @@ func dockerFormat() string {
 	return "[" + strings.Join(f, ",") + "]"
 }
 
+// DockerPackages: the names of the engine, the last one from Docker itself.
+var DockerPackages = []string{"moby-engine", "docker.io", "docker-ce"}
+
+// InstallDocker installs Docker with Compose from the sources of the distribution and
+// starts it, now and with every start of the PC.
+func (p PC) InstallDocker(ctx context.Context, password string) error {
+	_, err := p.rootScript(ctx, password, detect+`as_root() { "$@"; }
+no() { echo "@dock-$1" >&2; exit 1; }
+own="docker-ce docker-ce-cli containerd.io docker-compose-plugin" # from Docker itself
+# a unit that was masked when Docker was removed does not count
+if [ "$(systemctl show -p LoadState --value docker.service)" != loaded ]; then
+  [ ! -e /snap/bin/docker ] && [ ! -S /run/docker.sock ] || no there
+  case $pm in
+  dnf)
+    have=$(dnf -q --refresh repoquery --qf "%{name}\n" moby-engine docker-ce) || exit 1
+    # without weak dependencies: one of them would keep Docker from being removed again
+    case $have in
+    *moby-engine*) set -- moby-engine docker-cli docker-compose docker-buildx ;;
+    *docker-ce*) set -- $own ;;
+    *) no source ;;
+    esac
+    ( `+job("dnf -y --setopt=install_weak_deps=False install $*")+` ) || exit 1 ;;
+  apt)
+    `+apt+`update >/dev/null 2>&1
+    has() { apt-cache policy "$1" | grep -q 'Candidate: [0-9]'; }
+    if has docker-ce; then set -- $own
+    elif has docker.io; then
+      set -- docker.io
+      for x in docker-cli docker-compose-v2; do if has $x; then set -- "$@" $x; fi; done
+      case $* in *compose*) ;; *) if has docker-compose; then set -- "$@" docker-compose; fi ;; esac
+    else no source; fi
+    ( `+job("env DEBIAN_FRONTEND=noninteractive "+apt+"--no-remove install $*")+` ) || exit 1 ;;
+  *) no system ;;
+  esac
+fi
+systemctl unmask docker.service docker.socket containerd.service >/dev/null 2>&1
+systemctl enable --now docker.service || exit 1
+timeout 20 docker version --format '{{.Server.Version}}' >/dev/null 2>&1 || no off`)
+	return dockerError(err)
+}
+
 const dockerCommon = `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin; export PATH
 no() { echo "@dock-$1" >&2; exit 1; }
 timeout 20 docker version --format '{{.Server.Version}}' >/dev/null 2>&1 || no off
@@ -164,6 +205,12 @@ func dockerError(err error) error {
 	switch text := err.Error(); {
 	case strings.Contains(text, "@dock-off"):
 		return ErrNoDocker
+	case strings.Contains(text, "@dock-source"):
+		return errors.New(i18n.T("The package sources of this PC do not have Docker. On Rocky, AlmaLinux and the like, please add the source of Docker itself first (docs.docker.com/engine/install), then try again."))
+	case strings.Contains(text, "@dock-there"):
+		return errors.New(i18n.T("Docker or something like it is already running on this PC, for example as a snap or Podman. Two of them would get in each other's way."))
+	case strings.Contains(text, "@dock-system"):
+		return errors.New(i18n.T("Docker can only be installed from here on Fedora, Debian and Ubuntu."))
 	case strings.Contains(text, "@dock-changed"):
 		return ErrComposeChanged
 	case strings.Contains(text, "@dock-files"):

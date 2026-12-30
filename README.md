@@ -50,7 +50,7 @@
 |---|---|
 | 🖥️ **Overview** | All PCs in groups: processor, graphics card, memory, storage, Linux version, who is logged in, restart needed |
 | 📈 **Live load** | CPU, memory, graphics card, storage and network as graphs over the last minute, with clock and temperature |
-| 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian, Ubuntu and Fedora also all packages of the distribution (apt, dnf), plus snaps |
+| 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian, Ubuntu and Fedora also all packages of the distribution (apt, dnf), plus snaps, Docker, a selection for servers and files of your own |
 | ⬆️ **Updates** | See what is new, then install it with a progress bar and a live log – for rpm-ostree, dnf, apt, Flatpak and Snap |
 | ⚠️ **Warnings** | Storage almost full, security updates waiting, restart overdue, service crashed, backup missing, PC not seen for long |
 | 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS, a Hetzner Storage Box (SFTP), Nextcloud or S3; with status and restore. **Whole PCs** can be brought back onto an empty disk (Debian, Ubuntu); on a rest-server, old backups are deleted every week if you like |
@@ -481,6 +481,13 @@ PC itself; only preview pictures and the icons of snaps are loaded from the inte
 Snap Store) by the main PC when you look at them. There the search also finds packages
 without a catalog entry, such as `htop` or `nginx` – even on a server without a software center. A package that others need is not removed, nor is anything the PC needs to
 start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`).
+
+**Servers:** if a PC has no catalog, *Programs* shows a small selection *For servers* with explanations, such as web servers, databases and
+backup. *Docker* can be installed there with one click, including Docker Compose (Fedora, Debian, Ubuntu). Note: ports that a container
+opens can often be reached from the internet even if a firewall on the PC blocks them.
+
+**Files of your own:** *Own file …* sends a `.rpm`, `.deb` or `.flatpak` from this PC and installs it there. Before that, Hearthguard shows what the
+file says about itself and whether a source that PC trusts has signed it. A package gets full rights: please only install it if you trust its source.
 
 **Load over time:** on the page of a PC, small graphs show CPU, memory, network, graphics card and storage over 10 minutes,
 24 hours, 7 or 30 days. The main PC stores the values (`~/.config/hearthguard/history`) while Hearthguard runs there;

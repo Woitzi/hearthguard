@@ -275,7 +275,7 @@ var symbols = map[string][2]string{
 	"list-add": {"plus", tileBlue}, "list-remove": {"minus", tileRed}, "list-add-user": {"users", tilePurple},
 	"view-refresh": {"sync", tileBlue}, "system-reboot": {"restart", tileOrange}, "system-shutdown": {"power", tileRed},
 	"edit-undo": {"undo", tileIndigo}, "edit-rename": {"pencil", tileGray}, "edit-delete": {"trash", tileRed}, "edit-copy": {"copy", tileGray},
-	"edit-clear-history": {"trash", tileOrange}, "document-save": {"check", tileBlue}, "document-encrypt": {"lock", tileGray},
+	"edit-clear-history": {"trash", tileOrange}, "document-save": {"check", tileBlue}, "document-open": {"page", tileBlue}, "document-encrypt": {"lock", tileGray},
 	"system-software-install": {"bag", tileBlue}, "system-software-update": {"download", tileGreen}, "download": {"download", tileGreen},
 	"preferences-system-services": {"server", tileGray}, "application-x-container": {"box", tileTeal},
 	"system-users": {"users", tilePurple}, "user-identity": {"user", tilePurple}, "folder-sync": {"shield", tileGreen},

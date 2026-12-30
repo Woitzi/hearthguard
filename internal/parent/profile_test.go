@@ -2,6 +2,7 @@ package parent
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -154,5 +155,11 @@ func TestFindAny(t *testing.T) {
 		if a, err := h.findAny(context.Background(), id, c.apps, true, keys, "flathub"); err != nil || a.Key() != c.want {
 			t.Errorf("%+v %v, want %s", a, err, c.want)
 		}
+	}
+}
+
+func TestProfileWithoutDocker(t *testing.T) {
+	if _, err := (&Household{}).AddToProfile("x", "Docker", "docker-engine"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Error(err)
 	}
 }

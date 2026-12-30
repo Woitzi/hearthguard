@@ -129,7 +129,7 @@ func (h *Household) findAny(ctx context.Context, id string, apps []catalog.App, 
 func pickApp(apps []catalog.App, key, source string) (catalog.App, bool) {
 	best := -1
 	for i, a := range apps {
-		if a.Key() == key && (best < 0 || a.Remote == source && apps[best].Remote != source) {
+		if (a.Key() == key || a.ID == catalog.DockerID && key == a.ID) && (best < 0 || a.Remote == source && apps[best].Remote != source) {
 			best = i
 		}
 	}

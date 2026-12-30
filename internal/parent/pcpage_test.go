@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,8 +107,15 @@ func TestOnlySearch(t *testing.T) {
 	ctx := context.Background()
 	h, id, _ := debianServer(t)
 	apps, note, err := h.Programs(ctx, id, nil)
-	if err != nil || note == "" || len(apps) != 1 || apps[0].Package != "nginx" || !apps[0].Installed {
-		t.Errorf("%+v %q %v", apps, note, err)
+	var names []string // the selection for servers, as far as the PC has it
+	for _, a := range apps {
+		if a.Installed != (a.Key() == "nginx") {
+			t.Errorf("%+v", a)
+		}
+		names = append(names, a.Key())
+	}
+	if err != nil || note == "" || !slices.Equal(names, []string{catalog.DockerID, "htop", "nginx"}) || len(catalog.In(apps, "server")) != 3 {
+		t.Errorf("%v %q %v", names, note, err)
 	}
 	for term, installed := range map[string]bool{"nginx": true, "htop-extra": false} {
 		apps, err := h.SearchMore(ctx, id, term)

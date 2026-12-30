@@ -90,6 +90,24 @@ echo @@end`)
 	return found, nil
 }
 
+// Available tells which of the packages the sources of the PC have.
+func (p PC) Available(ctx context.Context, names []string) (map[string]bool, error) {
+	pick := " | grep -xF"
+	for _, n := range names {
+		pick += " -e " + Quote(n)
+	}
+	out, err := p.run(ctx, detect+"if [ $pm = dnf ]; then\n"+dnfAll+`printf '%s\n' "$all" | cut -f1`+pick+` | sort -u
+elif command -v apt-cache >/dev/null; then apt-cache pkgnames`+pick+"\nfi\ntrue")
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]bool{}
+	for _, n := range strings.Fields(out) {
+		found[n] = true
+	}
+	return found, nil
+}
+
 // PackageDetails returns the version and the long description of a package.
 func (p PC) PackageDetails(ctx context.Context, name string) (version, description string, err error) {
 	if !PackageName.MatchString(name) {

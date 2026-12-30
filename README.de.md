@@ -50,7 +50,7 @@
 |---|---|
 | 🖥️ **Übersicht** | Alle PCs in Gruppen: Prozessor, Grafikkarte, Arbeitsspeicher, Speicherplatz, Linux-Version, wer angemeldet ist, Neustart nötig |
 | 📈 **Auslastung live** | Prozessor, Arbeitsspeicher, Grafikkarte, Speicherplatz und Netzwerk als Verlauf der letzten Minute, mit Takt und Temperatur |
-| 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian, Ubuntu und Fedora auch alle Pakete der Distribution (apt, dnf), dazu Snaps |
+| 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian, Ubuntu und Fedora auch alle Pakete der Distribution (apt, dnf), dazu Snaps, Docker, eine Auswahl für Server und eigene Dateien |
 | ⬆️ **Updates** | Sehen, was neu ist, und mit Fortschrittsbalken und laufendem Protokoll installieren – für rpm-ostree, dnf, apt, Flatpak und Snap |
 | ⚠️ **Warnungen** | Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, Sicherung fehlt, PC lange nicht gesehen |
 | 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS, eine Hetzner Storage Box (SFTP), Nextcloud oder S3; mit Status und Wiederherstellen. **Ganze PCs** lassen sich auf eine leere Festplatte zurückspielen (Debian, Ubuntu); auf einem rest-server werden alte Sicherungen auf Wunsch jede Woche gelöscht |
@@ -483,6 +483,13 @@ Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie an
 die Suche auch Pakete ohne Katalogeintrag, etwa `htop` oder `nginx` – selbst auf einem Server ohne Softwarecenter.
 Ein Paket, das andere brauchen, wird nicht entfernt, ebenso wenig, was der PC zum Starten und
 für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `sudo`).
+
+**Server:** Hat ein PC keinen Katalog, zeigt *Programme* eine kleine Auswahl *Für Server* mit Erklärungen, etwa Webserver, Datenbanken und
+Sicherung. *Docker* lässt sich dort mit einem Klick installieren, samt Docker Compose (Fedora, Debian, Ubuntu). Achtung: Ports, die ein
+Container öffnet, sind oft aus dem Internet erreichbar, selbst wenn eine Firewall auf dem PC sie sperrt.
+
+**Eigene Dateien:** *Eigene Datei …* überträgt ein `.rpm`, `.deb` oder `.flatpak` von diesem PC und installiert es dort. Vorher zeigt Hearthguard, was
+die Datei über sich selbst sagt und ob eine Quelle sie signiert hat, der jener PC vertraut. Ein Paket bekommt volle Rechte: bitte nur installieren, wenn Sie der Quelle vertrauen.
 
 **Auslastung im Verlauf:** Auf der Seite eines PCs zeigen kleine Kurven Prozessor, Arbeitsspeicher, Netzwerk, Grafikkarte und
 Speicherplatz über 10 Minuten, 24 Stunden, 7 oder 30 Tage. Die Werte speichert der Haupt-PC

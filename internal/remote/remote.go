@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,8 +57,9 @@ type PC struct {
 	// KnownHosts: a file for the key of the host instead of the usual one; a live system has a
 	// different key than the PC that usually answers at this address.
 	KnownHosts string
-	Options    []string          // more options for ssh, see Through
-	Live       func(line string) // receives the output of an update while it runs (may be nil)
+	Options    []string                                                                                  // more options for ssh, see Through
+	Stream     func(ctx context.Context, script string, in io.Reader) (stdout, stderr string, err error) // the same for scripts that read something (tests)
+	Live       func(line string)                                                                         // receives the output of an update while it runs (may be nil)
 }
 
 // asRoot defines as_root for the scripts. The password is a shell variable that is not
@@ -180,6 +182,11 @@ func (p PC) elevate(ctx context.Context, password, helper, rule, script string) 
 }
 
 func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
+	return p.sshWith(ctx, "sh -s", strings.NewReader(script))
+}
+
+// sshWith runs a command there that reads in.
+func (p PC) sshWith(ctx context.Context, command string, in io.Reader) (string, string, error) {
 	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15", "-l", p.Admin}
 	if p.KnownHosts != "" { // its key was confirmed
 		args = append(args, append(KnownHostsOptions(p.KnownHosts), "-o", "StrictHostKeyChecking=yes", "-o", "ControlPath=none")...)
@@ -190,8 +197,8 @@ func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPersist=120", "-o", "ControlPath="+path)
 	}
 	args = append(args, p.Options...)
-	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", p.Host, "sh -s")...)
-	cmd.Stdin = strings.NewReader(script)
+	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", p.Host, command)...)
+	cmd.Stdin = in
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if p.Live != nil {

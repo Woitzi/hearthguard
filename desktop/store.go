@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -18,16 +19,17 @@ import (
 	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 // The store of a PC: areas on the left, programs as tiles, a page for each program.
 
 func sectionNames() map[string]string {
-	return map[string]string{"games": i18n.T("Games"), "learn": i18n.T("Learning"), "create": i18n.T("Creating"), "work": i18n.T("Office work"),
+	return map[string]string{"server": i18n.T("For servers"), "games": i18n.T("Games"), "learn": i18n.T("Learning"), "create": i18n.T("Creating"), "work": i18n.T("Office work"),
 		"internet": i18n.T("Internet"), "develop": i18n.T("Developing"), "tools": i18n.T("Tools")}
 }
 
-var sectionIcons = map[string]string{"games": "applications-games", "learn": "applications-education", "create": "applications-graphics",
+var sectionIcons = map[string]string{"server": "network-server", "games": "applications-games", "learn": "applications-education", "create": "applications-graphics",
 	"work": "applications-office", "internet": "applications-internet", "develop": "applications-development", "tools": "applications-utilities"}
 
 // appIcons remembers the icons: looking for the files takes time, and there are many tiles.
@@ -211,9 +213,25 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 				if err != nil { // the installed ones can still be removed
 					note = "\n" + err.Error()
 				}
-				if note != "" && first && search.Text() == "" {
-					areas.SetCurrentRow(1) // shows them
+				// areas with nothing in them would only be in the way
+				areas.Item(0).SetHidden(len(catalog.New(all, time.Now(), 1)) == 0)
+				start, first := areas.CurrentRow(), first && search.Text() == ""
+				if first && note != "" {
+					start = 1 // the installed ones
 				}
+				for i, s := range catalog.Sections {
+					none := len(catalog.In(all, s.ID)) == 0
+					areas.Item(i + 2).SetHidden(none)
+					if s.ID == "server" && !none && first {
+						start = i + 2
+					}
+				}
+				if areas.Item(start).IsHidden() {
+					start = 1
+				}
+				areas.BlockSignals(true) // a change by hand ends the search
+				areas.SetCurrentRow(start)
+				areas.BlockSignals(false)
 				show()
 				if search.Text() != "" {
 					wait.Start(0) // the new list lacks what only the search had found
@@ -297,7 +315,10 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 	search.OnTextChanged(func(string) { wait.Start(350) })
 
 	right := qt.NewQVBoxLayout2()
-	right.AddWidget(search.QWidget)
+	bar := qt.NewQHBoxLayout2()
+	bar.AddWidget2(search.QWidget, 1)
+	bar.AddWidget(button("document-open", i18n.T("Own file …"), i18n.T("Install a file from this PC: .rpm, .deb or .flatpak"), func() { a.installOwnFile(p, pcName) }).QWidget)
+	right.AddLayout(bar.QLayout)
 	right.AddWidget(state.QWidget)
 	right.AddWidget2(tiles.QWidget, 1)
 	lay := qt.NewQHBoxLayout(browse)
@@ -310,6 +331,47 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 			load()
 		}
 	}
+}
+
+// installOwnFile sends a file to the PC, shows what it says about itself and installs it.
+func (a *app) installOwnFile(p *pcPage, pcName string) {
+	id := p.id
+	file := qt.QFileDialog_GetOpenFileName4(a.win.QWidget, i18n.T("Install a file of your own"), qt.QStandardPaths_WritableLocation(qt.QStandardPaths__DownloadLocation), i18n.T("Packages")+" (*.rpm *.deb *.flatpak)")
+	if file == "" {
+		return
+	}
+	name := filepath.Base(file)
+	var o remote.OwnFile
+	a.start(fmt.Sprintf(i18n.T("Sending %s"), name), "", parent.LongAction, func(ctx context.Context) (err error) {
+		o, err = a.h.SendFile(ctx, id, file)
+		return err
+	}, func(err error) {
+		if err != nil {
+			return
+		}
+		if !a.confirm(ownQuestion(o, name, pcName)) {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				a.h.DropFile(ctx, id, o)
+			}()
+			return
+		}
+		a.startJob(id, "file:"+name, i18n.T("Install")+": "+name, &job{}, func(ctx context.Context, _ func(string)) error { return a.h.InstallFile(ctx, id, o) })
+	})
+}
+
+func ownQuestion(o remote.OwnFile, file, pcName string) string {
+	facts := []string{fmt.Sprintf(i18n.T("Install %s on %s?"), o.Name, pcName), "", i18n.T("File:") + " " + file}
+	for _, x := range [][2]string{{i18n.T("Version:"), o.Version}, {i18n.T("From:"), o.Vendor}, {i18n.T("Description:"), o.Summary}} {
+		if x[1] != "" {
+			facts = append(facts, x[0]+" "+x[1])
+		}
+	}
+	if o.Signed {
+		return strings.Join(append(facts, "", i18n.T("✓ Signed by a source that this PC trusts.")), "\n")
+	}
+	return strings.Join(append(facts, "", i18n.T("⚠ Nobody has confirmed where this file comes from; what is written above is only what it says about itself. A package gets full rights on that PC. Please only install it if you trust its source.")), "\n")
 }
 
 // programPage: everything about one program, with the button to install or remove it.
@@ -375,15 +437,16 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	if a.jobs[jobKey(p.id, x.Key())] != nil {
 		working()
 	}
+	plainApp := !x.Classic && x.ID != catalog.DockerID // can be installed like all others
 	head := qt.NewQHBoxLayout2()
 	head.SetSpacing(14)
 	head.AddWidget(logo.QWidget)
 	head.AddLayout2(titles.QLayout, 1)
-	if _, c, ok := a.find(p.id); ok && len(c.Devices) > 1 && !x.Classic {
+	if _, c, ok := a.find(p.id); ok && len(c.Devices) > 1 && plainApp {
 		head.AddWidget(button("network-workgroup", i18n.T("On all PCs"), i18n.T("Install on all PCs of the group that do not have it yet"),
 			func() { a.installEverywhere(p.id, x, working) }).QWidget)
 	}
-	if !x.Classic {
+	if plainApp {
 		head.AddWidget(a.profileButton(x).QWidget)
 	}
 	head.AddWidget(act.QWidget)

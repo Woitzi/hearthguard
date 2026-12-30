@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Woitzi/hearthguard/internal/catalog"
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/protocol"
 	"github.com/Woitzi/hearthguard/internal/remote"
@@ -202,6 +203,9 @@ func (h *Household) AddToProfile(id, name, key string) (same string, err error) 
 	snap, isSnap := strings.CutPrefix(key, "snap:")
 	if isSnap && !remote.SnapName.MatchString(snap) || !isSnap && !flatpakID.MatchString(key) && !remote.PackageName.MatchString(key) {
 		return "", errors.New(i18n.T("invalid program name"))
+	}
+	if key == catalog.DockerID { // its packages have other names everywhere
+		return "", errors.New(i18n.T("A profile cannot contain Docker. Please install it on the page of that PC."))
 	}
 	if name = cleanName(name); name == "" {
 		name = key
