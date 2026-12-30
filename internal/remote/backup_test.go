@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/base64"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -147,6 +148,53 @@ func TestUnlockOld(t *testing.T) {
 unlock_old`).CombinedOutput()
 		if err != nil || strings.TrimSpace(string(out)) != x.want {
 			t.Errorf("%+v: %s %v", x, out, err)
+		}
+	}
+}
+
+func TestParseBackupProgress(t *testing.T) {
+	b := parseBackups("id abc\nadded 7\nmissing 2\nloose yes\nrunning yes\npart still\ntotal 1000\ndone 400\nleft 90\nid x\ntotal 5\n")
+	if len(b) != 2 || b[0].Progress == nil || *b[0].Progress != (BackupProgress{"still", 1000, 400, 90}) || b[0].Added != 7 || b[0].Missing != 2 || !b[0].Loose || b[1].Progress != nil {
+		t.Errorf("%+v", b)
+	}
+}
+
+func TestBackupChoice(t *testing.T) {
+	if s, err := (BackupChoice{}).settings(); s != "" || err != nil {
+		t.Error(s, err)
+	}
+	s, err := BackupChoice{NoAccounts: []string{"mia"}, NoFolders: []string{"videos"}, Extra: []string{"/srv/a b/"}, Games: true}.settings()
+	if err != nil || s != "noaccount mia\nnofolder videos\nextra /srv/a b\ngames\n" {
+		t.Errorf("%q %v", s, err)
+	}
+	for _, c := range []BackupChoice{{NoAccounts: []string{"a b"}}, {NoFolders: []string{"x"}}, {Extra: []string{"/x\ngames"}}, {Without: []string{"/"}}, {Extra: []string{"/srv/../proc/1"}}, {Extra: []string{"srv"}}, {Extra: []string{"/run/x"}}} {
+		if _, err := c.settings(); err == nil {
+			t.Error(c)
+		}
+	}
+}
+
+// What an account writes into its own settings must not leave out files of others.
+func TestFolderOf(t *testing.T) {
+	home := t.TempDir()
+	os.Mkdir(home+"/.config", 0o700)
+	for _, x := range [][2]string{
+		{"", home + "/Documents\n" + home + "/Dokumente\n"},
+		{`XDG_DOCUMENTS_DIR="$HOME/Meine Texte/"`, home + "/Meine Texte\n"},
+		{`XDG_DOCUMENTS_DIR="$HOME/"`, ""},
+		{`XDG_DOCUMENTS_DIR="$HOME/../tom"`, ""},
+		{`XDG_DOCUMENTS_DIR="$HOME/.. "`, ""},
+		{"XDG_DOCUMENTS_DIR=\"$HOME/..\u00a0\"", ""},
+		{`XDG_DOCUMENTS_DIR="$HOME/ "`, ""},
+		{`XDG_DOCUMENTS_DIR="$HOME/."`, ""},
+		{`XDG_DOCUMENTS_DIR="$HOME//"`, ""},
+		{`XDG_DOCUMENTS_DIR="/home/tom"`, ""},
+		{`XDG_DOCUMENTS_DIR="$HOME/$(id)"`, home + "/$(id)\n"},
+	} {
+		os.WriteFile(home+"/.config/user-dirs.dirs", []byte(x[0]+"\n"), 0o600)
+		out, err := exec.Command("sh", "-c", savedHomes+`folder_of "$1" documents | cat`, "sh", home).CombinedOutput()
+		if err != nil || string(out) != x[1] {
+			t.Errorf("%s: %q %v", x[0], out, err)
 		}
 	}
 }

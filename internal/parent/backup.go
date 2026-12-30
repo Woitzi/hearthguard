@@ -56,6 +56,9 @@ type BackupPC struct {
 	On     bool      `json:"on,omitempty"`
 	Since  time.Time `json:"since,omitzero"` // switched on
 
+	Choice remote.BackupChoice `json:"choice,omitzero"`  // what is saved
+	Unsure bool                `json:"unsure,omitempty"` // whether the PC got it
+
 	Cleaned time.Time `json:"cleaned,omitzero"` // old backups deleted; zero = not finished
 	// when this PC looked for backups to delete, and when each of them had arrived
 	Looked  time.Time            `json:"looked,omitzero"`
@@ -64,7 +67,7 @@ type BackupPC struct {
 
 func (t BackupTarget) repo(id string) remote.Repo {
 	return remote.Repo{ID: t.ID, Kind: t.Kind, Address: t.Address, Path: t.Path, User: t.User, Password: t.Password, SSHKey: t.SSHKey,
-		Folder: t.PCs[id].Folder, Key: t.PCs[id].Key}
+		Folder: t.PCs[id].Folder, Key: t.PCs[id].Key, Choice: t.PCs[id].Choice}
 }
 
 // Recovery: everything needed to get at the backups without Hearthguard, with restic.
@@ -244,7 +247,11 @@ func (h *Household) StartBackup(ctx context.Context, id, target string) error {
 	}
 	err = h.on(id, func(pc remote.PC, pw string) error {
 		err := pc.StartBackup(ctx, pw, repo)
-		if err == nil || was {
+		if err == nil {
+			_, err = set(func(pc *BackupPC) { pc.Unsure = false })
+			return err
+		}
+		if was {
 			return err
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
@@ -307,13 +314,59 @@ func (h *Household) BackupNow(ctx context.Context, id, target, name string) erro
 	return h.on(id, func(pc remote.PC, pw string) error { return pc.BackupNow(ctx, pw, target, name) })
 }
 
+// BackupSources looks what a PC has to save.
+func (h *Household) BackupSources(ctx context.Context, id string) (s remote.BackupSources, err error) {
+	err = h.on(id, func(pc remote.PC, pw string) (err error) {
+		s, err = pc.BackupSources(ctx, pw)
+		return err
+	})
+	return s, err
+}
+
+// SetBackupChoice changes what the next backups of a PC contain. It returns the folders that
+// are not there.
+func (h *Household) SetBackupChoice(ctx context.Context, id, target string, c remote.BackupChoice) (missing []string, err error) {
+	repo, err := h.findRepo(target, id)
+	if err != nil {
+		return nil, err
+	}
+	repo.Choice = c
+	err = h.on(id, func(pc remote.PC, pw string) (err error) {
+		missing, err = pc.SetBackupChoice(ctx, pw, repo)
+		return err
+	})
+	var password *PasswordError
+	var key *HostKeyError
+	if errors.As(err, &password) || errors.As(err, &key) {
+		return nil, err // nothing happened yet
+	}
+	saveErr := h.change(func() error {
+		t := h.backupTarget(target)
+		if t == nil {
+			return ErrNotFound
+		}
+		pc, ok := t.PCs[id]
+		if !ok {
+			return ErrNotFound
+		}
+		if pc.Unsure = err != nil; !pc.Unsure {
+			pc.Choice = c
+		}
+		t.PCs[id] = pc
+		return nil
+	})
+	return missing, cmp.Or(err, saveErr)
+}
+
 // Backup: a destination of a PC and how it is going there.
 type Backup struct {
 	Target string // ID
 	Name   string
 	Since  time.Time
 	remote.BackupState
-	Whole bool // of the whole PC, see Parts
+	Whole  bool // of the whole PC, see Parts
+	Choice remote.BackupChoice
+	Unsure bool // whether the PC got the last change of it
 }
 
 // Parts returns the backup of the home folders, and that of the whole PC if there is one.
@@ -324,6 +377,9 @@ func (b Backup) Parts() []Backup {
 	w := b
 	w.BackupState, w.Whole, w.Since = *b.System, true, b.System.Since
 	w.Running = b.Running
+	if p := b.Progress; p != nil && p.Part == "system" {
+		b.Progress, w.Progress = nil, p
+	}
 	b.System = nil
 	return []Backup{b, w}
 }
@@ -347,7 +403,7 @@ func (h *Household) Backups(ctx context.Context, id string) (out []Backup, err e
 func (h *Household) backupsOf(id string, states []remote.BackupState) (out []Backup) {
 	for _, t := range h.d.Backups {
 		if pc := t.PCs[id]; pc.On {
-			b := Backup{Target: t.ID, Name: t.Name, Since: pc.Since}
+			b := Backup{Target: t.ID, Name: t.Name, Since: pc.Since, Choice: pc.Choice, Unsure: pc.Unsure}
 			if i := slices.IndexFunc(states, func(s remote.BackupState) bool { return s.ID == t.ID }); i >= 0 {
 				b.BackupState = states[i]
 			}
@@ -383,7 +439,7 @@ func (h *Household) Snapshots(ctx context.Context, id, target, source string) (l
 }
 
 // Restore puts files of an account into a new folder in its home on the PC id and returns
-// that folder.
+// that folder. Without an account, file is a whole path, and the folder is in the home of root.
 func (h *Household) Restore(ctx context.Context, id, target, source, snapshot, account, file string) (folder string, err error) {
 	repo, err := h.findRepo(target, source)
 	if err != nil {
@@ -395,6 +451,10 @@ func (h *Household) Restore(ctx context.Context, id, target, source, snapshot, a
 	}
 	defer f.Close()
 	err = h.on(id, func(pc remote.PC, pw string) (err error) {
+		if account == "" {
+			folder, err = pc.RestoreFolder(ctx, pw, repo, snapshot, file)
+			return err
+		}
 		folder, err = pc.Restore(ctx, pw, repo, snapshot, account, file)
 		return err
 	})

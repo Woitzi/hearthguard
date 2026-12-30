@@ -33,6 +33,7 @@ type Repo struct {
 	SSHKey         string // SFTP without a password: the private key
 	Folder         string // of the PC
 	Key            string // encrypts the backups; without it they are lost
+	Choice         BackupChoice
 }
 
 var (
@@ -196,6 +197,13 @@ func (r Repo) settings() (string, error) {
 		set("AWS_SECRET_ACCESS_KEY", r.Password)
 	default:
 		return "", errors.New("unknown kind of backup destination")
+	}
+	choice, err := r.Choice.settings()
+	if err != nil {
+		return "", err
+	}
+	if choice != "" {
+		set("HG_CHOICE", choice) // the last one, see SetBackupChoice
 	}
 	var b strings.Builder
 	for _, v := range vars {

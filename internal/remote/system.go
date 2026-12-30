@@ -73,7 +73,7 @@ const systemPlan = `plan() {
 
 // systemRun is the second part of the daily backup: the whole system, if that is switched on.
 const systemRun = `if [ -e ` + backupDir + `/"$HG_ID".system ]; then
-  state=$state.system; echo > "/run/hearthguard-system-$HG_ID"; plan=` + backupDir + `/plan
+  state=$state.system part=system before=; echo > "/run/hearthguard-system-$HG_ID"; plan=` + backupDir + `/plan
   # restic does not find this one by itself; without it, all home folders are read again
   parent=; grep -q '^ok ' $state 2>/dev/null || parent=$(printf '%s\n' "$out" | sed -n 's/.*"snapshot_id":"\([0-9a-f]*\)".*/\1/p')
   case $rc in 0|3) good=1 ;; *) good= ;; esac
@@ -88,7 +88,7 @@ const systemRun = `if [ -e ` + backupDir + `/"$HG_ID".system ]; then
   case $rc in 0|3) sed '/^table$/,$d' $plan | grep '^without ' >> $state ;; esac
   rm -f "/run/hearthguard-system-$HG_ID"
   # somebody asked for another backup in the meantime
-  if [ -n "$good" ] && [ -e "$named" ]; then rm -f "$errors" "$log"; exec /bin/sh "$0" "$HG_ID"; fi
+  if [ -n "$good" ] && [ -e "$named" ]; then clean_up; exec /bin/sh "$0" "$HG_ID"; fi
 fi
 `
 

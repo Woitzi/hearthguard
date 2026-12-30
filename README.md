@@ -235,6 +235,15 @@ Enter the address (for rest-server `http://SERVER:8000`), the user and the passw
 
 **Backups with a name:** click the destination on the *Backup* page → *Back up now with a name …*, for example "before the move". You find it again under that name when restoring.
 
+**Progress:** while a backup is running, the page shows a bar with the GB and the time left. It may jump at first, because the files are still being counted. Afterwards you see how much of it was new.
+
+**Choose what is saved:** click the destination on the *Backup* page → *Choose what is saved …*. There you choose accounts, folders such as *Videos*, Steam games, folders of the system such as `/etc` and `/srv`,
+Docker volumes and any folders of your own, with their sizes. Without a choice all home folders are saved, on a server without other accounts that of root.
+
+- Disks that are mounted in a chosen folder are saved as well. If one is missing later, the *Backup* page says so. Please add btrfs subvolumes in there one by one.
+- *Pause containers* first saves everything while it is running, and then once more what changed, while the containers with data in the chosen folders stand still, for ten minutes at most. That keeps databases intact. It makes two backups, the newer one is the better one.
+- Folders outside of the home folders come back with *Restore files …* → account *Other folders*. They are put into the home folder of root, nothing is overwritten.
+
 ### 3. Keep the recovery data
 
 > [!IMPORTANT]

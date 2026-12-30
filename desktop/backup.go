@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	qt "github.com/mappu/miqt/qt6"
+	"github.com/mappu/miqt/qt6/mainthread"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
@@ -25,8 +27,10 @@ func (a *app) backupTab(p *pcPage) (*qt.QWidget, func()) {
 }
 
 func (a *app) backupRows(page *qt.QVBoxLayout, id string, list []parent.Backup, reload func()) {
-	s := newSection(page, "", i18n.T("The PC saves all home folders by itself every day; if it was off, it catches up on that. Left out are caches, the trash, installed Steam games, images of containers and other drives. Everything is encrypted before it leaves the PC."))
+	s := newSection(page, "", i18n.T("The PC saves all home folders by itself every day; if it was off, it catches up on that. Left out are caches, the trash, installed Steam games, images of containers and other drives. You can change that with \"Choose what is saved …\". Everything is encrypted before it leaves the PC."))
 	used := map[string]bool{}
+	running := false
+	live := map[string]func(b parent.Backup){} // by destination
 	for _, b := range list {
 		used[b.Target] = b.ID != "" // missing there: can be switched on again
 		whole := b.System != nil
@@ -35,11 +39,33 @@ func (a *app) backupRows(page *qt.QVBoxLayout, id string, list []parent.Backup, 
 		if !ok {
 			icon = "dialog-warning"
 		}
-		target, name := b.Target, b.Name
+		target, name, choice := b.Target, b.Name, b.Choice
 		r := (*row)(nil)
 		r = s.more(icon, name, text, func() {
-			a.popup(r, func(menu *qt.QMenu) { a.backupMenu(menu, id, target, name, whole, reload) })
+			a.popup(r, func(menu *qt.QMenu) { a.backupMenu(menu, id, target, name, whole, choice, reload) })
 		})
+		bar := qt.NewQProgressBar2()
+		bar.SetTextVisible(false)
+		bar.SetFixedHeight(8)
+		r.texts.AddWidget(bar.QWidget)
+		live[target] = func(b parent.Backup) {
+			text, _ := view.Backup(b, a.h.Loc)
+			if also := view.BackupChoice(b.Choice); also != "" {
+				text += "\n" + also
+			}
+			r.setSub(text)
+			bar.SetVisible(b.Running)
+			bar.SetRange(0, 0) // moves without a number
+			for _, x := range b.Parts() {
+				if x.Progress != nil {
+					percent, _ := view.BackupProgress(*x.Progress)
+					bar.SetRange(0, 100)
+					bar.SetValue(percent)
+				}
+			}
+		}
+		live[target](b)
+		running = running || b.Running
 	}
 	r := (*row)(nil)
 	r = s.action("list-add", i18n.T("Back up to …"), "", func() {
@@ -47,6 +73,9 @@ func (a *app) backupRows(page *qt.QVBoxLayout, id string, list []parent.Backup, 
 			a.targetMenu(menu, func(t string) bool { return !used[t] }, func(target, _ string) { a.startBackup(id, target, reload) })
 		})
 	})
+	if running {
+		a.followBackups(s.box, id, live, reload)
+	}
 	if len(list) > 0 {
 		s.action("view-refresh", i18n.T("Refresh"), "", reload)
 	}
@@ -61,11 +90,47 @@ func (a *app) backupRows(page *qt.QVBoxLayout, id string, list []parent.Backup, 
 	}
 }
 
+// followBackups shows how far the running backups are, as long as somebody looks at them.
+func (a *app) followBackups(box *qt.QWidget, id string, live map[string]func(b parent.Backup), reload func()) {
+	gone, asking := false, false
+	box.OnDestroyed(func() { gone = true })
+	t := qt.NewQTimer2(box.QObject)
+	t.OnTimeout(func() {
+		if asking || !box.IsVisible() {
+			return
+		}
+		asking = true
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), actionTime)
+			list, err := a.h.Backups(ctx, id)
+			cancel()
+			mainthread.Start(func() {
+				asking = false
+				if gone || err != nil { // it may only be the connection
+					return
+				}
+				running := false
+				for _, b := range list {
+					if show := live[b.Target]; show != nil {
+						show(b)
+					}
+					running = running || b.Running
+				}
+				if !running {
+					t.Stop()
+					reload()
+				}
+			})
+		}()
+	})
+	t.Start(3000)
+}
+
 func (a *app) startBackup(id, target string, reload func()) {
 	a.start(i18n.T("Switch on the backup"), "", setupTime, func(ctx context.Context) error { return a.h.StartBackup(ctx, id, target) }, func(error) { reload() })
 }
 
-func (a *app) backupMenu(menu *qt.QMenu, id, target, name string, whole bool, reload func()) {
+func (a *app) backupMenu(menu *qt.QMenu, id, target, name string, whole bool, choice remote.BackupChoice, reload func()) {
 	now := func(name string) {
 		a.start(i18n.T("Start backup"), "", actionTime, func(ctx context.Context) error { return a.h.BackupNow(ctx, id, target, name) }, func(error) { reload() })
 	}
@@ -81,6 +146,7 @@ func (a *app) backupMenu(menu *qt.QMenu, id, target, name string, whole bool, re
 			now(e.Text())
 		}
 	})
+	menuItem(menu, "view-list-details", i18n.T("Choose what is saved …"), func() { a.chooseBackup(id, target, whole, choice, reload) })
 	system := func(label string, on bool) {
 		a.start(label, "", setupTime, func(ctx context.Context) error { return a.h.SystemBackup(ctx, id, target, on) }, func(error) { reload() })
 	}
@@ -341,7 +407,7 @@ func (a *app) restore(id, target, source string) {
 		if err != nil {
 			return
 		}
-		if len(list) == 0 || len(accounts) == 0 {
+		if len(list) == 0 {
 			a.info(i18n.T("There is no backup yet."))
 			return
 		}
@@ -353,16 +419,21 @@ func (a *app) restore(id, target, source string) {
 		for _, x := range accounts {
 			who.AddItem(x.Name)
 		}
+		who.AddItem(i18n.T("Other folders, e.g. /etc"))
 		file.SetPlaceholderText(i18n.T("empty = everything"))
 		if !a.form(i18n.T("Restore files"), func(f *qt.QFormLayout) {
 			f.AddRow3(i18n.T("Backup from:"), when.QWidget)
 			f.AddRow3(i18n.T("Account:"), who.QWidget)
 			f.AddRow3(i18n.T("File or folder:"), file.QWidget)
 			formHint(f, i18n.T("As seen from the home folder, e.g. Documents/Letter.odt"))
+			formHint(f, i18n.T("For other folders the whole path, e.g. /srv/data. They are put into the home folder of root."))
 		}) {
 			return
 		}
-		snapshot, account, path := list[max(when.CurrentIndex(), 0)].ID, accounts[max(who.CurrentIndex(), 0)].Name, file.Text()
+		snapshot, account, path := list[max(when.CurrentIndex(), 0)].ID, "", file.Text()
+		if i := max(who.CurrentIndex(), 0); i < len(accounts) {
+			account = accounts[i].Name
+		}
 		folder := ""
 		a.start(i18n.T("Restore files"), "", parent.RestoreTime, func(ctx context.Context) (err error) {
 			folder, err = a.h.Restore(ctx, id, target, source, snapshot, account, path)
@@ -376,3 +447,131 @@ func (a *app) restore(id, target, source string) {
 }
 
 func (a *app) info(text string) { qt.QMessageBox_Information(a.win.QWidget, title, plain(text)) }
+
+// chooseBackup asks what the backups to a destination contain.
+func (a *app) chooseBackup(id, target string, whole bool, old remote.BackupChoice, reload func()) {
+	var src remote.BackupSources
+	a.start(i18n.T("Look what there is to save"), "", setupTime, func(ctx context.Context) (err error) {
+		src, err = a.h.BackupSources(ctx, id)
+		return err
+	}, func(err error) {
+		if err == nil {
+			a.chooseFrom(id, target, whole, old, src, reload)
+		}
+	})
+}
+
+func (a *app) chooseFrom(id, target string, whole bool, old remote.BackupChoice, src remote.BackupSources, reload func()) {
+	c := old
+	size := func(of string) string {
+		if n, ok := src.Sizes[of]; ok {
+			return view.Size(float64(n))
+		}
+		return ""
+	}
+	// with returns the list with x or without it
+	with := func(list []string, x string, on bool) []string {
+		list = slices.DeleteFunc(slices.Clone(list), func(y string) bool { return y == x })
+		if on {
+			list = append(list, x)
+		}
+		return list
+	}
+	ok := a.dialog(i18n.T("Choose what is saved"), qt.QDialogButtonBox__Ok|qt.QDialogButtonBox__Cancel, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
+		area := newScroll()
+		content, page := newPage(12)
+		toggle := func(s *section, icon, text, sub, of string, on bool, fn func(on bool)) {
+			r := s.toggle(icon, text, sub, on, func(on bool) bool { fn(on); return true })
+			r.value.SetText(size(of))
+		}
+		s := newSection(page, i18n.T("Accounts"), i18n.T("New accounts are saved as well."))
+		for _, x := range src.Accounts {
+			toggle(s, "user-identity", x, "", "account "+x, !slices.Contains(c.NoAccounts, x), func(on bool) { c.NoAccounts = with(c.NoAccounts, x, !on) })
+		}
+		s = newSection(page, i18n.T("In the home folders"), i18n.T("All other folders there are always saved. Caches and the trash never are."))
+		for _, x := range remote.BackupFolders {
+			toggle(s, "folder", view.BackupFolder(x), "", "folder "+x, !slices.Contains(c.NoFolders, x), func(on bool) { c.NoFolders = with(c.NoFolders, x, !on) })
+		}
+		toggle(s, "configure", i18n.T("Settings and saved games"), i18n.T("Everything hidden, also mails, browser profiles and keys"), "settings", !c.NoSettings, func(on bool) { c.NoSettings = !on })
+		toggle(s, "applications-games", i18n.T("Steam games"), i18n.T("They could also be downloaded again. Only together with the settings."), "games", c.Games, func(on bool) { c.Games = on })
+		s = newSection(page, i18n.T("Rest of the PC"), "")
+		paths := slices.Clone(src.Paths)
+		for _, x := range old.Extra {
+			if !slices.Contains(paths, x) {
+				paths = append(paths, x)
+			}
+		}
+		for _, x := range paths {
+			toggle(s, "folder-remote", x, folderHint(x), "path "+x, slices.Contains(c.Extra, x), func(on bool) { c.Extra = with(c.Extra, x, on) })
+		}
+		if src.Docker || old.Volumes || old.Freeze {
+			toggle(s, "application-x-container", i18n.T("Docker volumes"), i18n.T("The data of the containers"), "volumes", c.Volumes, func(on bool) { c.Volumes = on })
+			toggle(s, "system-lock-screen", i18n.T("Pause containers"), i18n.T("For a moment during the backup, so that databases are saved intact. Only containers that have files in the chosen folders."), "", c.Freeze, func(on bool) { c.Freeze = on })
+		}
+		own := func(s *section, list *[]string, add string) {
+			ask := func() {
+				text, ok := askName(i18n.T("Folder on that PC, e.g. /srv/data:"), "")
+				if !ok {
+					return
+				}
+				x, err := remote.CheckBackupFolder(text)
+				if err != nil {
+					qt.QMessageBox_Warning(dlg.QWidget, title, plain(err.Error()))
+					return
+				}
+				if !slices.Contains(*list, x) {
+					*list = append(slices.Clone(*list), x)
+					toggle(s, "folder", x, "", "path "+x, true, func(on bool) { *list = with(*list, x, on) })
+				}
+			}
+			s.action("list-add", add, "", ask)
+		}
+		s = newSection(page, i18n.T("Own folders"), "")
+		own(s, &c.Extra, i18n.T("Save another folder …"))
+		note := i18n.T("What is no longer chosen stays in the older backups.")
+		if whole {
+			note += " " + i18n.T("The backup of the whole PC still contains everything.")
+		}
+		s = newSection(page, i18n.T("Never save"), note)
+		for _, x := range old.Without {
+			toggle(s, "folder", x, "", "path "+x, true, func(on bool) { c.Without = with(c.Without, x, on) })
+		}
+		own(s, &c.Without, i18n.T("Leave out a folder …"))
+		page.AddStretch()
+		area.SetWidget(content)
+		lay.AddWidget(area.QWidget)
+		dlg.Resize(620, 720)
+	})
+	if !ok {
+		return
+	}
+	if len(c.Extra) == 0 && !c.Volumes && len(src.Accounts) > 0 && !slices.ContainsFunc(src.Accounts, func(x string) bool { return !slices.Contains(c.NoAccounts, x) }) {
+		a.info(i18n.T("Nothing is chosen, so nothing was changed. To stop the backup, choose \"Switch off\"."))
+		return
+	}
+	var missing []string
+	a.start(i18n.T("Choose what is saved"), "", setupTime, func(ctx context.Context) (err error) {
+		missing, err = a.h.SetBackupChoice(ctx, id, target, c)
+		return err
+	}, func(err error) {
+		if err == nil && len(missing) > 0 {
+			a.info(i18n.T("Saved. But these folders are not there right now:") + "\n" + strings.Join(missing, "\n"))
+		}
+		reload()
+	})
+}
+
+// folderHint explains the usual folders of a system.
+func folderHint(folder string) string {
+	switch folder {
+	case "/etc":
+		return i18n.T("Settings of the system and its services")
+	case "/srv", "/opt", "/usr/local":
+		return i18n.T("Often own programs and their data")
+	case "/var/www":
+		return i18n.T("Websites")
+	case "/root":
+		return i18n.T("Home folder of root")
+	}
+	return ""
+}

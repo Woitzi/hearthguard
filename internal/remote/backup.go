@@ -25,27 +25,76 @@ const (
 // backupRun is the daily backup: run ID. What it leaves in backupState is all others see.
 const backupRun = `#!/bin/sh
 # Hearthguard: backs up the home folders, see /etc/systemd/system/hearthguard-backup@.timer
-LC_ALL=C.UTF-8 RESTIC_PROGRESS_FPS=0.02
+LC_ALL=C.UTF-8 RESTIC_PROGRESS_FPS=0.5
 export LC_ALL RESTIC_PROGRESS_FPS
-` + findRestic + unlockOld + people + systemPlan + `
+` + findRestic + unlockOld + savedHomes + systemPlan + `
 state=` + backupState + `/$1
 set -a; . "` + backupDir + `/$1/env" || exit 1; set +a
+HG_CHOICE=$(cat "` + backupDir + `/$1/choice" 2>/dev/null) # may be newer
+[ -n "$(people)" ] || : > ` + backupDir + `/with-root
 prepare
 named=` + backupDir + `/$1/name
 mkdir -p ` + backupState + `; chmod 755 ` + backupState + `
-errors=$(mktemp) || exit 1
-trap 'rm -f "$errors" "$log"' EXIT
+progress=/run/hearthguard-progress-$1; frozen=/run/hearthguard-frozen-$1
+thaw() {
+  [ -e "$frozen" ] || return 0
+  while read -r c; do docker unpause "$c" >/dev/null 2>&1; done < "$frozen"
+  rm -f "$frozen"
+}
+clean_up() { thaw; rm -f "$errors" "$errors.2" "$skip" "$log" "$progress" "$progress.new"; }
+errors=$(mktemp) && skip=$(mktemp) || exit 1
+trap clean_up EXIT; trap 'exit 1' HUP INT TERM
+thaw # in case the last one was killed
+# what was chosen, see BackupChoice
+quoted() { sed 's/[][\\*?]/\\&/g; s/\$/$$/g'; }
+chosen() { printf '%s\n' "$HG_CHOICE" | grep -qxF -e "$1"; }
+if chosen games; then grep -v '/steamapps/common$' ` + backupDir + `/exclude; else cat ` + backupDir + `/exclude; fi > "$skip"
+gone=$(printf '%s\n' "$HG_CHOICE" | sed -n 's/^noaccount //p' | while read -r u; do readlink -e "$(getent passwd "$u" | cut -d: -f6)"; done | grep -vx /)
+cut=$gone
+[ -z "$gone" ] || printf '%s\n' "$gone" | quoted >> "$skip"
 # What lies directly in /home, and every home folder, one by one: restic stays on the file
 # systems it is given, and a home folder may be one of its own. Other mounts are left out.
 base=$(readlink -f /home); dev=$(stat -c %d "$base"); set --
-homes=$(people | cut -d: -f6 | while IFS= read -r h; do readlink -e "$h"; done | grep -vx / | sort -u)
+homes=$(saved | cut -d: -f6 | while IFS= read -r h; do readlink -e "$h"; done | grep -vx / | sort -u)
 for x in "$base"/* "$base"/.[!.]*; do
   case $x in */.hearthguard-restore-*) continue ;; esac
+  if [ -n "$gone" ] && printf '%s\n' "$gone" | grep -qxF -e "$x"; then continue; fi
   if [ -L "$x" ] || [ -e "$x" ] && [ "$(stat -c %d "$x")" = "$dev" ] || printf '%s\n' "$homes" | grep -qxF -e "$x"; then set -- "$@" "$x"; fi
 done
 IFS='
 '; set -f
-for x in $homes; do [ "${x%/*}" = "$base" ] || set -- "$@" "$x"; done
+for x in $homes; do
+  if [ -n "$gone" ] && printf '%s\n' "$gone" | grep -qxF -e "$x"; then continue; fi
+  [ "${x%/*}" = "$base" ] || set -- "$@" "$x"
+  ! chosen nosettings || printf '%s\n' "$(printf '%s\n' "$x" | quoted)/.*" >> "$skip"
+  for k in $(printf '%s\n' "$HG_CHOICE" | sed -n 's/^nofolder //p'); do
+    y=$(folder_of "$x" "$k" | cat); [ -z "$y" ] || { cut="$cut
+$y"; printf '%s\n' "$y" | quoted >> "$skip"; }
+  done
+done
+# A chosen folder may lie in one that is left out.
+left_out() {
+  for z in $cut; do case $1/ in "$z"/*) return 0 ;; esac; done
+  if chosen nosettings; then for z in $homes; do case $1/ in "$z"/.*) return 0 ;; esac; done; fi
+  return 1
+}
+# Disks in there belong to it. One that is not plugged in any more leaves an empty folder.
+missing=0; known=` + backupDir + `/$HG_ID/disks; disks=$(disks); touch "$known"
+for x in $(cat "$known"); do printf '%s\n' "$disks" | grep -qxF -e "$x" || missing=$((missing + 1)); done
+for x in $(printf '%s\n' "$HG_CHOICE" | sed -n 's/^extra //p'; ! chosen volumes || docker_volumes); do
+  if y=$(readlink -e "$x"); then
+    set -- "$@" "$y"
+    ! left_out "$y" || printf '!%s\n' "$(printf '%s\n' "$y" | quoted)" >> "$skip"
+    for m in $disks; do
+      case $m/ in "$y"/*) ;; *) continue ;; esac
+      [ "$m" = "$y" ] || set -- "$@" "$m"
+      grep -qxF -e "$m" "$known" || printf '%s\n' "$m" >> "$known"
+    done
+  else missing=$((missing + 1)); fi
+done
+for x in $(printf '%s\n' "$HG_CHOICE" | sed -n 's/^without //p'); do
+  { printf '%s\n' "$x"; readlink -e "$x"; } | quoted >> "$skip"
+done
 unset IFS; set +f
 [ $# -gt 0 ] || set -- "$base"
 value() { printf '%s\n' "$out" | sed -n 's/.*"'$1'":\([0-9]*\).*/\1/p' | head -n 1; }
@@ -54,37 +103,81 @@ save() {
   {
     echo "try $now"
     case $rc in
-    0|3) echo "ok $now"; echo "size $(value total_bytes_processed)"; echo "files $(value total_files_processed)" ;;
-    *) grep -E '^(ok|size|files) ' "$state" 2>/dev/null ;;
+    0|3) echo "ok $now"; echo "size $(value total_bytes_processed)"; echo "files $(value total_files_processed)"
+      n=$(value data_added_packed); echo "added $((${n:-$(value data_added)} + ${before:-0}))"
+      [ "$part" = system ] || { echo "missing $missing"; [ -z "$loose" ] || echo "loose yes"; } ;;
+    *) grep -E '^(ok|size|files|added) ' "$state" 2>/dev/null ;;
     esac
     # everybody can read this, so no names of files; those are in the journal
     [ $rc != 3 ] || echo "unread $(grep -c error "$errors")"
-    case $rc in 0|3) ;; *) echo "error $(tail -n 5 "$errors" | sed -E 's#(/var)?/home/[^":]*#…#g' | tr '\n\t' '  ' | cut -c1-600)" ;; esac
+    case $rc in 0|3) ;; *) echo "error $(tail -n 5 "$errors" | sed -E 's#(^|[^:/A-Za-z0-9.])/[^/":][^":]*#\1…#g' | tr '\n\t' '  ' | cut -c1-600)" ;; esac
   } > "$state.new"
   chmod 644 "$state.new" && mv "$state.new" "$state"
 }
+# follow keeps the last two lines and tells everybody how far it is, without names of files.
+follow() {
+  a= b=
+  while IFS= read -r l; do
+    case $l in
+    '{"message_type":"status"'*)
+      { echo "part $part"; printf '%s\n' "${l%%\"current_files\"*}" | tr '{},' '\n\n\n' | sed -n 's/^"total_bytes":\([0-9]*\)$/total \1/p; s/^"bytes_done":\([0-9]*\)$/done \1/p; s/^"seconds_remaining":\([0-9]*\)$/left \1/p'; } > "$progress.new"
+      chmod 644 "$progress.new"; mv "$progress.new" "$progress" ;;
+    *) a=$b b=$l ;;
+    esac
+  done
+  rm -f "$progress"
+  printf '%s\n%s\n' "$a" "$b"
+}
+# still: once more while the containers with files in there stand still. It only has to read
+# what changed since a moment ago, so they do not stand still for long. Paused, not stopped:
+# after a power cut they start again by themselves.
+still() {
+  chosen freeze && command -v docker >/dev/null || return 0
+  if command -v flock >/dev/null; then exec 9>/run/hearthguard-freeze.lock; flock -w 1800 9; fi # there may be a second destination
+  for c in $(timeout 60 docker ps -q --filter status=running); do
+    docker inspect -f '{{range .Mounts}}{{if .RW}}{{println .Source}}{{end}}{{end}}' "$c" | while IFS= read -r m; do
+      m=$(readlink -e "$m") || continue
+      for x; do case $m/ in "$x"/*) echo "$c" ;; esac; case $x/ in "$m"/*) echo "$c" ;; esac; done
+    done | head -n 1
+  done > "$frozen"
+  if [ -s "$frozen" ]; then
+    while read -r c; do timeout 30 docker pause "$c" >/dev/null 2>&1 || loose=1; done < "$frozen"
+    # one of them may be needed for the connection, so not forever
+    part=still
+    again=$({ timeout 600 "$restic" ${HG_OPTION:+-o "$HG_OPTION"} backup --json --one-file-system --exclude-caches --exclude-file "$skip" ${name:+"--tag=$name"} -- "$@" 2>"$errors.2"; echo $?; } | follow)
+    thaw; part=home; rm -f "$log"
+    case $(printf '%s\n' "$again" | tail -n 1) in
+    0|3) before=$(value data_added_packed); before=${before:-$(value data_added)}
+      out=$again; rc=$(printf '%s\n' "$out" | tail -n 1); mv "$errors.2" "$errors" ;;
+    *) loose=1; cat "$errors.2" >&2 ;;
+    esac
+  fi
+  rm -f "$frozen"; exec 9>&-
+}
 attempt() {
   for locked in 1 2 3 4 5 6 7 8 9 10 11 12 13; do # an hour, for the main PC to delete old ones
-    out=$({ rs backup --json --one-file-system "$@" 2>"$errors"; echo $?; } | tail -n 2)
+    out=$({ rs backup --json --one-file-system "$@" 2>"$errors"; echo $?; } | follow)
     rc=$(printf '%s\n' "$out" | tail -n 1)
     grep -q 'already locked' "$errors" && [ $locked != 13 ] || break
     sleep 300; unlock_old >/dev/null 2>&1
   done
 }
-while :; do
   name=$(cat "$named" 2>/dev/null)
+  part=home loose= before=
   for wait in 60 300 0; do # just woken up, the network may still be missing
-    attempt --exclude-caches --exclude-file ` + backupDir + `/exclude ${name:+"--tag=$name"} -- "$@"
+    attempt --exclude-caches --exclude-file "$skip" ${name:+"--tag=$name"} -- "$@"
+    case $rc in 0|3) still "$@" ;; esac
     cat "$errors" >&2
     save
     case $rc in 0|3) break ;; esac
     sleep $wait
   done
-  case $rc in 0|3) ;; *) break ;; esac # the next backup gets the name
-  last=$name
-  [ "$(cat "$named" 2>/dev/null)" != "$name" ] || rm -f "$named"
-  [ -e "$named" ] || break # somebody asked for another one in the meantime
-done
+  case $rc in 0|3) # otherwise the next backup gets the name
+    last=$name
+    [ "$(cat "$named" 2>/dev/null)" != "$name" ] || rm -f "$named"
+    # somebody asked for another one in the meantime, maybe with a different choice
+    if [ -e "$named" ]; then clean_up; exec /bin/sh "$0" "$HG_ID"; fi ;;
+  esac
 ` + systemRun + `exit 0 # a failure is in the state; a failed service would be reported a second time
 `
 
@@ -157,7 +250,7 @@ why=$(timeout 45 "$restic" ${HG_OPTION:+-o "$HG_OPTION"} --no-lock cat config 2>
 d=`+backupDir+`; s=/etc/systemd/system/hearthguard-backup@
 mkdir -p $d/"$1" && chmod 755 $d || exit 1 # which destinations there are is no secret, the settings are
 printf '%s' "$conf" | base64 -d > $d/"$1"/env &&
-install_run && printf '%s' "$2" > ${s}.service && printf '%s' "$3" > ${s}.timer && chmod 644 ${s}.service ${s}.timer || exit 1
+install_run && { `+storeChoice+`; } && printf '%s' "$2" > ${s}.service && printf '%s' "$3" > ${s}.timer && chmod 644 ${s}.service ${s}.timer || exit 1
 ! command -v restorecon >/dev/null || restorecon -R $d ${s}.service ${s}.timer
 systemctl daemon-reload && systemctl -q enable --now "hearthguard-backup@$1.timer" && systemctl start --no-block "hearthguard-backup@$1.service"`,
 		repo.ID, backupService, backupTimer)
@@ -203,7 +296,7 @@ func (p PC) StopBackup(ctx context.Context, password, id string) error {
 	}
 	_, err := p.root(ctx, password, `as_root sh -c 'd=`+backupDir+`; s=/etc/systemd/system/hearthguard-backup@
 if [ -e $s.timer ]; then systemctl -q disable --now "hearthguard-backup@$1.timer"; systemctl stop "hearthguard-backup@$1.service"; systemctl -q reset-failed "hearthguard-backup@$1.service" 2>/dev/null; fi
-rm -rf "$d/$1" "$d/$1.system" "/run/hearthguard-system-$1" "`+backupState+`/$1" "`+backupState+`/$1.system" "`+backupCache+`/key-$1"
+rm -rf "$d/$1" "$d/$1.system" "/run/hearthguard-system-$1" "/run/hearthguard-progress-$1" "`+backupState+`/$1" "`+backupState+`/$1.system" "`+backupCache+`/key-$1"
 for x in $d/*/env; do [ ! -e "$x" ] || exit 0; done # there is another destination
 rm -rf $d `+backupState+` `+backupCache+`; rm -f $s.service $s.timer `+resticOwn+` `+rcloneOwn+`
 systemctl daemon-reload' sh `+id)
@@ -241,9 +334,13 @@ type BackupState struct {
 	Tried, OK time.Time // the last attempt, the last success
 	Size      uint64    // of all files
 	Files     int
-	Unread    int // files that could not be read
+	Added     uint64 // of that, new on the server
+	Unread    int    // files that could not be read
+	Missing   int    // chosen folders that are not there
+	Loose     bool   // the containers could not be paused
 	Error     string
 	Running   bool
+	Progress  *BackupProgress // while it is running, but not all the time
 	// only for the whole PC
 	Since   time.Time // switched on
 	Without []string  // folders on other disks, they are not saved
@@ -251,9 +348,16 @@ type BackupState struct {
 	System *BackupState // the same for the whole PC, nil = switched off
 }
 
+// BackupProgress: how far a running backup is.
+type BackupProgress struct {
+	Part        string // "home", "still" = once more with paused containers, "system"
+	Total, Done uint64 // bytes, also of what is on the server already
+	Left        int    // seconds, 0 = still counting what there is
+}
+
 const backupsScript = `for f in ` + backupDir + `/*/; do [ -e "$f" ] || continue
   f=${f%/}; f=${f##*/}; echo "id $f"; cat ` + backupState + `/"$f" 2>/dev/null
-  [ "$(systemctl show -p ActiveState --value "hearthguard-backup@$f.service" 2>/dev/null)" != activating ] || echo "running yes"
+  [ "$(systemctl show -p ActiveState --value "hearthguard-backup@$f.service" 2>/dev/null)" != activating ] || { echo "running yes"; cat "/run/hearthguard-progress-$f" 2>/dev/null; }
   # everything after that belongs to it
   [ ! -e ` + backupDir + `/"$f".system ] || { echo system; echo "since $(stat -c %Y ` + backupDir + `/"$f".system)"; cat ` + backupState + `/"$f.system" 2>/dev/null; }
 done
@@ -298,6 +402,23 @@ func parseBackups(text string) (out []BackupState) {
 			b.Size = number(v)
 		case "files":
 			b.Files = int(number(v))
+		case "added":
+			b.Added = number(v)
+		case "missing":
+			b.Missing = int(number(v))
+		case "loose":
+			b.Loose = true
+		case "part":
+			b.Progress = &BackupProgress{Part: v}
+		case "total", "done", "left":
+			if p := b.Progress; p == nil {
+			} else if k == "total" {
+				p.Total = number(v)
+			} else if k == "done" {
+				p.Done = number(v)
+			} else {
+				p.Left = int(number(v))
+			}
 		case "unread":
 			b.Unread = int(number(v))
 		case "error":
@@ -385,6 +506,11 @@ fi
 echo "$new"
 [ $rc = 0 ] || printf '%s\n' "$why" | tail -n 5`, snapshot, account, file, pattern, i18n.T("Restored"),
 		i18n.T("This backup contains nothing of this account."), i18n.T("This file or folder is not in the backup."))
+	return restored(out, err)
+}
+
+// restored: the new folder is the first line, what follows are errors.
+func restored(out string, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}

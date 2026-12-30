@@ -28,3 +28,22 @@ func TestBackup(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupProgress(t *testing.T) {
+	for _, c := range []struct {
+		p       remote.BackupProgress
+		percent int
+		want    string
+	}{
+		{remote.BackupProgress{}, 0, "still counting"},
+		{remote.BackupProgress{Total: 2 << 30, Done: 1 << 30, Left: 840}, 50, "50 % · 1.0 GB of 2.0 GB · about 14 minutes left"},
+		{remote.BackupProgress{Total: 100, Done: 100, Part: "still"}, 100, "paused containers"},
+	} {
+		if percent, text := BackupProgress(c.p); percent != c.percent || !strings.Contains(text, c.want) {
+			t.Errorf("%+v: %d %q", c.p, percent, text)
+		}
+	}
+	if s := BackupChoice(remote.BackupChoice{Extra: []string{"/etc"}, NoFolders: []string{"videos"}}); s != "Also saved: /etc\nNot saved: Videos" {
+		t.Error(s)
+	}
+}

@@ -235,6 +235,15 @@ Adresse (bei rest-server `http://SERVER:8000`), Benutzer und Passwort eintragen.
 
 **Sicherungen mit Namen:** auf der Seite *Sicherung* das Ziel anklicken → *Jetzt sichern mit Namen …*, zum Beispiel „vor dem Umzug“. Beim Wiederherstellen finden Sie sie unter diesem Namen.
 
+**Fortschritt:** Während gesichert wird, zeigt die Seite einen Balken mit den GB und der Restzeit. Am Anfang kann er springen, weil noch gezählt wird. Danach steht dort, wie viel davon neu übertragen wurde.
+
+**Auswählen, was gesichert wird:** auf der Seite *Sicherung* das Ziel anklicken → *Auswählen, was gesichert wird …*. Dort wählen Sie Konten, Ordner wie *Videos*, Steam-Spiele, Ordner des Systems wie `/etc` und `/srv`,
+Docker-Volumes und beliebige eigene Ordner, mit ihrer Größe. Ohne Auswahl werden alle Benutzerordner gesichert, auf einem Server ohne andere Konten der von root.
+
+- Festplatten, die in einem gewählten Ordner eingehängt sind, kommen mit. Fehlt eine später, steht das auf der Seite *Sicherung*. Btrfs-Subvolumes darin bitte einzeln hinzufügen.
+- *Container kurz anhalten* sichert erst alles im laufenden Betrieb und dann noch einmal das Geänderte, während die Container mit Daten in den gewählten Ordnern stillstehen, höchstens zehn Minuten. So bleiben Datenbanken heil. Dabei entstehen zwei Stände, der neuere ist der bessere.
+- Zurück kommen Ordner außerhalb der Benutzerordner über *Dateien wiederherstellen …* → Konto *Andere Ordner*. Sie landen im Benutzerordner von root, nichts wird überschrieben.
+
 ### 3. Rettungsdaten aufbewahren
 
 > [!IMPORTANT]

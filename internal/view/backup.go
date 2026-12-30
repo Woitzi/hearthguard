@@ -67,15 +67,27 @@ func backup(b parent.Backup, loc *time.Location) (text string, ok bool) {
 		return i18n.T("The backup is no longer set up on this PC. Please switch it on again."), false
 	case !b.OK.IsZero():
 		parts = append(parts, fmt.Sprintf(i18n.T("Last backup: %s"), when(b.OK)), fmt.Sprintf(i18n.T("%s in %d files"), Size(float64(b.Size)), b.Files))
+		if b.Added > 0 {
+			parts = append(parts, fmt.Sprintf(i18n.T("%s of it new"), Size(float64(b.Added))))
+		}
 	case b.Running:
-		return i18n.T("The first backup is running …"), true
+		return i18n.T("The first backup is running …") + progressLine(b.Progress), true
 	default:
 		parts = append(parts, i18n.T("No backup yet"))
 	}
 	if b.Running {
 		parts = append(parts, i18n.T("running right now"))
 	}
-	text = strings.Join(parts, " · ")
+	text = strings.Join(parts, " · ") + progressLine(b.Progress)
+	if b.Missing > 0 {
+		text += "\n" + fmt.Sprintf(i18n.T("Chosen folders or disks that are not there: %d. Maybe a disk is not plugged in."), b.Missing)
+	}
+	if b.Unsure && !b.Whole {
+		text += "\n" + i18n.T("It is not certain that the PC got the last change of what is saved. Please choose it again.")
+	}
+	if b.Loose {
+		text += "\n" + i18n.T("Not all containers could be paused. Their files are saved, but the databases in there may be incomplete.")
+	}
 	if len(b.Without) > 0 {
 		text += "\n" + fmt.Sprintf(i18n.T("Not included, because it is on another disk: %s"), strings.Join(b.Without, ", "))
 	}
@@ -86,6 +98,83 @@ func backup(b parent.Backup, loc *time.Location) (text string, ok bool) {
 		return text + "\n" + fmt.Sprintf(i18n.T("Failed on %s:"), when(b.Tried)) + " " + b.Error, false
 	}
 	return text, !b.OK.IsZero()
+}
+
+// BackupProgress returns how far a running backup is.
+func BackupProgress(p remote.BackupProgress) (percent int, text string) {
+	if p.Total > 0 {
+		percent = int(min(100*float64(p.Done)/float64(p.Total), 100))
+	}
+	text = fmt.Sprintf(i18n.T("%d %% · %s of %s"), percent, Size(float64(p.Done)), Size(float64(p.Total)))
+	switch {
+	case p.Left >= 90*60:
+		text += " · " + fmt.Sprintf(i18n.T("about %d hours left"), (p.Left+30*60)/3600)
+	case p.Left >= 90:
+		text += " · " + fmt.Sprintf(i18n.T("about %d minutes left"), (p.Left+30)/60)
+	case p.Left > 0:
+		text += " · " + i18n.T("about a minute left")
+	case percent < 95:
+		text += " · " + i18n.T("still counting the files")
+	}
+	if p.Part == "still" {
+		text += "\n" + i18n.T("Once more, with paused containers")
+	}
+	return percent, text
+}
+
+func progressLine(p *remote.BackupProgress) string {
+	if p == nil {
+		return ""
+	}
+	_, text := BackupProgress(*p)
+	return "\n" + text
+}
+
+// BackupChoice says in short what is different from the usual, "" = nothing.
+func BackupChoice(c remote.BackupChoice) string {
+	var more, less []string
+	if c.Games {
+		more = append(more, i18n.T("Steam games"))
+	}
+	if c.Volumes {
+		more = append(more, i18n.T("Docker volumes"))
+	}
+	more = append(more, c.Extra...)
+	less = append(less, c.NoAccounts...)
+	for _, f := range c.NoFolders {
+		less = append(less, BackupFolder(f))
+	}
+	if c.NoSettings {
+		less = append(less, i18n.T("Settings and saved games"))
+	}
+	less = append(less, c.Without...)
+	var lines []string
+	if len(more) > 0 {
+		lines = append(lines, fmt.Sprintf(i18n.T("Also saved: %s"), strings.Join(more, ", ")))
+	}
+	if len(less) > 0 {
+		lines = append(lines, fmt.Sprintf(i18n.T("Not saved: %s"), strings.Join(less, ", ")))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// BackupFolder names one of remote.BackupFolders.
+func BackupFolder(key string) string {
+	switch key {
+	case "documents":
+		return i18n.T("Documents")
+	case "pictures":
+		return i18n.T("Pictures")
+	case "videos":
+		return i18n.T("Videos")
+	case "music":
+		return i18n.T("Music")
+	case "downloads":
+		return i18n.T("Downloads")
+	case "desktop":
+		return i18n.T("Desktop")
+	}
+	return key
 }
 
 // LiveDisk names a disk that a PC can be brought back to.
