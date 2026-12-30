@@ -50,7 +50,7 @@
 |---|---|
 | 🖥️ **Overview** | All PCs in groups: processor, graphics card, memory, storage, Linux version, who is logged in, restart needed |
 | 📈 **Live load** | CPU, memory, graphics card, storage and network as graphs over the last minute, with clock and temperature |
-| 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian and Ubuntu also all apt packages and snaps |
+| 📦 **Programs** | A small store per PC: search, install and remove Flatpaks, on Debian, Ubuntu and Fedora also all packages of the distribution (apt, dnf), plus snaps |
 | ⬆️ **Updates** | See what is new, then install it with a progress bar and a live log – for rpm-ostree, dnf, apt, Flatpak and Snap |
 | ⚠️ **Warnings** | Storage almost full, security updates waiting, restart overdue, service crashed, backup missing, PC not seen for long |
 | 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS, a Hetzner Storage Box (SFTP), Nextcloud or S3; with status and restore. **Whole PCs** can be brought back onto an empty disk (Debian, Ubuntu); on a rest-server, old backups are deleted every week if you like |
@@ -475,10 +475,10 @@ page. A row with "›" opens another page, the button at the top left leads back
 
 **Page of a PC:** click the PC. *Device information* shows what is built in; *CPU*, *Memory*, *Graphics card*, *Storage* and
 *Network* show the course over the last minute and exact values. *Programs* is a small store with everything that PC
-can install: Flatpaks, and on Debian and Ubuntu the packages of the distribution and snaps. *Updates* finds and installs
+can install: Flatpaks, on Debian, Ubuntu, Fedora and relatives (Rocky, AlmaLinux) also the packages of the distribution, plus snaps. *Updates* finds and installs
 updates, *Settings* changes the name, address, admin account and group. The program catalog comes from the managed
 PC itself; only preview pictures and the icons of snaps are loaded from the internet (Flathub, Ubuntu, Debian,
-Snap Store) by the main PC when you look at them. On Debian and Ubuntu the search also finds packages
+Snap Store) by the main PC when you look at them. There the search also finds packages
 without a catalog entry, such as `htop` or `nginx` – even on a server without a software center. A package that others need is not removed, nor is anything the PC needs to
 start and stay reachable (kernel, boot loader, network, `openssh-server`, `sudo`).
 

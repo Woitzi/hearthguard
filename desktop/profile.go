@@ -237,7 +237,7 @@ func (a *app) addProgramDialog(p parent.Profile) {
 			if term == "" {
 				return
 			}
-			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, searchTime)
 			stop = cancel
 			mine, id := round, pcs[max(from.CurrentIndex(), 0)].ID
 			go func() {

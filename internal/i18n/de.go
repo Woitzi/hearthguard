@@ -636,6 +636,7 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	// Snaps
 	"Could not be checked: %s. \"Install updates\" looks there again and installs what it finds.":                   "Ließ sich nicht prüfen: %s. „Updates installieren“ sucht dort noch einmal und installiert, was es findet.",
 	"\n\nIf the service there is older than this app and updates run without a password, end that there yourself: ": "\n\nIst der Dienst dort älter als diese App und laufen Updates ohne Passwort, beenden Sie das dort selbst: ",
+	"dnf does not answer on this PC; installed packages are missing here.":                                          "dnf antwortet auf diesem PC nicht; installierte Pakete fehlen hier.",
 	"The Snap service of this PC does not answer; installed snaps are missing here.":                                "Der Snap-Dienst dieses PCs antwortet nicht; installierte Snaps fehlen hier.",
 	"Install it anyway? (y/n) ": "Trotzdem installieren? (j/n) ",
 	"not installed":             "nicht installiert",

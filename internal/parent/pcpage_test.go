@@ -80,7 +80,7 @@ func debianServer(t *testing.T) (h *Household, id string, installs *int) {
 		return remote.PC{Shell: func(_ context.Context, script string) (string, string, error) {
 			const installed = "installed\tnginx\toptional\tweb server\n"
 			switch {
-			case strings.Contains(script, "updater get apt htop"):
+			case strings.Contains(script, "updater get package htop"):
 				*installs++
 				return "", "", nil
 			case strings.Contains(script, "flatpak list"):

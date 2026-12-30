@@ -91,11 +91,14 @@ func (h *Household) programsWith(ctx context.Context, id string, in remote.Insta
 		if in.NoSnaps && snapErr == nil {
 			snapErr = errors.New(i18n.T("The Snap service of this PC does not answer; installed snaps are missing here."))
 		}
+		if in.NoChosen {
+			errs = append(errs, errors.New(i18n.T("dnf does not answer on this PC; installed packages are missing here.")))
+		}
 		return errors.Join(append(errs, snapErr)...)
 	})
 	if err == nil && len(parts) == 0 {
 		note = i18n.T("This PC has no program catalog. It needs Flatpak with Flathub, or the software center of Debian or Ubuntu.")
-		if in.Apt { // usually a server
+		if in.Search { // usually a server
 			note = i18n.T("This PC has no program catalog to browse, but the search finds all its packages.")
 		}
 	}
@@ -154,7 +157,7 @@ const maxFound = 1500
 
 const snapTime = 6 * time.Second
 
-// SearchMore searches what Programs does not list: all packages of Debian or Ubuntu and the
+// SearchMore searches what Programs does not list: all packages of Debian, Ubuntu or Fedora and the
 // whole Snap Store. If one of them fails, the hits of the other come with the error.
 func (h *Household) SearchMore(ctx context.Context, id, term string) (apps []catalog.App, err error) {
 	if term = strings.TrimSpace(term); len(term) < 2 {

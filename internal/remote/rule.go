@@ -71,7 +71,7 @@ const aptRuleCheck = `as_apt() { sudo -n DEBIAN_FRONTEND=noninteractive LC_ALL=C
 apt_rule() { command -v apt-get >/dev/null && as_apt --version >/dev/null 2>&1; }
 `
 
-var aptRule = aptRuleCheck + "apt_rule || exit " + strconv.Itoa(exitNoRule) + "\n"
+var aptRule = detect + aptRuleCheck + "[ $pm = apt ] && apt_rule || exit " + strconv.Itoa(exitNoRule) + "\n"
 
 // detached: if the connection breaks, dpkg does not stop halfway. If it fails, the end of
 // the log is the error.
@@ -86,7 +86,7 @@ rm -rf "$dir"
 }
 
 // updateByRule: Flatpaks and Snaps are not covered; if any are left, the password is needed.
-var updateByRule = detect + "[ $pm = apt ] || exit " + strconv.Itoa(exitNoRule) + "\n" + aptRule +
+var updateByRule = aptRule +
 	detached(`echo "@@step 1 1 system"; as_apt update && as_apt `+aptUpgrade) + `
 left() { [ $1 != 0 ] || [ -n "$2" ]; }
 if command -v flatpak >/dev/null; then

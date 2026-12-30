@@ -9,10 +9,11 @@ import (
 	"github.com/Woitzi/hearthguard/internal/i18n"
 )
 
-// Packages of Debian and Ubuntu beyond the program catalog, which only knows programs with
-// a description for software centers: command-line tools, servers and the like.
+// Packages of the system beyond the program catalog, which only knows programs with a
+// description for software centers: command-line tools, servers and the like. Here those of
+// Debian and Ubuntu, in dnf.go those of Fedora.
 
-// Package of Debian or Ubuntu.
+// Package of the system.
 type Package struct {
 	Name, Summary string
 	Installed     bool
@@ -20,9 +21,10 @@ type Package struct {
 
 // neededPackages: without them the PC might no longer start or be reachable, and nobody
 // could undo that from here. Often no other package depends on them.
-var neededPackages = regexp.MustCompile(`^(openssh-server|sudo(-rs)?` +
+var neededPackages = regexp.MustCompile(`^(openssh-server|sudo(-rs)?|NetworkManager(-wifi)?|systemd-networkd|dhcp-client|wpa_supplicant` +
 	`|network-manager|ifupdown(-ng|2)?|netplan\.io|connman|isc-dhcp-client|dhcpcd(5|-base)?|udhcpc|wpasupplicant|iwd|systemd-resolved` +
-	`|linux-(image|modules|generic|virtual|lowlatency|raspi|oem|firmware)(-.*)?|firmware-.*|raspi-firmware` +
+	`|linux-(image|modules|generic|virtual|lowlatency|raspi|oem|firmware)(-.*)?|firmware-.*` +
+	`|kernel(-(rt|64k|16k|debug|uek|lt|ml))*(-(core|modules(-.*)?))?|.*-firmware|wireguard-tools|grub2-(pc|efi|tools|emu|ppc64le|s390x).*|grubby|efibootmgr` +
 	`|grub-(pc|efi|common|legacy|cloud|ieee1275|xen|coreboot)(-.*)?|grub2-common|shim-.*|systemd-boot(-.*)?|refind|extlinux|syslinux` +
 	`|initramfs-tools(-.*)?|dracut(-.*)?|cryptsetup(-.*)?|lvm2|mdadm|btrfs-progs|zfs-(initramfs|dracut|dkms)|zfsutils-linux)$`)
 
@@ -47,16 +49,23 @@ func parsePackages(out string, each func(p Package, base bool)) {
 }
 
 // SearchPackages finds packages whose name or description contains every word (none
-// without apt).
+// without apt or dnf).
 func (p PC) SearchPackages(ctx context.Context, term string) ([]Package, error) {
 	words := strings.Fields(term)
 	if len(words) == 0 {
 		return nil, nil
 	}
+	dnf := dnfSearch(words)
 	for i, w := range words {
 		words[i] = Quote(regexp.QuoteMeta(w))
 	}
-	s, err := p.read(ctx, `if command -v apt-cache >/dev/null; then
+	s, err := p.read(ctx, detect+`if [ $pm = dnf ]; then
+  inst=$(rpm -qa --qf '%{NAME}\t%{SUMMARY}\n')
+  echo @@dnf
+  `+dnf+`
+  echo @@rpm
+  printf '%s\n' "$inst" | cut -f1
+elif command -v apt-cache >/dev/null; then
   echo @@found
   `+aptCache()+`search -- `+strings.Join(words, " ")+` || exit 1
   echo @@installed
@@ -68,7 +77,10 @@ echo @@end`)
 	}
 	installed := map[string]bool{}
 	parsePackages(s["installed"], func(p Package, _ bool) { installed[p.Name] = true })
-	var found []Package
+	for l := range strings.Lines(s["rpm"]) {
+		installed[strings.TrimSpace(l)] = true
+	}
+	found := parseDnfList(s["dnf"], installed)
 	for l := range strings.Lines(s["found"]) {
 		name, summary, _ := strings.Cut(strings.TrimSpace(l), " - ")
 		if PackageName.MatchString(name) {
@@ -83,9 +95,13 @@ func (p PC) PackageDetails(ctx context.Context, name string) (version, descripti
 	if !PackageName.MatchString(name) {
 		return "", "", errors.New(i18n.T("invalid program name"))
 	}
-	out, err := p.run(ctx, aptCache()+"show --no-all-versions "+name)
+	out, err := p.run(ctx, detect+"if [ $pm = dnf ]; then "+dnfDetails(name)+"\nelse "+aptCache()+"show --no-all-versions "+name+"; fi")
 	if err != nil {
 		return "", "", err
+	}
+	if strings.HasPrefix(strings.TrimSpace(out), dnfRecord) {
+		version, description = parseDnfDetails(out)
+		return version, description, nil
 	}
 	version, description = parsePackage(out)
 	return version, description, nil

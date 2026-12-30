@@ -28,9 +28,13 @@ func TestRule(t *testing.T) {
 		"apt-get": `case "$*" in *"install broken"*) echo "E: no space left"; exit 100 ;; *upgrade*) echo "Unpacking openssl" ;; "-s remove needed") echo "Remv desktop [1]" ;; esac`}
 	pc, log := local(t, "secret", tools)
 	kleeblatt(t, pc, "")
+	if err := on(pc, "dnf").InstallApp(ctx, "", App{Package: "htop"}); !errors.Is(err, ErrPassword) || strings.Contains(log(), "apt-get") {
+		t.Errorf("used apt on a PC with dnf: %v %s", err, log())
+	}
+	pc = on(pc, "apt")
 	var live []string
 	pc.Live = func(l string) { live = append(live, l) }
-	err := on(pc, "apt").Update(ctx, "")
+	err := pc.Update(ctx, "")
 	if got := strings.Join(live, "|"); err != nil || !strings.Contains(got, "@@step 1 1 system") || !strings.Contains(got, "Unpacking openssl") {
 		t.Errorf("%v %q", err, got)
 	}

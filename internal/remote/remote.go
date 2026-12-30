@@ -496,7 +496,7 @@ exit 1`
 
 // ── Programs (for all accounts of the PC) ──
 
-// App is a program: a Flatpak (ID and Remote), a package of Debian or Ubuntu (Package) or
+// App is a program: a Flatpak (ID and Remote), a package of the system (Package) or
 // a snap (Snap).
 type App struct {
 	ID, Name, Description, Remote, Package, Snap string
@@ -510,24 +510,26 @@ type Installed struct {
 	Packages map[string]bool // all packages (deb or rpm), not only programs
 	SnapDebs map[string]bool // those of them that are empty and only fetched a snap (Ubuntu)
 	Chosen   []Package       // packages that somebody installed on purpose, without the base system
-	Apt      bool            // SearchPackages finds more
+	Search   bool            // SearchPackages finds more
 	Snaps    []Snap
 	NoSnaps  bool // snapd did not answer
+	NoChosen bool // dnf could not tell them
 }
 
 var (
 	// SafeName: app IDs and names of sources; no leading dash, that would be an option.
 	SafeName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
-	// PackageName as Debian allows it
-	PackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
+	// PackageName as Debian and Fedora allow it
+	PackageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
 )
 
 func (p PC) Installed(ctx context.Context) (in Installed, err error) {
-	s, err := p.read(ctx, `echo @@flatpak
+	s, err := p.read(ctx, detect+`echo @@flatpak
 if command -v flatpak >/dev/null; then flatpak list --system --app --columns=application,name,description,origin || exit 1; echo @@sources; flatpak remotes --system --columns=name; fi
 echo @@packages
 if command -v dpkg-query >/dev/null; then `+installedPackages+` || exit 1; fi
-if command -v apt-cache >/dev/null; then echo @@manual; apt-mark showmanual; fi
+if [ $pm = dnf ]; then echo @@chosen; `+dnfChosen+`
+elif command -v apt-cache >/dev/null; then echo @@manual; apt-mark showmanual; fi
 if command -v rpm >/dev/null; then echo @@rpm; rpm -qa --qf '%{NAME}\n'; fi
 echo @@snaps
 if `+hasSnap+`; then `+snapCommand("/v2/snaps")+` || echo @@snapsfailed; fi
@@ -558,8 +560,12 @@ echo @@end`)
 	for l := range strings.Lines(s["rpm"]) {
 		in.Packages[strings.TrimSpace(l)] = true
 	}
+	in.Chosen = append(in.Chosen, parseDnfList(s["chosen"], in.Packages)...)
 	in.Flathub = slices.Contains(strings.Fields(s["sources"]), "flathub")
-	_, in.Apt = s["manual"]
+	_, apt := s["manual"]
+	_, dnf := s["chosen"]
+	in.Search = apt || dnf
+	_, in.NoChosen = s["chosenfailed"]
 	_, in.NoSnaps = s["snapsfailed"]
 	snaps, err := parseSnaps(s["snaps"])
 	in.NoSnaps = in.NoSnaps || err != nil
@@ -586,8 +592,10 @@ func knownPackage(name, otherwise string) string {
 func (p PC) InstallApp(ctx context.Context, password string, a App) error {
 	var args, rule string
 	switch {
+	case strings.HasSuffix(strings.ToLower(a.Package), ".rpm"): // a file for dnf
+		return errors.New(i18n.T("invalid program name"))
 	case PackageName.MatchString(a.Package):
-		args, rule = "apt "+a.Package, installByRule(a.Package)
+		args, rule = "package "+a.Package, installByRule(a.Package)
 	case SnapName.MatchString(a.Snap):
 		if a.Classic { // as good as root: not for the helper, which everybody in the account may call
 			_, err := p.root(ctx, password, job("snap install "+a.Snap+" --classic"))
@@ -602,6 +610,10 @@ func (p PC) InstallApp(ctx context.Context, password string, a App) error {
 	return p.updater(ctx, password, "get "+args, rule)
 }
 
+func neededByOthers() string {
+	return i18n.T("Not removed, because these packages need it and would be removed as well:")
+}
+
 func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
 	var script, rule string
 	switch {
@@ -611,10 +623,11 @@ func (p PC) RemoveApp(ctx context.Context, password string, a App) error {
 		// if other packages need it, they would vanish as well – up to the whole desktop
 		check := `sim=$(apt-get -s remove ` + a.Package + `) || exit 1
 others=$(printf '%s\n' "$sim" | sed -n 's/^Remv \([^ ]*\).*/\1/p' | grep -vxF ` + a.Package + ` | head -n 10 | tr '\n' ' ')
-if [ -n "$others" ]; then echo ` + Quote(i18n.T("Not removed, because these packages need it and would be removed as well:")) + ` "$others" >&2; exit 1; fi
+if [ -n "$others" ]; then echo ` + Quote(neededByOthers()) + ` "$others" >&2; exit 1; fi
 `
 		rule = aptRule + check + detached("as_apt remove "+a.Package)
-		script = check + job("env DEBIAN_FRONTEND=noninteractive "+apt+"remove "+a.Package)
+		script = detect + "if [ $pm = dnf ]; then\n" + dnfRemoveCheck(a.Package) + `cmd="` + dnfRemove + "\"\nelse\n" + check +
+			`cmd="env DEBIAN_FRONTEND=noninteractive ` + apt + "remove\"\nfi\n" + job("$cmd "+a.Package)
 	case SnapName.MatchString(a.Snap):
 		script = job("snap remove " + a.Snap)
 	case a.Package+a.Snap == "" && SafeName.MatchString(a.ID):
@@ -667,7 +680,7 @@ const snapReady = `[ -S /run/snapd.socket ] && command -v snap >/dev/null`
 
 // detect finds the package manager. It is also used inside of single quotes.
 const detect = `if [ -e /run/ostree-booted ]; then pm=ostree
-elif command -v dnf >/dev/null; then pm=dnf
+elif command -v dnf >/dev/null && [ ! -e /etc/debian_version ]; then pm=dnf
 elif command -v apt-get >/dev/null; then pm=apt
 else pm=none; fi
 `
@@ -782,7 +795,14 @@ install) # KIND NAME [SOURCE], only from the sources that are set up on this PC
     case $x in ''|[!A-Za-z0-9_]*|*[!A-Za-z0-9_.+-]*) echo "invalid name" >&2; exit 2 ;; esac
   done
   case $2 in
-  apt)
+  package)
+    if [ $pm = dnf ]; then
+      # dnf would take such a name for a file of the caller, who could install anything that way
+      case $3 in *.[rR][pP][mM]) echo "invalid name" >&2; exit 2 ;; esac
+      cd / || exit 1
+      ` + knownRPM + `
+      exec dnf -y --setopt=localpkg_gpgcheck=1 install "$3"
+    fi
     ` + apt + `update
     ` + knownPackage("$3", "exit 1") + `
     exec ` + apt + `--no-remove install "$3" ;; # never in exchange for something else

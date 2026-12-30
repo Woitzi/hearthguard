@@ -40,7 +40,7 @@ fi
 [ "$1" = -S ] && shift; [ "$1" = -p ] && shift 2
 IFS= read -r got; [ "$got" = "$want" ] || exit 1
 exec "$@"`)
-	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf", "apt-get", "apt-cache", "apt-mark", "dpkg-query", "snap", "skopeo", "visudo"} {
+	for _, n := range []string{"shutdown", "systemctl", "journalctl", "flatpak", "rpm-ostree", "dnf", "apt-get", "apt-cache", "apt-mark", "dpkg-query", "snap", "skopeo", "visudo", "rpm"} {
 		write(n, `printf '%s\n' "${0##*/} $*" >> "${0%/*}/log"`+"\n"+tools[n])
 	}
 	write("systemd-run", `printf '%s\n' "systemd-run $*" >> "${0%/*}/log"
@@ -114,10 +114,11 @@ install) echo "no space left"; exit 1 ;;
 esac`, "journalctl": "echo no space left", "dpkg-query": "printf 'installed\\tnano\\timportant\\tEditor\\ninstalled\\thtop\\toptional\\tViewer\\ninstalled\\tlibx\\toptional\\tX\\nconfig-files\\told\\toptional\\tOld\\n'",
 		"apt-cache": "echo nano; echo nano-tiny", "apt-mark": "echo nano; echo htop; echo old",
 		"apt-get": `case "$*" in "-s remove needed") echo "Remv desktop [1]"; echo "Remv needed [1]" ;; "-s remove "*) echo "Remv $3 [1]" ;; esac`})
+	pc = on(pc, "apt")
 	in, err := pc.Installed(ctx)
 	apps, packages := in.Flatpaks, in.Packages
 	if err != nil || len(apps) != 1 || apps[0] != (App{ID: "org.kde.gcompris", Name: "GCompris", Description: "Learning", Remote: "flathub"}) ||
-		!packages["nano"] || packages["old"] || !in.Apt || len(in.Chosen) != 1 || in.Chosen[0] != (Package{"htop", "Viewer", true}) {
+		!packages["nano"] || packages["old"] || !in.Search || len(in.Chosen) != 1 || in.Chosen[0] != (Package{"htop", "Viewer", true}) {
 		t.Errorf("%+v %v", in, err)
 	}
 	if err := pc.RemoveApp(ctx, "geheim", App{ID: "org.x.Y"}); err != nil || !strings.Contains(log(), "flatpak uninstall -y --system --noninteractive org.x.Y\n") {

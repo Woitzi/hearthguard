@@ -50,7 +50,7 @@
 |---|---|
 | 🖥️ **Übersicht** | Alle PCs in Gruppen: Prozessor, Grafikkarte, Arbeitsspeicher, Speicherplatz, Linux-Version, wer angemeldet ist, Neustart nötig |
 | 📈 **Auslastung live** | Prozessor, Arbeitsspeicher, Grafikkarte, Speicherplatz und Netzwerk als Verlauf der letzten Minute, mit Takt und Temperatur |
-| 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian und Ubuntu auch alle apt-Pakete und Snaps |
+| 📦 **Programme** | Ein kleiner Store je PC: Flatpaks suchen, installieren und entfernen, unter Debian, Ubuntu und Fedora auch alle Pakete der Distribution (apt, dnf), dazu Snaps |
 | ⬆️ **Updates** | Sehen, was neu ist, und mit Fortschrittsbalken und laufendem Protokoll installieren – für rpm-ostree, dnf, apt, Flatpak und Snap |
 | ⚠️ **Warnungen** | Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, Sicherung fehlt, PC lange nicht gesehen |
 | 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS, eine Hetzner Storage Box (SFTP), Nextcloud oder S3; mit Status und Wiederherstellen. **Ganze PCs** lassen sich auf eine leere Festplatte zurückspielen (Debian, Ubuntu); auf einem rest-server werden alte Sicherungen auf Wunsch jede Woche gelöscht |
@@ -476,10 +476,10 @@ Eine Zeile mit „›“ öffnet eine weitere Seite, oben links geht es zurück.
 
 **Seite eines PCs:** auf den PC klicken. *Geräteinformationen* zeigt, was eingebaut ist; *Prozessor*, *Arbeitsspeicher*,
 *Grafikkarte*, *Speicherplatz* und *Netzwerk* zeigen den Verlauf der letzten Minute und genaue Werte. *Programme* ist
-ein kleiner Store mit allem, was dieser PC installieren kann: Flatpaks, unter Debian und Ubuntu auch die Pakete der
-Distribution und Snaps. *Updates* sucht und installiert Updates, *Einstellungen* ändert Name, Adresse, Admin-Konto und Gruppe.
+ein kleiner Store mit allem, was dieser PC installieren kann: Flatpaks, unter Debian, Ubuntu, Fedora und Verwandten (Rocky, AlmaLinux) auch die Pakete der
+Distribution, dazu Snaps. *Updates* sucht und installiert Updates, *Einstellungen* ändert Name, Adresse, Admin-Konto und Gruppe.
 Der Programmkatalog kommt vom verwalteten PC selbst; nur Vorschaubilder und die Symbole der Snaps lädt der
-Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie ansieht. Unter Debian und Ubuntu findet
+Haupt-PC aus dem Internet (Flathub, Ubuntu, Debian, Snap Store), wenn man sie ansieht. Dort findet
 die Suche auch Pakete ohne Katalogeintrag, etwa `htop` oder `nginx` – selbst auf einem Server ohne Softwarecenter.
 Ein Paket, das andere brauchen, wird nicht entfernt, ebenso wenig, was der PC zum Starten und
 für die Verbindung braucht (Kernel, Bootloader, Netzwerk, `openssh-server`, `sudo`).

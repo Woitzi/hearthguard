@@ -274,7 +274,7 @@ func (a *app) storeTab(p *pcPage, pcName string) (*qt.QWidget, func()) {
 			return
 		}
 		stopSearch() // its hits would come too late
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), searchTime)
 		stopSearch = cancel
 		started := version
 		go func() { // all packages and the whole Snap Store; the catalog only has a part of them
@@ -438,6 +438,9 @@ func (a *app) programPage(p *pcPage, pcName string, x catalog.App, icon *qt.QIco
 	}()
 	return area
 }
+
+// searchTime: dnf may load its lists first.
+const searchTime = 90 * time.Second
 
 func programKind(x catalog.App) string {
 	if x.Package != "" {
