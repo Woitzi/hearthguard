@@ -421,7 +421,7 @@ dazu Neustarten und Ausschalten. Alles andere fragt dort weiter nach dem Passwor
 
 ### Der Schlüssel
 
-Hearthguard hat einen eigenen SSH-Schlüssel: `~/.ssh/hearthguard_ed25519`. Beim ersten Start bietet die App an, ihn zu erstellen; sonst entsteht er beim ersten Verbinden.
+Hearthguard hat einen eigenen SSH-Schlüssel: `~/.ssh/hearthguard_ed25519`. Beim ersten Start fragt die App einmal, ob sie ihn erstellen soll; sonst entsteht er beim ersten Verbinden.
 Ihre anderen Schlüssel bleiben unverändert und werden nicht verteilt. Er hat keine Passphrase, weil Hearthguard auch im Hintergrund arbeitet. Unter *Einstellungen* → *SSH-Schlüssel*:
 
 - **Öffentlichen Schlüssel kopieren:** um ihn von Hand einzutragen, z. B. in der Weboberfläche eines Servers. Danach bei „PC verbinden (SSH)“ das Passwort leer lassen.

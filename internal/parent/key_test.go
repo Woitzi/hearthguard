@@ -16,6 +16,7 @@ func TestCreateKey(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if len(publicKeys()) != 0 {
 		t.Error("a key out of nothing")
 	}
@@ -26,6 +27,9 @@ func TestCreateKey(t *testing.T) {
 	os.WriteFile(mine, []byte(other+"\n"), 0o600)
 	if keys := publicKeys(); len(keys) != 1 || keys[0] != other || OwnKey() != "" { // as before
 		t.Error(keys)
+	}
+	if !AskForKey() || AskForKey() {
+		t.Error("the key is offered exactly once")
 	}
 	key, err := CreateKey(t.Context())
 	if err != nil || !strings.HasPrefix(key, "ssh-ed25519 ") || strings.Contains(key, "AAAA somebody") {

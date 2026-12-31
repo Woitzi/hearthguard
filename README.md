@@ -420,7 +420,7 @@ plus restarting and shutting down. Everything else keeps asking for the password
 
 ### The key
 
-Hearthguard has an SSH key of its own: `~/.ssh/hearthguard_ed25519`. The app offers to create it at the first start; otherwise it is made when the first PC is connected.
+Hearthguard has an SSH key of its own: `~/.ssh/hearthguard_ed25519`. At the first start, the app asks once whether to create it; otherwise it is made when the first PC is connected.
 Your other keys stay as they are and are not handed out. It has no passphrase, because Hearthguard also works in the background. Under *Settings* → *SSH key*:
 
 - **Copy public key:** to enter it by hand, e.g. in the web interface of a server. Then leave the password empty in "Connect PC (SSH)".

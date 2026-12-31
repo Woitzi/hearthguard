@@ -86,6 +86,20 @@ func CreateKey(ctx context.Context) (string, error) {
 	return "", errNoKey
 }
 
+// AskForKey: whether to offer the key now. That happens once: a PC that is to be managed itself
+// needs none, and connecting a PC creates it anyway.
+func AskForKey() bool {
+	dir, err := os.UserConfigDir()
+	if err != nil || OwnKey() != "" {
+		return false
+	}
+	asked := filepath.Join(dir, "hearthguard", "key-asked")
+	if _, err := os.Stat(asked); err == nil {
+		return false
+	}
+	return fsutil.WriteFile(asked, nil, 0o600) == nil
+}
+
 // generateKey writes a new key without a passphrase to file and file.pub.
 func generateKey(ctx context.Context, file, comment string) error {
 	out, err := exec.CommandContext(ctx, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", comment, "-f", file).CombinedOutput()

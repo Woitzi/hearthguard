@@ -123,6 +123,7 @@ func main() {
 	a.build()
 	if !*hidden || !qt.QSystemTrayIcon_IsSystemTrayAvailable() {
 		a.win.Show()
+		mainthread.Start(a.offerKey) // once the window is there
 	}
 	a.render()
 	a.syncNow()
@@ -268,6 +269,7 @@ func (a *app) showWindow() {
 	a.win.ShowNormal()
 	a.win.Raise()
 	a.win.ActivateWindow()
+	a.offerKey()
 }
 
 func (a *app) status(msg string, ms int) { a.bar.ShowMessage2(msg, ms) }
