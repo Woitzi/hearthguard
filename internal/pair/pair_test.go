@@ -116,7 +116,7 @@ func TestManInTheMiddle(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var keys []string
 	addr, done := start(t, ctx, "ABCDEFGH", accept(&keys))
-	conf, err := serverConfig()
+	conf, err := serverConfig(protocolV1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestManInTheMiddle(t *testing.T) {
 			return
 		}
 		defer victim.Close()
-		target, err := tls.Dial("tcp4", addr, clientConfig())
+		target, err := tls.Dial("tcp4", addr, clientConfig(protocolV1))
 		if err != nil {
 			return
 		}
@@ -150,7 +150,7 @@ func TestManInTheMiddle(t *testing.T) {
 
 // Somebody who only pretends to show a code is not believed.
 func TestStranger(t *testing.T) {
-	conf, _ := serverConfig()
+	conf, _ := serverConfig(protocolV1)
 	l, err := tls.Listen("tcp4", "127.0.0.1:0", conf)
 	if err != nil {
 		t.Fatal(err)
@@ -200,12 +200,12 @@ func TestFind(t *testing.T) {
 	addr, _ := start(t, ctx, "ABCDEFGH", accept(&keys))
 	_, p, _ := net.SplitHostPort(addr)
 	port, _ := strconv.Atoi(p)
-	if got := ask(ctx, []string{"127.0.0.1", "127.0.0.2"}, port); !slices.Equal(got, []string{"127.0.0.1"}) {
+	if got := ask(ctx, []string{"127.0.0.1", "127.0.0.2"}, port, protocolV1); !slices.Equal(got, []string{"127.0.0.1"}) {
 		t.Fatal(got)
 	}
 	// looking for it costs no attempt
 	for range Attempts + 1 {
-		ask(ctx, []string{"127.0.0.1"}, port)
+		ask(ctx, []string{"127.0.0.1"}, port, protocolV1)
 	}
 	if _, err := connect(ctx, addr, "ABCDEFGH", testKey, "x"); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestFind(t *testing.T) {
 			c.Close()
 		}
 	}()
-	if got := ask(ctx, []string{"127.0.0.1"}, l.Addr().(*net.TCPAddr).Port); len(got) != 0 {
+	if got := ask(ctx, []string{"127.0.0.1"}, l.Addr().(*net.TCPAddr).Port, protocolV1); len(got) != 0 {
 		t.Fatal(got)
 	}
 	if n := neighbours(netip.MustParsePrefix("10.1.2.3/8")); len(n) != 255 || n[0] != "10.1.2.0" || slices.Contains(n, "10.1.2.3") {

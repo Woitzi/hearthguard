@@ -31,6 +31,7 @@ type Shown struct {
 	Code      string // as it is to be shown
 	Addresses []string
 	Until     time.Time
+	Hint      string // what may be in the way, "" = nothing
 }
 
 // Admins lists the accounts of this PC with admin rights, the own one first.

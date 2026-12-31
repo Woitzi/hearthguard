@@ -120,6 +120,30 @@ Das kleine Programm öffnet seine Fenster mit `kdialog` oder `zenity`, die KDE u
 
 Auf der Kommandozeile: dort `hearthguard code-zeigen`, hier `hearthguard koppeln GRUPPE CODE [ADRESSE]`. Einen PC, dessen SSH-Server nicht Port 22 benutzt, verbinden Sie von Hand.
 
+## Ein zweiter Haupt-PC
+
+Ein neuer Haupt-PC kann alles vom aktuellen übernehmen und direkt weiterarbeiten.
+
+1. **Am neuen Haupt-PC** „Von anderem Haupt-PC übernehmen“ wählen, auf der leeren Startseite oder in den Einstellungen. Er zeigt einen Code.
+2. **Am aktuellen Haupt-PC** in den Einstellungen „Zweiter Haupt-PC“ einschalten und den Code eingeben. Beide PCs müssen im selben Netz sein.
+
+**Übertragen werden** Gruppen, PCs, Programmprofile, VPN, die Sicherungsziele mit Zugangsdaten und Schlüsseln, die SSH-Geräteschlüssel der PCs und
+die Verläufe. Danach trägt der aktuelle Haupt-PC den öffentlichen Schlüssel des neuen auf allen PCs ein. Ausgeschaltete folgen, sobald sie antworten
+und Hearthguard läuft; bis dahin zeigt der neue sie als wartend an.
+
+**Nicht übertragen werden** der private SSH-Schlüssel (jeder Haupt-PC hat seinen eigenen), Admin-Passwörter (Hearthguard speichert sie nie), Einträge in
+`~/.ssh/config` und PCs mit dem Hearthguard-Dienst, der nur einem Haupt-PC gehorcht. Betroffene PCs nennt Hearthguard vorher.
+
+- **Änderungen nur an einem der beiden machen.** Sie gleichen sich nicht ab. „Erneut übertragen …“ bringt den anderen mit einem neuen Code auf den Stand; was
+  dort an übertragenen PCs, Gruppen und Profilen geändert wurde, wird ersetzt. Was nur jener PC kennt, bleibt, und kein Schlüssel einer Sicherung wird je
+  überschrieben. Seine Einstellungen von vorher liegen in `~/.config/hearthguard/household-before-transfer.json`.
+- **Alte Sicherungen löschen** bleibt Aufgabe des aktuellen Haupt-PCs; auf dem neuen ist es aus.
+- **Wieder ausschalten** nimmt den Schlüssel des zweiten Haupt-PCs auf allen PCs zurück und beendet seine offenen Verbindungen. Die Zugangsdaten der
+  Sicherungsziele kennt er weiterhin: Ist er verloren oder gestohlen, bitte auch diese Passwörter ändern.
+
+Der Code funktioniert [wie oben beschrieben](#pc-per-code-verbinden), die Zugangsdaten werden aber erst gesendet, wenn der neue PC bewiesen hat, dass er den Code
+kennt. Ein Code für das eine gilt nie für das andere.
+
 ## Warnungen
 
 Einmal pro Stunde prüft Hearthguard jeden PC und zeigt, worum Sie sich kümmern sollten:
@@ -602,6 +626,8 @@ hearthguard buero-neu Buchhaltung        # Gruppe anlegen
 hearthguard verbinden buero-pc Buchhaltung admin   # PC per SSH verbinden (er muss den Schlüssel schon kennen)
 hearthguard schluessel                   # öffentlichen SSH-Schlüssel zeigen, beim ersten Mal anlegen
 hearthguard schluessel-verteilen alle    # ihn PCs geben, die mit einem anderen Schlüssel verbunden wurden
+hearthguard haupt-pc-code                # am neuen Haupt-PC: Code anzeigen, um alles zu übernehmen
+hearthguard haupt-pc-uebertragen ABCD-EFGH  # am aktuellen: übertragen; auch haupt-pcs, haupt-pc-entfernen NAME
 hearthguard code-zeigen                  # auf dem PC, der verwaltet werden soll: Code anzeigen
 hearthguard koppeln Buchhaltung ABCD-EFGH  # am Haupt-PC: den PC verbinden, der ihn zeigt
 hearthguard status                       # alles abgleichen und anzeigen

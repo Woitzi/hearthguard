@@ -20,9 +20,9 @@ import (
 // "" = look for it in the own network. No password is needed: that PC stores the key itself,
 // for the admin account and for root.
 func (h *Household) Pair(ctx context.Context, code, address, childID string) (string, error) {
-	code, ok := pair.ParseCode(code)
-	if !ok {
-		return "", errors.New(i18n.T("A code has 8 characters, e.g. ABCD-EFGH. The letters I and O and the digits 0 and 1 do not occur."))
+	code, err := readCode(code)
+	if err != nil {
+		return "", err
 	}
 	h.mu.Lock()
 	h.refresh()
@@ -35,17 +35,8 @@ func (h *Household) Pair(ctx context.Context, code, address, childID string) (st
 	if err != nil {
 		return "", err
 	}
-	if address = strings.TrimSpace(address); address == "" {
-		switch found := pair.Find(ctx); len(found) {
-		case 0:
-			return "", errors.New(i18n.T("No PC in this network is showing a code. If it is, please enter the address that it shows as well."))
-		case 1:
-			address = found[0]
-		default:
-			return "", fmt.Errorf(i18n.T("Several PCs are showing a code. Please enter the address as well: %s"), strings.Join(found, ", "))
-		}
-	} else if strings.HasPrefix(address, "-") || strings.ContainsAny(address, " @\t\n") {
-		return "", errors.New(i18n.T("address missing or invalid (host name or IP only)"))
+	if address, err = codeAddress(ctx, address, pair.Find); err != nil {
+		return "", err
 	}
 	own, _ := os.Hostname()
 	ans, err := pair.Connect(ctx, address, code, key, own)

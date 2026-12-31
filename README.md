@@ -120,6 +120,30 @@ The small program opens its windows with `kdialog` or `zenity`, which KDE and GN
 
 On the command line: `hearthguard show-code` there and `hearthguard pair GROUP CODE [ADDRESS]` here. A PC whose SSH server does not use port 22 has to be connected by hand.
 
+## A second main PC
+
+A new main PC can take over everything from the current one and go on right away.
+
+1. **On the new main PC,** choose "Take over from another main PC", on the empty start page or in the settings. It shows a code.
+2. **On the current main PC,** switch on "Second main PC" in the settings and enter the code. Both PCs have to be in the same network.
+
+**What is transferred:** groups, PCs, program profiles, VPN, the backup destinations with their logins and keys, the SSH host keys of the PCs and
+the usage histories. The current main PC then stores the public key of the new one on all PCs. PCs that are off follow as soon as they answer
+while Hearthguard is running; until then, the new one shows them as waiting.
+
+**What is not transferred:** the private SSH key (each main PC has its own), admin passwords (Hearthguard never stores them), entries in `~/.ssh/config`
+and PCs with the Hearthguard service, which obeys a single main PC. Hearthguard names the PCs concerned beforehand.
+
+- **Make changes on one of the two only.** They are not kept in step. "Transfer again …" with a new code brings the other one up to date; what was changed
+  there on transferred PCs, groups and profiles is replaced. What only that PC knows stays, and no key of a backup is ever overwritten.
+  Its settings from before are in `~/.config/hearthguard/household-before-transfer.json`.
+- **Deleting old backups** stays the job of the current main PC; on the new one it is off.
+- **Switching it off again** takes the key of the second main PC back on all PCs and ends its open connections. It still knows the logins of the backup
+  destinations: if it is lost or stolen, change those passwords as well.
+
+The code works [as described above](#connect-a-pc-with-a-code), but the logins are only sent once the new PC has proved that it knows the code.
+A code for one purpose never works for the other.
+
 ## Warnings
 
 Once an hour Hearthguard checks every PC and shows what needs your attention:
@@ -599,6 +623,8 @@ hearthguard add-office Accounting        # add a group
 hearthguard connect office-pc Accounting admin   # connect a PC over SSH (its key must be accepted there)
 hearthguard key                          # show the public SSH key, created the first time
 hearthguard share-key all                # give it to PCs that were connected with another key
+hearthguard takeover-code                # on a new main PC: show a code to take over everything
+hearthguard handover ABCD-EFGH           # on the current one: transfer it; also main-pcs, main-pc-remove NAME
 hearthguard show-code                  # on the PC to be managed: show a code
 hearthguard pair Accounting ABCD-EFGH  # on the main PC: connect the PC that shows it
 hearthguard status                       # sync and show everything

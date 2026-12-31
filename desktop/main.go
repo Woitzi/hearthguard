@@ -620,6 +620,13 @@ func (a *app) uninstallAll() {
 	}
 }
 
+func (a *app) stillManaged() string {
+	if s := a.h.StillManaged(); s != "" {
+		return "\n\n" + s
+	}
+	return ""
+}
+
 func (a *app) removeDevice(id, name string) {
 	remove := func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, false) }
 	if d, _, ok := a.find(id); ok && d.SSH {
@@ -627,7 +634,7 @@ func (a *app) removeDevice(id, name string) {
 		takeBack.SetChecked(true)
 		if !a.dialog(i18n.T("Remove device"), qt.QDialogButtonBox__Ok|qt.QDialogButtonBox__Cancel, func(_ *qt.QDialog, lay *qt.QVBoxLayout) {
 			l := plainLabel()
-			l.SetText(fmt.Sprintf(i18n.T("Remove %s from the list?\n\nWith the tick, this PC's key no longer opens root's account there, and the helper for updates is deleted. The key stays in the account \"%s\", so that you do not lock yourself out. To end that as well, delete its line there in ~/.ssh/authorized_keys."), name, d.Admin))
+			l.SetText(fmt.Sprintf(i18n.T("Remove %s from the list?\n\nWith the tick, this PC's key no longer opens root's account there, and the helper for updates is deleted. The key stays in the account \"%s\", so that you do not lock yourself out. To end that as well, delete its line there in ~/.ssh/authorized_keys."), name, d.Admin) + a.stillManaged())
 			l.SetMinimumSize2(480, l.HeightForWidth(480))
 			lay.AddWidget(l.QWidget)
 			lay.AddWidget(takeBack.QWidget)

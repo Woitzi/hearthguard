@@ -13,16 +13,18 @@ import (
 // Find looks for PCs that show a code right now. It asks every address of the own private
 // networks on Port: that needs neither a search service nor an open port on this PC. Large
 // networks are only searched near the own address.
-func Find(ctx context.Context) []string {
+func Find(ctx context.Context) []string { return find(ctx, protocolV1) }
+
+func find(ctx context.Context, protocol string) []string {
 	var targets []string
 	for _, p := range ownNetworks() {
 		targets = append(targets, neighbours(p)...)
 	}
 	slices.Sort(targets)
-	return ask(ctx, slices.Compact(targets), Port)
+	return ask(ctx, slices.Compact(targets), Port, protocol)
 }
 
-func ask(ctx context.Context, targets []string, port int) []string {
+func ask(ctx context.Context, targets []string, port int, protocol string) []string {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var found []string
@@ -31,7 +33,7 @@ func ask(ctx context.Context, targets []string, port int) []string {
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			c, err := dial(ctx, net.JoinHostPort(t, strconv.Itoa(port)), 2500*time.Millisecond)
+			c, err := dial(ctx, net.JoinHostPort(t, strconv.Itoa(port)), 2500*time.Millisecond, protocol)
 			if err != nil {
 				return
 			}

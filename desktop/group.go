@@ -21,6 +21,7 @@ type groupAction struct {
 	what  string // the job it is on every PC (see jobKey), "" = short, no job
 	alone bool   // not while anything else is being installed there
 	run   func(ctx context.Context, id string, live func(line string)) (note string, err error)
+	then  func() // when all are done; may be nil
 }
 
 // runGroup starts an action. The window may be closed, the action continues.
@@ -125,6 +126,9 @@ func (a *app) runGroup(devices []parent.DeviceView, act groupAction) {
 					if !open { // nobody saw it
 						a.tray.ShowMessage4(act.title, fmt.Sprintf(i18n.T("%d PCs reported an error."), failed), qt.QSystemTrayIcon__Warning)
 					}
+				}
+				if act.then != nil {
+					act.then()
 				}
 				a.syncNow()
 			})

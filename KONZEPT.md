@@ -63,7 +63,7 @@ Den Bildschirm eines PCs sehen und bedienen, mit so wenig Verzögerung wie mögl
 - **[erledigt 29.12.]** Alte Sicherungen auf einem rest-server löschen, mit einem eigenen Zugang, den nur der Haupt-PC kennt
 - Programme über dnf (Fedora) suchen, installieren und entfernen
 - Benutzerkonten löschen; ein Konto für eine ganze Gruppe anlegen
-- Einstellungen zwischen mehreren Haupt-PCs abgleichen
+- **[fertig 31.12.]** Zweiter Haupt-PC übernimmt per Code alles vom ersten. Offen: laufender Abgleich zwischen beiden
 - Befehl für „Snapshot vor jedem Update“ (bisher nur in der App)
 - **[fertig 29.12.]** Ganzen PC sichern und aus einem Live-System zurückspielen (ext4, UEFI). In VMs mit Debian 13 und Ubuntu 26.04 getestet. Offen: Fedora/Bazzite (btrfs), verschlüsselte Platten, PCs ohne UEFI
 

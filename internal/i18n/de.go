@@ -65,6 +65,10 @@ var de = map[string]string{
   hearthguard show-code [ADMINACCOUNT]    let this PC be managed: shows a code for "pair"
   hearthguard key                         show the public SSH key of Hearthguard, created the first time
   hearthguard share-key DEVICE|all        give it to PCs that were connected with another key
+  hearthguard takeover-code               make this a main PC: take over everything from the current one, shows a code for "handover"
+  hearthguard handover CODE [ADDRESS]     transfer all PCs and settings to the new main PC that is showing this code
+  hearthguard main-pcs [continue]         show the other main PCs; continue: try the PCs again that were off
+  hearthguard main-pc-remove NAME         shut out another main PC on all PCs
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
@@ -143,6 +147,10 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard code-zeigen [ADMINKONTO]    diesen PC verwalten lassen: zeigt einen Code für „koppeln“
   hearthguard schluessel                  den öffentlichen SSH-Schlüssel von Hearthguard zeigen, beim ersten Mal anlegen
   hearthguard schluessel-verteilen GERÄT|alle  ihn PCs geben, die mit einem anderen Schlüssel verbunden wurden
+  hearthguard haupt-pc-code               diesen PC zum Haupt-PC machen: alles vom aktuellen übernehmen, zeigt einen Code für „haupt-pc-uebertragen“
+  hearthguard haupt-pc-uebertragen CODE [ADRESSE]  alle PCs und Einstellungen an den neuen Haupt-PC übertragen, der diesen Code zeigt
+  hearthguard haupt-pcs [weiter]          die anderen Haupt-PCs zeigen; weiter: PCs, die aus waren, noch einmal versuchen
+  hearthguard haupt-pc-entfernen NAME     einen anderen Haupt-PC auf allen PCs aussperren
   hearthguard programme GERÄT [SUCHE]     Programme auflisten oder suchen (Flatpak, apt, Snap)
   hearthguard installieren GERÄT PROGRAMM-ID | programm-weg GERÄT PROGRAMM-ID
   hearthguard updates GERÄT | aktualisieren GERÄT  Updates anzeigen oder installieren
@@ -1408,4 +1416,51 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"For PCs that were connected with another key":               "Für PCs, die mit einem anderen Schlüssel verbunden wurden",
 	"These PCs then accept the key of Hearthguard. The key they know so far is used for that and stays valid there.": "Diese PCs nehmen danach den Schlüssel von Hearthguard an. Dafür wird der bisher bekannte benutzt; er bleibt dort gültig.",
 	"no PC is managed over SSH only": "kein PC wird nur über SSH verwaltet",
+	"The connection broke off. Nothing was changed on this PC. Please try again with a new code.": "Die Verbindung ist abgebrochen. Auf diesem PC wurde nichts geändert. Bitte mit einem neuen Code noch einmal versuchen.",
+	"%s can manage it": "%s kann ihn verwalten",
+	"%s is shut out":   "%s ist ausgesperrt",
+	"The two PCs have different versions of Hearthguard. Please bring both to the same version first. Nothing was transferred.": "Auf den beiden PCs laufen verschiedene Versionen von Hearthguard. Bitte zuerst beide auf denselben Stand bringen. Es wurde nichts übertragen.",
+	"%s (before the transfer)": "%s (vor der Übertragung)",
+	"The connection broke off. If the other PC does not say that it is done, please transfer once more.":                    "Die Verbindung ist abgebrochen. Meldet der andere PC nicht, dass er fertig ist, bitte noch einmal übertragen.",
+	"This PC does not get in there yet itself. They are left out: %s":                                                       "Dort kommt dieser PC selbst noch nicht hinein. Sie werden ausgelassen: %s",
+	"The other PC could not take over the data. It says why.":                                                               "Der andere PC konnte die Daten nicht übernehmen. Er zeigt den Grund an.",
+	"This PC already has a different VPN. It stays as it is; the one of the other main PC was not taken over.":              "Dieser PC hat schon ein anderes VPN. Es bleibt, wie es ist; das des anderen Haupt-PCs wurde nicht übernommen.",
+	"This is the same PC, or a copy of it with the same SSH key.":                                                           "Das ist derselbe PC oder eine Kopie davon mit demselben SSH-Schlüssel.",
+	"Both main PCs know different keys for backups at \"%s\". Both are kept, in two destinations.":                          "Die beiden Haupt-PCs kennen verschiedene Schlüssel für Sicherungen auf „%s“. Beide bleiben erhalten, in zwei Sicherungszielen.",
+	"These PCs have the Hearthguard service, which obeys only one main PC. They are left out: %s":                           "Auf diesen PCs läuft der Hearthguard-Dienst, der nur einem Haupt-PC gehorcht. Sie werden ausgelassen: %s",
+	"The VPN was not taken over: its server is this PC itself, or a PC that was left out.":                                  "Das VPN wurde nicht übernommen: Sein Server ist dieser PC selbst oder ein ausgelassener PC.",
+	"These PCs use settings from ~/.ssh/config, e.g. another port. They are not transferred, please copy them yourself: %s": "Diese PCs benutzen Einstellungen aus ~/.ssh/config, z. B. einen anderen Port. Sie werden nicht übertragen, bitte selbst kopieren: %s",
+	"%s already has the Hearthguard service of this PC and stays as it is.":                                                 "%s hat schon den Hearthguard-Dienst dieses PCs und bleibt, wie er ist.",
+	"waits for the other main PC, which still has to store the key of this one there":                                       "wartet auf den anderen Haupt-PC, der den Schlüssel dieses PCs dort noch eintragen muss",
+	"Main PCs": "Haupt-PCs",
+	"A second main PC gets all PCs and settings of this one and can go on right away. Afterwards, please make changes on one of the two only: they are not kept in step.": "Ein zweiter Haupt-PC bekommt alle PCs und Einstellungen von diesem und kann direkt weiterarbeiten. Änderungen danach bitte nur an einem der beiden machen: Sie gleichen sich nicht ab.",
+	"Is being shut out. It can still get in here until they answer: %s":                                                                                                   "Wird ausgesperrt. Hier kommt er noch hinein, bis sie antworten: %s",
+	"%d of %d PCs ready":                                            "%d von %d PCs bereit",
+	"Follow as soon as they answer: %s":                             "Folgen, sobald sie antworten: %s",
+	"Try the open PCs again":                                        "Offene PCs noch einmal versuchen",
+	"Otherwise this happens by itself while Hearthguard is running": "Sonst geschieht das von selbst, solange Hearthguard läuft",
+	"Second main PC":                                                "Zweiter Haupt-PC",
+	"Transfer everything with a code":                               "Alles mit einem Code übertragen",
+	"Transfer again …":                                              "Erneut übertragen …",
+	"With a new code, to the same or another main PC":               "Mit neuem Code, an denselben oder einen anderen Haupt-PC",
+	"Shows a code to enter there":                                   "Zeigt einen Code, der dort eingegeben wird",
+	"Last time from %s, %s":                                         "Zuletzt von %s, %s",
+	"Take over from another main PC":                                "Von anderem Haupt-PC übernehmen",
+	"Shut out %s? Hearthguard takes its key back on all PCs; on those that are off, as soon as they answer.\n\nIt still knows the logins of the backup destinations and the keys of the backups. If that PC is lost or stolen, please also change the passwords of the backup destinations.":   "%s aussperren? Hearthguard nimmt seinen Schlüssel auf allen PCs zurück; bei ausgeschalteten, sobald sie antworten.\n\nDie Zugangsdaten der Sicherungsziele und die Schlüssel der Sicherungen kennt er weiterhin. Ist jener PC verloren oder gestohlen, bitte auch die Passwörter der Sicherungsziele ändern.",
+	"Start Hearthguard on the new main PC, choose \"Take over from another main PC\" there and enter the code it shows.":                                                                                                                                                                       "Starten Sie Hearthguard auf dem neuen Haupt-PC, wählen Sie dort „Von anderem Haupt-PC übernehmen“ und geben Sie hier den Code ein, den er zeigt.",
+	"It gets: groups, PCs, program profiles, VPN and the backup destinations with their logins and keys. With that, it can do everything this PC can. Only go on if you trust that PC.\n\nWhat was changed there on transferred PCs, groups and profiles is replaced by the state of this PC.": "Er bekommt: Gruppen, PCs, Programmprofile, VPN und die Sicherungsziele mit Zugangsdaten und Schlüsseln. Damit kann er alles, was dieser PC kann. Nur fortfahren, wenn Sie jenem PC vertrauen.\n\nWas dort an übertragenen PCs, Gruppen und Profilen geändert wurde, wird durch den Stand dieses PCs ersetzt.",
+	"Transfer to the new main PC": "An den neuen Haupt-PC übertragen",
+	"Preparing …":                 "Wird vorbereitet …",
+	"Enter this code on the current main PC, in the settings under \"Main PCs\":":                                                   "Diesen Code am aktuellen Haupt-PC eingeben, in den Einstellungen unter „Haupt-PCs“:",
+	"Done: %d PCs taken over from %s.\n\nThat PC now stores the key of this one on all PCs. Until then, they are shown as waiting.": "Fertig: %d PCs von %s übernommen.\n\nJener PC trägt jetzt den Schlüssel dieses PCs auf allen PCs ein. Bis dahin werden sie als wartend angezeigt.",
+	"Is there a main PC already?":                                  "Gibt es schon einen Haupt-PC?",
+	"All PCs and settings, with a code":                            "Alle PCs und Einstellungen, mit einem Code",
+	"This only applies to this main PC. %s can go on managing it.": "Das gilt nur für diesen Haupt-PC. %s kann ihn weiter verwalten.",
+	"Code:    %s\nAddress: %s\n\nOn the current main PC: settings, \"Main PCs\", or \"hearthguard handover CODE\". The code is valid until %s, for one transfer. Ctrl+C ends it.\n": "Code:    %s\nAdresse: %s\n\nAm aktuellen Haupt-PC: Einstellungen, „Haupt-PCs“, oder „hearthguard haupt-pc-uebertragen CODE“. Der Code gilt bis %s, für eine Übertragung. Strg+C beendet das.\n",
+	"%s has everything now. Its key is being stored on the PCs:": "%s hat jetzt alles. Sein Schlüssel wird auf den PCs eingetragen:",
+	"is being shut out": "wird ausgesperrt",
+	"still open":        "noch offen",
+	"It still knows the logins of the backup destinations and the keys of the backups. If that PC is lost or stolen, please also change the passwords of the backup destinations.": "Die Zugangsdaten der Sicherungsziele und die Schlüssel der Sicherungen kennt er weiterhin. Ist jener PC verloren oder gestohlen, bitte auch die Passwörter der Sicherungsziele ändern.",
+	"The firewall of this PC may keep the other one out. If it does not find this one, this command in a terminal here opens the way:\n%s":                                         "Die Firewall dieses PCs hält den anderen vielleicht ab. Findet er diesen hier nicht, öffnet dieser Befehl in einem Terminal hier den Weg:\n%s",
+	"waits for the other main PC": "wartet auf den anderen Haupt-PC",
 }

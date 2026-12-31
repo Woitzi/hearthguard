@@ -63,6 +63,8 @@ type Device struct {
 	SSH bool `json:"ssh,omitempty"`
 	// Root: root there accepts this PC's key, so nothing needs a password.
 	Root bool `json:"root,omitempty"`
+	// AwaitKey: taken over from another main PC, which may not have stored this one's key there yet
+	AwaitKey bool `json:"await_key,omitempty"`
 	// SnapBefore: keep the system as it is before every update (see snapshot.go).
 	SnapBefore bool      `json:"snap_before,omitempty"`
 	Warnings   []Warning `json:"warnings,omitempty"` // see warning.go
@@ -96,6 +98,9 @@ type data struct {
 	Backups   []*BackupTarget `json:"backups,omitempty"`
 	VPN       VPN             `json:"vpn,omitzero"`
 	VPNRouter VPNRouter       `json:"vpn_router,omitzero"` // instead of VPN, see routervpn.go
+
+	MainPCs []*MainPC          `json:"main_pcs,omitempty"` // that got the data of this one, see mainpc.go
+	Origins map[string]*Origin `json:"origins,omitempty"`  // by public key: whose data this one took over
 }
 
 // Transport sends a command to a device (real: ssh; in tests: directly).
@@ -142,6 +147,8 @@ type Household struct {
 	vpnWork    sync.Mutex               // held while the VPN is changed; before mu
 	overVPN    map[string]bool          // by device ID: the VPN was the way that worked last
 	iconLocks  sync.Map                 // device ID → *sync.Mutex
+	keyLocks   sync.Map                 // device ID → *sync.Mutex, see TellMainPC
+	keyPause   map[string]time.Time     // by device ID: no attempt of catchUp before
 	pc         func(d Device) remote.PC // nil = real ssh; replaced in tests
 }
 
@@ -187,6 +194,9 @@ type DeviceView struct {
 
 // Online: it answered last time.
 func (d DeviceView) Online() bool { return d.Err == "" && d.Status != nil }
+
+// Waiting: this PC does not get in yet because another main PC still has to store the key there.
+func (d DeviceView) Waiting() bool { return d.AwaitKey && strings.Contains(d.Err, errAwaitKey.Error()) }
 
 func (l live) online() bool { return l.err == "" && l.status != nil }
 
@@ -539,6 +549,7 @@ func (h *Household) RemoveDevice(ctx context.Context, id string, force bool) err
 			c.Key = nil // new key: the removed device knows the old one
 		}
 		h.d.Devices = slices.Delete(h.d.Devices, i, i+1)
+		h.tidyMainPCs()
 		return nil
 	})
 	if err != nil {

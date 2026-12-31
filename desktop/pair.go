@@ -2,13 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strings"
-	"time"
 
 	qt "github.com/mappu/miqt/qt6"
-	"github.com/mappu/miqt/qt6/mainthread"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/pair"
@@ -70,58 +66,10 @@ func (a *app) showCodeDialog() {
 	account := admins[max(combo.CurrentIndex(), 0)]
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	open := true
-	a.dialog(i18n.T("Let this PC be managed"), qt.QDialogButtonBox__Close, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
-		text, code, address, rest := plainLabel(), plainLabel(), plainLabel(), plainLabel()
-		text.SetText(i18n.T("Preparing … Please confirm with the admin password."))
-		code.SetStyleSheet("font-size: 34pt; font-weight: bold;")
-		code.SetTextInteractionFlags(qt.TextSelectableByMouse)
-		rest.SetStyleSheet(gray)
-		for _, l := range []*qt.QLabel{text, code, address, rest} {
-			l.SetAlignment(qt.AlignCenter)
-			lay.AddWidget(l.QWidget)
-		}
-		code.Hide()
-		dlg.SetMinimumSize2(480, 240)
-		var until time.Time
-		timer := qt.NewQTimer2(dlg.QObject)
-		tick := func() {
-			left := max(time.Until(until), 0).Round(time.Second)
-			rest.SetText(fmt.Sprintf(i18n.T("Valid for %d:%02d more minutes, for one connection. Closing this window ends it."), int(left.Minutes()), int(left.Seconds())%60))
-		}
-		timer.OnTimeout(tick)
-		a.running++ // nothing may cut it off while it puts everything back
-		go func() {
-			name, err := pair.Offer(ctx, account, pair.AsRoot(true), func(s pair.Shown) {
-				mainthread.Start(func() {
-					if !open {
-						return
-					}
-					text.SetText(i18n.T("Enter this code on the main PC, under \"Connect PC with a code\":"))
-					code.SetText(s.Code)
-					code.Show()
-					address.SetText(i18n.T("Address of this PC: ") + strings.Join(s.Addresses, ", "))
-					until = s.Until
-					tick()
-					timer.Start(1000)
-				})
-			})
-			mainthread.Start(func() {
-				a.running--
-				if !open || errors.Is(err, context.Canceled) {
-					return
-				}
-				timer.Stop()
-				code.Hide()
-				address.SetText("")
-				rest.SetText("")
-				if err != nil {
-					text.SetText(err.Error())
-					return
-				}
-				text.SetText(fmt.Sprintf(i18n.T("Done: this PC is managed by \"%s\" now.\n\nHearthguard is not needed on this PC any more, you can close it."), name))
-			})
-		}()
-	})
-	open = false
+	a.codeDialog(i18n.T("Let this PC be managed"), i18n.T("Preparing … Please confirm with the admin password."),
+		i18n.T("Enter this code on the main PC, under \"Connect PC with a code\":"),
+		func(show func(pair.Shown)) (string, error) {
+			name, err := pair.Offer(ctx, account, pair.AsRoot(true), show)
+			return fmt.Sprintf(i18n.T("Done: this PC is managed by \"%s\" now.\n\nHearthguard is not needed on this PC any more, you can close it."), name), err
+		})
 }

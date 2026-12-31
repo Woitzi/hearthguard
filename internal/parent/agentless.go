@@ -74,13 +74,18 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 	}
 	pc, err := h.route(d)
 	if err != nil {
-		return fmt.Errorf("%s: %w", d.Name, err)
+		return fmt.Errorf("%s: %w", d.Name, awaitKey(d, err))
 	}
 	if !leaving {
 		err = h.openRoot(&pc, d, password)
 	}
 	if err == nil {
 		err = fn(pc, password)
+	}
+	if d.AwaitKey {
+		if err = awaitKey(d, err); err == nil {
+			err = h.arrived(id)
+		}
 	}
 	if errors.Is(err, remote.ErrPassword) && d.Root {
 		h.setRoot(id, false) // the key was removed there; the next password sets it up again
@@ -242,6 +247,7 @@ func (h *Household) probe(ctx context.Context, id string, save bool) error {
 	if st.Info != nil {
 		h.refreshRestored(id, time.Duration(st.Info.UptimeSeconds)*time.Second)
 	}
+	defer h.catchUp(context.WithoutCancel(ctx), id)
 	return h.change(func() error {
 		d := h.device(id)
 		if d == nil {

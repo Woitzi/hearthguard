@@ -10,11 +10,12 @@
 //
 // The code has 40 bits, is valid once, for a few minutes and for a few attempts. Somebody
 // in between who gets hold of a proof would have to try the codes at 600,000 rounds each
-// within that time; afterwards it is of no use. Nothing secret is transferred, only public
-// keys and the name of the account. The idea comes from FamilyTux by mordu646 (GPL-3.0).
+// within that time; afterwards it is of no use. Pairing transfers nothing secret, only public
+// keys and the name of the account; for more, see takeover.go. The idea comes from FamilyTux by mordu646 (GPL-3.0).
 package pair
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -72,6 +73,9 @@ type request struct {
 	Proof []byte `json:"proof"`
 	Key   string `json:"key"`  // public SSH key: type and data
 	Name  string `json:"name"` // shown on the managed PC
+	// only in takeover.go
+	Device string `json:"device,omitempty"`
+	Format int    `json:"format,omitempty"`
 }
 
 // Answer of the managed PC.
@@ -134,7 +138,7 @@ func proofs(c *tls.Conn, code string) (mainPC, managed []byte, err error) {
 	return k[:32], k[32:], nil
 }
 
-func serverConfig() (*tls.Config, error) {
+func serverConfig(protocol string) (*tls.Config, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -145,23 +149,27 @@ func serverConfig() (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{protocolV1}, SessionTicketsDisabled: true,
+	return &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{protocol}, SessionTicketsDisabled: true,
 		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}, nil
 }
 
 // clientConfig: the certificate says nothing, the proofs do (see above).
-func clientConfig() *tls.Config {
-	return &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{protocolV1}, InsecureSkipVerify: true}
+func clientConfig(protocol string) *tls.Config {
+	return &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{protocol}, InsecureSkipVerify: true}
 }
 
-func send(c net.Conn, v any) error {
-	c.SetWriteDeadline(time.Now().Add(patience))
+func send(c net.Conn, v any) error { return sendWithin(c, v, patience) }
+
+func sendWithin(c net.Conn, v any, limit time.Duration) error {
+	c.SetWriteDeadline(time.Now().Add(limit))
 	return json.NewEncoder(c).Encode(v)
 }
 
-func receive(c net.Conn, v any, wait time.Duration) error {
+func receive(c net.Conn, v any, wait time.Duration) error { return receiveUpTo(c, v, wait, maxMessage) }
+
+func receiveUpTo(c net.Conn, v any, wait time.Duration, size int64) error {
 	c.SetReadDeadline(time.Now().Add(wait))
-	return json.NewDecoder(io.LimitReader(c, maxMessage)).Decode(v)
+	return json.NewDecoder(io.LimitReader(c, size)).Decode(v)
 }
 
 // cleanText keeps names from the network harmless and short.
@@ -184,6 +192,10 @@ func cleanText(s string) string {
 type offer struct {
 	code  string
 	setup func(key string) (Answer, error) // stores the key
+	// another protocol than protocolV1: goes on after the main PC proved that it knows the
+	// code. req.Proof is the one of this PC then.
+	protocol string
+	proceed  func(c *tls.Conn, req *request) *outcome
 
 	mu   sync.Mutex
 	left int
@@ -196,7 +208,7 @@ type outcome struct {
 
 // serve returns the name of the main PC that is connected now.
 func (o *offer) serve(ctx context.Context, l net.Listener) (string, error) {
-	conf, err := serverConfig()
+	conf, err := serverConfig(cmp.Or(o.protocol, protocolV1))
 	if err != nil {
 		return "", err
 	}
@@ -248,7 +260,7 @@ func (o *offer) serve(ctx context.Context, l net.Listener) (string, error) {
 // talk with one client; a result ends the offer.
 func (o *offer) talk(c *tls.Conn) *outcome {
 	c.SetDeadline(time.Now().Add(patience))
-	if c.Handshake() != nil || c.ConnectionState().NegotiatedProtocol != protocolV1 {
+	if c.Handshake() != nil || c.ConnectionState().NegotiatedProtocol != cmp.Or(o.protocol, protocolV1) {
 		return nil
 	}
 	var req request
@@ -262,6 +274,9 @@ func (o *offer) talk(c *tls.Conn) *outcome {
 			return &outcome{err: ErrAttempts}
 		}
 		return nil
+	}
+	if o.proceed != nil {
+		return o.proceed(c, &req)
 	}
 	name := cleanText(req.Name)
 	if !keyPattern.MatchString(req.Key) {
@@ -310,7 +325,7 @@ func connect(ctx context.Context, address, code, key, name string) (Answer, erro
 	if len(f) < 2 || !keyPattern.MatchString(f[0]+" "+f[1]) {
 		return Answer{}, errors.New(i18n.T("this PC's SSH key is not readable"))
 	}
-	c, err := dial(ctx, address, 5*time.Second)
+	c, err := dial(ctx, address, 5*time.Second, protocolV1)
 	if err != nil {
 		return Answer{}, ErrSilent
 	}
@@ -355,15 +370,15 @@ func connect(ctx context.Context, address, code, key, name string) (Answer, erro
 }
 
 // dial: an error also if something else than Hearthguard listens there.
-func dial(ctx context.Context, address string, limit time.Duration) (*tls.Conn, error) {
+func dial(ctx context.Context, address string, limit time.Duration, protocol string) (*tls.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	c, err := (&tls.Dialer{Config: clientConfig()}).DialContext(ctx, "tcp", address)
+	c, err := (&tls.Dialer{Config: clientConfig(protocol)}).DialContext(ctx, "tcp", address)
 	if err != nil {
 		return nil, err
 	}
 	t := c.(*tls.Conn)
-	if t.ConnectionState().NegotiatedProtocol != protocolV1 {
+	if t.ConnectionState().NegotiatedProtocol != protocol {
 		t.Close()
 		return nil, ErrAnswer
 	}

@@ -111,6 +111,9 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 		if !d.LastSeen.IsZero() {
 			s.Line += i18n.T(" (last seen ") + d.LastSeen.In(loc).Format(i18n.T("Jan 2 15:04")) + ")"
 		}
+		if d.Waiting() {
+			s.Line = i18n.T("waits for the other main PC")
+		}
 	case d.Status == nil:
 		s.Line = i18n.T("not queried yet")
 	case d.Game != "":

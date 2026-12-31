@@ -62,7 +62,7 @@ See and use the screen of a PC with as little delay as possible.
 - **[done Dec 29]** Deleting old backups on a rest-server, with a separate login that only the main PC knows
 - Searching, installing and removing programs with dnf (Fedora)
 - Deleting user accounts; creating an account for a whole group
-- Syncing the settings between several main PCs
+- **[done Dec 31]** A second main PC takes over everything from the first one with a code. Open: keeping both in step
 - A command for "snapshot before every update" (so far only in the app)
 - **[done Dec 29]** Back up a whole PC and bring it back from a live system (ext4, UEFI). Tested in VMs with Debian 13 and Ubuntu 26.04. Open: Fedora/Bazzite (btrfs), encrypted disks, PCs without UEFI
 

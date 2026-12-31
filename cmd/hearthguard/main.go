@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,6 +46,10 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard show-code [ADMINACCOUNT]    let this PC be managed: shows a code for "pair"
   hearthguard key                         show the public SSH key of Hearthguard, created the first time
   hearthguard share-key DEVICE|all        give it to PCs that were connected with another key
+  hearthguard takeover-code               make this a main PC: take over everything from the current one, shows a code for "handover"
+  hearthguard handover CODE [ADDRESS]     transfer all PCs and settings to the new main PC that is showing this code
+  hearthguard main-pcs [continue]         show the other main PCs; continue: try the PCs again that were off
+  hearthguard main-pc-remove NAME         shut out another main PC on all PCs
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
@@ -132,7 +137,7 @@ var german = map[string]string{
 	"system-snapshots-zeigen": "system-snapshots", "system-snapshot-neu": "system-snapshot", "system-snapshot-weg": "system-snapshot-delete", "system-zurueck": "system-back",
 	"aufraeumen-zugang": "clean-login", "aufraeumen-an": "clean-on", "aufraeumen-aus": "clean-off",
 	"box-schluessel": "box-token", "box-snapshots-zeigen": "box-snapshots", "box-snapshot-neu": "box-snapshot",
-	"schluessel": "key", "schluessel-verteilen": "share-key", "verbinden": "connect", "koppeln": "pair", "code-zeigen": "show-code", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
+	"schluessel": "key", "schluessel-verteilen": "share-key", "verbinden": "connect", "koppeln": "pair", "code-zeigen": "show-code", "haupt-pc-code": "takeover-code", "haupt-pc-uebertragen": "handover", "haupt-pcs": "main-pcs", "haupt-pc-entfernen": "main-pc-remove", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
 
@@ -247,7 +252,7 @@ func run(cmdline []string) error {
 		return err
 	}
 	limit := time.Minute
-	if slices.Contains([]string{"connect", "install", "remove-program", "updates", "update", "programs", "warnings", "pair", "backup-on", "system-backup-on", "snapshots",
+	if slices.Contains([]string{"connect", "install", "remove-program", "updates", "update", "programs", "warnings", "pair", "handover", "backup-on", "system-backup-on", "snapshots",
 		"system-snapshots", "system-snapshot", "system-snapshot-delete", "system-back", "box-token", "box-snapshots", "box-snapshot", "clean-login", "vpn-server", "vpn-on", "vpn-off", "vpn-router", "vpn-end", "docker", "service"}, cmd) {
 		limit = parent.LongAction
 	}
@@ -413,6 +418,71 @@ func run(cmdline []string) error {
 			}
 		}
 		return nil
+	case "takeover-code":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		t, err := h.TakeOver(ctx, func(s pair.Shown) {
+			fmt.Printf(i18n.T("Code:    %s\nAddress: %s\n\nOn the current main PC: settings, \"Main PCs\", or \"hearthguard handover CODE\". The code is valid until %s, for one transfer. Ctrl+C ends it.\n"),
+				s.Code, strings.Join(s.Addresses, ", "), s.Until.Format("15:04"))
+			if s.Hint != "" {
+				fmt.Println("\n" + s.Hint)
+			}
+		})
+		if ctx.Err() != nil && err != nil {
+			return errors.New(i18n.T("Cancelled. Nothing was changed on this PC."))
+		}
+		if err != nil {
+			return err
+		}
+		for _, n := range t.Notes {
+			fmt.Println(n)
+		}
+		fmt.Printf(i18n.T("Done: %d PCs taken over from %s.\n\nThat PC now stores the key of this one on all PCs. Until then, they are shown as waiting.")+"\n", t.PCs, t.From)
+		return nil
+	case "handover":
+		code, err := a.at(1)
+		if err != nil {
+			return err
+		}
+		address, _ := a.at(2)
+		for _, n := range h.HandOverNotes(ctx) {
+			fmt.Println(n)
+		}
+		name, err := h.HandOver(ctx, code, address)
+		if err != nil {
+			return err
+		}
+		fmt.Printf(i18n.T("%s has everything now. Its key is being stored on the PCs:")+"\n", name)
+		return forPCs(h, h.MainPCWork(), h.TellMainPC)
+	case "main-pcs":
+		if how, _ := a.at(1); how == "continue" || how == "weiter" {
+			return forPCs(h, h.MainPCWork(), h.TellMainPC)
+		}
+		for _, m := range h.MainPCs() {
+			state := fmt.Sprintf(i18n.T("%d of %d PCs ready"), m.PCs-len(m.Open), m.PCs)
+			if m.Leaving {
+				state = i18n.T("is being shut out")
+			}
+			fmt.Printf("%s: %s\n", m.Name, state)
+			for _, r := range m.Open {
+				fmt.Printf("  … %s: %s\n", r.Name, cmp.Or(r.Text(), i18n.T("still open")))
+			}
+		}
+		return nil
+	case "main-pc-remove":
+		name, err := a.at(1)
+		if err != nil {
+			return err
+		}
+		key, err := h.FindMainPC(name)
+		if err != nil {
+			return err
+		}
+		if err := h.RemoveMainPC(key); err != nil {
+			return err
+		}
+		fmt.Println(i18n.T("It still knows the logins of the backup destinations and the keys of the backups. If that PC is lost or stolen, please also change the passwords of the backup destinations."))
+		return forPCs(h, h.MainPCWork(), h.TellMainPC)
 	case "programs":
 		return withDevice(func(id string) error {
 			apps, note, err := h.Programs(ctx, id, nil)
@@ -1003,6 +1073,9 @@ func run(cmdline []string) error {
 		}
 		return h.UninstallAll(ctx)
 	case "remove-device":
+		if s := h.StillManaged(); s != "" {
+			fmt.Println(s)
+		}
 		return withDevice(func(id string) error {
 			switch how, _ := a.at(2); how {
 			case "force", "erzwingen":

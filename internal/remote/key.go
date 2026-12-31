@@ -2,6 +2,8 @@ package remote
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -106,26 +108,62 @@ func rootLine(key string) (line, blob string, err error) {
 // ShareKey stores Hearthguard's key on a PC that still knows this one by another key: for the
 // admin account and, if root's account is open, there as well. The other key stays.
 func (p PC) ShareKey(ctx context.Context, password, key string) error {
-	line, blob, err := rootLine(key)
-	if err != nil {
+	if err := p.AllowKey(ctx, password, key); err != nil {
 		return err
-	}
-	if _, err := p.run(ctx, StoreKeyScript(key)); err != nil {
-		return err
-	}
-	root := p.Root && p.Admin != "root"
-	if root {
-		if _, err := p.root(ctx, password, "as_root sh -c '"+allowRootKey+"' sh "+Quote(line)+" "+Quote(blob)); err != nil {
-			return err
-		}
 	}
 	p.onlyOwnKey = true
-	_, err = p.run(ctx, "true")
-	if err == nil && root && !p.RootWorks(ctx) {
+	_, err := p.run(ctx, "true")
+	if err == nil && p.Root && p.Admin != "root" && !p.RootWorks(ctx) {
 		err = ErrNoRootLogin
 	}
 	if err != nil {
 		return fmt.Errorf(i18n.T("the key was stored, but the login still fails: %s"), err)
 	}
 	return nil
+}
+
+// AllowKey lets a key log in, perhaps the one of another main PC: to the admin account and, if
+// root's account is open to this PC, there as well. Root comes first: once the other PC gets
+// in at all, it has everything.
+func (p PC) AllowKey(ctx context.Context, password, key string) error {
+	line, blob, err := rootLine(key)
+	if err != nil {
+		return err
+	}
+	if p.Root && p.Admin != "root" {
+		if _, err := p.root(ctx, password, "as_root sh -c '"+allowRootKey+"' sh "+Quote(line)+" "+Quote(blob)); err != nil {
+			return err
+		}
+	}
+	_, err = p.run(ctx, StoreKeyScript(key))
+	return err
+}
+
+// dropKey removes every line with the key $1 from the file $f.
+const dropKey = `[ ! -e "$f" ] || sed -i --follow-symlinks "\\|$1|d" "$f"`
+
+// endSessions ends the connections that were opened with the key whose fingerprint is $2: they
+// would go on working without it, and Hearthguard keeps them open. sshd logs who logged in how.
+const endSessions = `for p in $(journalctl -b -q -o short -t sshd -t sshd-session 2>/dev/null | sed -n "s|.*sshd[a-z-]*\[\([0-9]*\)\]: Accepted publickey .* $2\$|\1|p"); do
+  case $(cat /proc/$p/comm 2>/dev/null) in sshd*) kill $p ;; esac
+done; true`
+
+// DropKey shuts out a key, however it got in: the PC it belongs to may be lost. Root is always
+// looked at, because that PC may have opened root's account by itself.
+func (p PC) DropKey(ctx context.Context, password, key string) error {
+	_, blob, err := rootLine(key)
+	if err != nil {
+		return err
+	}
+	b, err := base64.StdEncoding.DecodeString(blob)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(b)
+	// first where no password is needed: better shut out in part than not at all
+	if _, err := p.run(ctx, "set -- "+Quote(blob)+"; f=~/.ssh/authorized_keys; "+dropKey); err != nil {
+		return err
+	}
+	_, err = p.root(ctx, password, "as_root sh -c 'f=~root/.ssh/authorized_keys; "+dropKey+" || exit 1\n"+endSessions+"' sh "+Quote(blob)+" SHA256:"+base64.RawStdEncoding.EncodeToString(sum[:]))
+	return err
 }
