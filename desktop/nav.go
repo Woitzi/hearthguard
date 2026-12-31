@@ -208,6 +208,9 @@ func (a *app) pcsPage(page *qt.QVBoxLayout) {
 	refresh := button("view-refresh", "", i18n.T("Refresh"), a.refresh)
 	refresh.SetFlat(true)
 	heading(page, i18n.T("All PCs"), refresh)
+	if parent.OwnKey() == "" { // at the first start
+		a.keySection(page)
+	}
 	if len(a.prev) == 0 {
 		a.welcome(page)
 	}
@@ -469,6 +472,7 @@ func (a *app) timeSection(page *qt.QVBoxLayout, id string) {
 func (a *app) settingsPage(page *qt.QVBoxLayout) {
 	heading(page, i18n.T("Settings"))
 	newSection(page, i18n.T("General"), "").toggle("system-run", i18n.T("Start at login"), i18n.T("Hearthguard then waits in the system tray"), parent.Autostart(), a.setAutostart)
+	a.keySection(page)
 	a.targetSection(page)
 	a.vpnSection(page)
 	newSection(page, i18n.T("This PC"), "").action("network-connect", i18n.T("Let this PC be managed"), i18n.T("Shows a code to enter on the main PC"), a.showCodeDialog)

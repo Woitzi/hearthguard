@@ -31,7 +31,7 @@ func (h *Household) Pair(ctx context.Context, code, address, childID string) (st
 	if !known { // before anything is changed on the other PC
 		return "", ErrNotFound
 	}
-	key, err := ensureKey(ctx)
+	key, err := CreateKey(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -64,13 +64,6 @@ func (h *Household) Pair(ctx context.Context, code, address, childID string) (st
 		return "", fmt.Errorf(i18n.T("The code was right and %s accepts this PC's key now, but the first login failed: %w"), ans.Hostname, err)
 	}
 	return id, nil
-}
-
-func ensureKey(ctx context.Context) (string, error) {
-	if key, err := PublicKey(); err == nil {
-		return key, nil
-	}
-	return createKey(ctx)
 }
 
 // lastingName: the name in the home network (NAME.local), if it leads to this IP. It stays

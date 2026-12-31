@@ -105,5 +105,6 @@ done`, screenDir, dir, len(a), len(b), sum)
 func (p PC) screenCommand(ctx context.Context, command string) *exec.Cmd {
 	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
 		"-o", "StrictHostKeyChecking=accept-new", "-o", "ControlPath=none", "-o", "Compression=no", "-o", "IPQoS=lowdelay", "-l", p.Admin}
-	return exec.CommandContext(ctx, "ssh", append(append(args, p.Options...), "--", p.Host, command)...)
+	args = append(append(args, Identity()...), p.Options...)
+	return exec.CommandContext(ctx, "ssh", append(args, "--", p.Host, command)...)
 }

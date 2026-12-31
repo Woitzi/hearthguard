@@ -418,6 +418,18 @@ one helper program (`/etc/hearthguard-update`), which only installs updates and 
 plus restarting and shutting down. Everything else keeps asking for the password on that PC. Removing a PC without the Hearthguard service undoes both. By hand, run this on that PC:
 `sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*; sed -i /hearthguard-root/d /root/.ssh/authorized_keys'`.
 
+### The key
+
+Hearthguard has an SSH key of its own: `~/.ssh/hearthguard_ed25519`. The app offers to create it at the first start; otherwise it is made when the first PC is connected.
+Your other keys stay as they are and are not handed out. It has no passphrase, because Hearthguard also works in the background. Under *Settings* → *SSH key*:
+
+- **Copy public key:** to enter it by hand, e.g. in the web interface of a server. Then leave the password empty in "Connect PC (SSH)".
+- **Give the key to PCs …:** for PCs that were connected before this was added. They still know your usual key (e.g. `id_ed25519`), which is used to bring the new one there.
+  The old one stays valid until you delete its line in `~/.ssh/authorized_keys` and `/root/.ssh/authorized_keys` on that PC.
+
+With six or more keys in your SSH agent, Hearthguard only offers its own key, the usual ones and those named in `~/.ssh/config`; otherwise the PC could end the login before it gets to the right one.
+If a PC only accepts a key from the agent, name it there with `IdentityFile`.
+
 ### With your own sudo rule
 
 If you would rather not enter a password in Hearthguard at all, add the rule yourself (Debian, Ubuntu). It is the same one that
@@ -428,7 +440,7 @@ If you would rather not enter a password in Hearthguard at all, add the rule you
 USER ALL=(root) NOPASSWD:SETENV: /usr/bin/apt-get, /usr/bin/systemctl reboot
 ```
 
-Store your SSH key there (`ssh-copy-id USER@PC`) and leave the password empty in "Connect PC (SSH)". Hearthguard notices the
+Store your SSH key there (`ssh-copy-id -i ~/.ssh/hearthguard_ed25519.pub USER@PC`) and leave the password empty in "Connect PC (SSH)". Hearthguard notices the
 rule by itself. It covers updates, installing and removing packages, and restarting right away. For shutting down and
 for appointments ("in 15 minutes"), append `, /usr/bin/systemctl poweroff, /usr/sbin/shutdown`; if somebody else is logged in, appointments
 still ask for the password, so that person can be warned. Flatpaks and Snaps still ask for
@@ -585,6 +597,8 @@ before 0.6.0 (`sudo rm /boot/grub2/user.cfg`). Update agents older than 0.6.0 wi
 ```sh
 hearthguard add-office Accounting        # add a group
 hearthguard connect office-pc Accounting admin   # connect a PC over SSH (its key must be accepted there)
+hearthguard key                          # show the public SSH key, created the first time
+hearthguard share-key all                # give it to PCs that were connected with another key
 hearthguard show-code                  # on the PC to be managed: show a code
 hearthguard pair Accounting ABCD-EFGH  # on the main PC: connect the PC that shows it
 hearthguard status                       # sync and show everything

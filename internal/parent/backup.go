@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -183,8 +182,8 @@ func newSSHKey() (private, public string, err error) {
 	}
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, "key")
-	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "hearthguard-backup", "-f", file).CombinedOutput(); err != nil {
-		return "", "", fmt.Errorf("ssh-keygen: %s", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+	if err := generateKey(context.Background(), file, "hearthguard-backup"); err != nil {
+		return "", "", err
 	}
 	a, err := os.ReadFile(file)
 	if err != nil {

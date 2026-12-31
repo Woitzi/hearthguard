@@ -60,6 +60,7 @@ type PC struct {
 	Options    []string                                                                                  // more options for ssh, see Through
 	Stream     func(ctx context.Context, script string, in io.Reader) (stdout, stderr string, err error) // the same for scripts that read something (tests)
 	Live       func(line string)                                                                         // receives the output of an update while it runs (may be nil)
+	onlyOwnKey bool                                                                                      // log in with Hearthguard's key and no other, to check it
 }
 
 // asRoot defines as_root for the scripts. The password is a shell variable that is not
@@ -188,6 +189,7 @@ func (p PC) ssh(ctx context.Context, script string) (string, string, error) {
 // sshWith runs a command there that reads in.
 func (p PC) sshWith(ctx context.Context, command string, in io.Reader) (string, string, error) {
 	args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15", "-l", p.Admin}
+	args = append(args, p.identity()...)
 	if p.KnownHosts != "" { // its key was confirmed
 		args = append(args, append(KnownHostsOptions(p.KnownHosts), "-o", "StrictHostKeyChecking=yes", "-o", "ControlPath=none")...)
 	} else {

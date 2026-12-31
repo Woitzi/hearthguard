@@ -105,21 +105,6 @@ func find[T any](s string, items []T, match func(T) (string, bool)) (string, err
 	return "", fmt.Errorf(i18n.T("%q is ambiguous – please give the ID: %s"), s, strings.Join(ids, ", "))
 }
 
-// PublicKey returns this PC's public SSH key (ed25519 preferred). If there is none, the
-// error explains how to create one.
-func PublicKey() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	for _, name := range []string{"id_ed25519.pub", "id_ecdsa.pub", "id_rsa.pub"} {
-		if b, err := os.ReadFile(filepath.Join(home, ".ssh", name)); err == nil {
-			return strings.TrimSpace(string(b)), nil
-		}
-	}
-	return "", errors.New(i18n.T("no SSH key found – create one with \"ssh-keygen -t ed25519\""))
-}
-
 // gameName: name of a Steam game (otherwise "Steam game <AppID>").
 func (h *Household) gameName(app string) string {
 	return cmp.Or(h.d.GameNames[app], i18n.T("Steam game ")+app)

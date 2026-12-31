@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 // Remote setup of a managed PC: the agent is copied over SSH using the managed PC's admin
@@ -31,7 +32,7 @@ type InstallOptions struct {
 	ChildUser string // the child's account
 	Password  string // password of the admin account (for SSH and sudo; not stored)
 	Agent     string // path to the hearthguard-agent program ("" = AgentBinary())
-	Key       string // this PC's public key ("" = PublicKey())
+	Key       string // this PC's public key ("" = CreateKey())
 	AskPass   string // program that ssh runs to ask for the password (see AskPassMain)
 	// lockdown (stage 2)
 	Lockdown     bool   // block installing, system settings and admin programs
@@ -149,7 +150,7 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 		}
 	}
 	if o.Key == "" {
-		if o.Key, err = PublicKey(); err != nil {
+		if o.Key, err = CreateKey(ctx); err != nil {
 			return "", err
 		}
 	}
@@ -172,10 +173,9 @@ func Install(ctx context.Context, o InstallOptions) (string, error) {
 		}
 		flags += ` -grub-password-file "$d/grub"`
 	}
-	cmd := exec.CommandContext(ctx, "ssh",
-		strictHost[0], strictHost[1], "-o", "ConnectTimeout=10",
-		"-o", "NumberOfPasswordPrompts=1", "-o", "ControlPath=none",
-		"-l", o.Admin, "--", o.Host, remoteCommand(installScript(len(bin), o.ChildUser, o.Key, flags)))
+	args := append([]string{strictHost[0], strictHost[1], "-o", "ConnectTimeout=10",
+		"-o", "NumberOfPasswordPrompts=1", "-o", "ControlPath=none", "-l", o.Admin}, remote.Identity()...)
+	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", o.Host, remoteCommand(installScript(len(bin), o.ChildUser, o.Key, flags)))...)
 	cmd.Stdin = io.MultiReader(strings.NewReader(o.Password+"\n"+grubHash+"\n"), bytes.NewReader(bin))
 	cmd.Env = os.Environ()
 	if o.AskPass != "" {

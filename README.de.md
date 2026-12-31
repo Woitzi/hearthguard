@@ -419,6 +419,18 @@ ein Hilfsprogramm (`/etc/hearthguard-update`), das nur Updates und Programme aus
 dazu Neustarten und Ausschalten. Alles andere fragt dort weiter nach dem Passwort. Entfernen Sie einen PC ohne Hearthguard-Dienst, wird beides rückgängig gemacht. Von Hand geht es auf jenem PC so:
 `sudo sh -c 'rm -f /etc/hearthguard-update /etc/sudoers.d/zz-hearthguard-update-*; sed -i /hearthguard-root/d /root/.ssh/authorized_keys'`.
 
+### Der Schlüssel
+
+Hearthguard hat einen eigenen SSH-Schlüssel: `~/.ssh/hearthguard_ed25519`. Beim ersten Start bietet die App an, ihn zu erstellen; sonst entsteht er beim ersten Verbinden.
+Ihre anderen Schlüssel bleiben unverändert und werden nicht verteilt. Er hat keine Passphrase, weil Hearthguard auch im Hintergrund arbeitet. Unter *Einstellungen* → *SSH-Schlüssel*:
+
+- **Öffentlichen Schlüssel kopieren:** um ihn von Hand einzutragen, z. B. in der Weboberfläche eines Servers. Danach bei „PC verbinden (SSH)“ das Passwort leer lassen.
+- **Schlüssel an PCs verteilen …:** für PCs, die vor dieser Neuerung verbunden wurden. Sie kennen noch Ihren üblichen Schlüssel (z. B. `id_ed25519`); über ihn kommt der neue dorthin.
+  Der alte bleibt dort gültig, bis Sie seine Zeile in `~/.ssh/authorized_keys` und `/root/.ssh/authorized_keys` jenes PCs löschen.
+
+Liegen in Ihrem SSH-Agent sechs oder mehr Schlüssel, bietet Hearthguard nur den eigenen, die üblichen und die in `~/.ssh/config` genannten an; sonst könnte der PC die Anmeldung beenden, bevor der richtige an der Reihe ist.
+Nimmt ein PC nur einen Schlüssel aus dem Agent an, tragen Sie ihn dort mit `IdentityFile` ein.
+
 ### Mit eigener sudo-Regel
 
 Wenn Sie in Hearthguard gar kein Passwort eingeben möchten, tragen Sie die Regel selbst ein (Debian, Ubuntu). Es ist dieselbe wie
@@ -429,7 +441,7 @@ bei [Kleeblatt](https://github.com/mordu646/kleeblatt); haben Sie sie dort schon
 BENUTZER ALL=(root) NOPASSWD:SETENV: /usr/bin/apt-get, /usr/bin/systemctl reboot
 ```
 
-Den SSH-Schlüssel dort hinterlegen (`ssh-copy-id BENUTZER@PC`) und bei „PC verbinden (SSH)“ das Passwort leer lassen. Hearthguard
+Den SSH-Schlüssel dort hinterlegen (`ssh-copy-id -i ~/.ssh/hearthguard_ed25519.pub BENUTZER@PC`) und bei „PC verbinden (SSH)“ das Passwort leer lassen. Hearthguard
 erkennt die Regel von selbst. Sie gilt für Updates, das Installieren und Entfernen von Paketen und den sofortigen Neustart.
 Für Ausschalten und Termine („in 15 Minuten“) `, /usr/bin/systemctl poweroff, /usr/sbin/shutdown` anhängen; ist dort noch jemand
 angemeldet, fragen Termine trotzdem nach dem Passwort, damit diese Person gewarnt werden kann. Flatpaks und Snaps
@@ -588,6 +600,8 @@ gesetztes Startmenü-Passwort (`sudo rm /boot/grub2/user.cfg`). Agenten vor 0.6.
 ```sh
 hearthguard buero-neu Buchhaltung        # Gruppe anlegen
 hearthguard verbinden buero-pc Buchhaltung admin   # PC per SSH verbinden (er muss den Schlüssel schon kennen)
+hearthguard schluessel                   # öffentlichen SSH-Schlüssel zeigen, beim ersten Mal anlegen
+hearthguard schluessel-verteilen alle    # ihn PCs geben, die mit einem anderen Schlüssel verbunden wurden
 hearthguard code-zeigen                  # auf dem PC, der verwaltet werden soll: Code anzeigen
 hearthguard koppeln Buchhaltung ABCD-EFGH  # am Haupt-PC: den PC verbinden, der ihn zeigt
 hearthguard status                       # alles abgleichen und anzeigen

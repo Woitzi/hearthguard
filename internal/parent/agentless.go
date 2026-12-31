@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -343,13 +341,13 @@ func (h *Household) openRoot(pc *remote.PC, d Device, password string) error {
 	if tried {
 		return nil
 	}
-	key, err := PublicKey()
-	if err != nil {
+	keys := publicKeys()
+	if len(keys) == 0 {
 		return nil // the action itself reports what is wrong
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // several logins
 	defer cancel()
-	if err = pc.AllowRoot(ctx, password, key); err != nil {
+	if err := pc.AllowRoot(ctx, password, keys[0]); err != nil {
 		if errors.Is(err, remote.ErrWrongPassword) || errors.Is(err, remote.ErrKeyLeft) {
 			return err
 		}
@@ -414,8 +412,8 @@ func checkTarget(host, admin string) error {
 	return nil
 }
 
-// EnsureAccess makes sure that the admin account accepts this PC's key, like ssh-copy-id:
-// if there is no key yet, one is created; if it is not accepted yet, it is stored there
+// EnsureAccess makes sure that the admin account accepts a key of this PC, like ssh-copy-id:
+// if Hearthguard has no key yet, one is created; if none is accepted yet, it is stored there
 // using the password (askPass: see AskPassMain). At the first contact it returns a
 // HostKeyError.
 func EnsureAccess(ctx context.Context, host, admin, password, askPass string) error {
@@ -428,17 +426,21 @@ func ensureAccess(ctx context.Context, host, admin, password, askPass string, sa
 	if err := checkTarget(host, admin); err != nil {
 		return err
 	}
-	key, err := ensureKey(ctx)
+	key, err := CreateKey(ctx)
 	if err != nil {
 		return err
 	}
 	base := append([]string{"-T", "-o", "ConnectTimeout=10", "-o", "ControlPath=none", "-l", admin}, strictHost...)
+	base = append(base, remote.Identity()...)
 	base = append(base, options...)
-	try := func() ([]byte, error) {
-		args := append(append([]string{}, base...), "-o", "BatchMode=yes", "--", host, "true")
+	try := func(command string) ([]byte, error) {
+		args := append(append([]string{}, base...), "-o", "BatchMode=yes", "--", host, command)
 		return exec.CommandContext(ctx, "ssh", args...).CombinedOutput()
 	}
-	out, err := try()
+	// Perhaps another key opens the account: from now on, Hearthguard's is enough. If only storing
+	// it fails, there is still the other one.
+	store := remote.StoreKeyScript(key)
+	out, err := try(remoteCommand("(" + store + "\n); true"))
 	if err == nil {
 		return nil
 	}
@@ -449,21 +451,16 @@ func ensureAccess(ctx context.Context, host, admin, password, askPass string, sa
 		return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 	}
 	if password == "" {
-		return remote.ConnectError(fmt.Sprintf(i18n.T("The account %s on %s does not accept this PC's key. Is that the right account there? If so, please enter its password once, or store the key with:\n\nssh-copy-id %s@%s"), admin, host, admin, host))
+		return remote.ConnectError(fmt.Sprintf(i18n.T("The account %s on %s does not accept this PC's key. Is that the right account there? If so, please enter its password once, or store the key with:\n\nssh-copy-id -i %s %s@%s"), admin, host, remote.KeyFile()+".pub", admin, host))
 	}
 	env, cleanup, err := askPassEnviron(password, askPass)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	const store = `umask 077; mkdir -p ~/.ssh && cd ~/.ssh && touch authorized_keys && IFS= read -r k || exit 1
-grep -qxF "$k" authorized_keys && exit 0
-[ -z "$(tail -c1 authorized_keys)" ] || echo >> authorized_keys
-printf "%s\n" "$k" >> authorized_keys
-command -v restorecon >/dev/null && restorecon -R ~/.ssh; true`
 	args := append(append([]string{}, base...), "-o", "NumberOfPasswordPrompts=1", "-o", "PubkeyAuthentication=no", "--", host, remoteCommand(store))
 	cmd := exec.CommandContext(ctx, "ssh", args...)
-	cmd.Env, cmd.Stdin = env, strings.NewReader(key+"\n")
+	cmd.Env = env
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	if err := cmd.Run(); err != nil {
@@ -473,27 +470,10 @@ command -v restorecon >/dev/null && restorecon -R ~/.ssh; true`
 		}
 		return errors.New(cmp.Or(text, err.Error()))
 	}
-	if out, err := try(); err != nil {
+	if out, err := try("true"); err != nil {
 		return fmt.Errorf(i18n.T("the key was stored, but the login still fails: %s"), strings.TrimSpace(string(out)))
 	}
 	return nil
-}
-
-func createKey(ctx context.Context) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(home, ".ssh")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	// never overwrites: ssh-keygen would ask, and the input is empty
-	out, err := exec.CommandContext(ctx, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "hearthguard", "-f", filepath.Join(dir, "id_ed25519")).CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("ssh-keygen: %s", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
-	}
-	return PublicKey()
 }
 
 // LongAction: time limit for installing programs and updates.

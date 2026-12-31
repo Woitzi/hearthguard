@@ -120,7 +120,7 @@ func emergency(on bool) {
 func setup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	username := fs.String("user", "", i18n.T("Linux user name of the account to manage"))
-	key := fs.String("key", "", i18n.T("public SSH key of the main PC (contents of ~/.ssh/id_ed25519.pub)"))
+	key := fs.String("key", "", i18n.T("public SSH key of the main PC (\"hearthguard key\" shows it there)"))
 	lock := fs.Bool("lock", false, i18n.T("lock down: block installing software, system settings and admin programs"))
 	unlock := fs.Bool("unlock", false, i18n.T("lift the lockdown (without either switch it stays as it is)"))
 	rmAdmin := fs.Bool("remove-admin", false, i18n.T("remove admin rights from the managed account (only if there is another admin account)"))

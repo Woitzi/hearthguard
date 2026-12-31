@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 const testHostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB4n1oM8s0m6zQFZr6u2YwJ7mXr2p2x0M0p5m0bq5m0b"
@@ -29,7 +31,7 @@ case "$*" in
 esac
 if [ -e "$HOME/changed" ] && [ -s "$known" ]; then rm "$HOME/changed"; echo "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!" >&2; exit 255; fi
 grep -q AAAAC3 "$known" 2>/dev/null || { echo "No ED25519 host key is known for kid and you have requested strict checking." >&2; exit 255; }
-echo in >> ` + log + "\n"
+echo in >> ` + log + "\nfor a; do last=$a; done; echo \"$last\" >> " + log + ".cmd\n"
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +76,13 @@ func TestFirstContact(t *testing.T) {
 		t.Errorf("%q", b)
 	}
 	os.Rename(filepath.Join(home, ".ssh/other"), filepath.Join(home, ".ssh/known_hosts"))
-	if err := errors.Join(EnsureAccess(ctx, "kid", "boss", "", ""), setUp()); err != nil {
+	if err := EnsureAccess(ctx, "kid", "boss", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(log + ".cmd"); !strings.Contains(string(b), remoteCommand("("+remote.StoreKeyScript(OwnKey())+"\n); true")) { // the other key let it in
+		t.Errorf("own key not stored: %s", b)
+	}
+	if err := setUp(); err != nil {
 		t.Error(err)
 	}
 }

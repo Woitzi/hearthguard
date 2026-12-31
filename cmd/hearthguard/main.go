@@ -43,6 +43,8 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard connect ADDRESS CHILD [ADMINACCOUNT]  manage a PC over SSH only, nothing is installed there
   hearthguard pair GROUP CODE [ADDRESS]   manage the PC that is showing this code
   hearthguard show-code [ADMINACCOUNT]    let this PC be managed: shows a code for "pair"
+  hearthguard key                         show the public SSH key of Hearthguard, created the first time
+  hearthguard share-key DEVICE|all        give it to PCs that were connected with another key
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
@@ -130,7 +132,7 @@ var german = map[string]string{
 	"system-snapshots-zeigen": "system-snapshots", "system-snapshot-neu": "system-snapshot", "system-snapshot-weg": "system-snapshot-delete", "system-zurueck": "system-back",
 	"aufraeumen-zugang": "clean-login", "aufraeumen-an": "clean-on", "aufraeumen-aus": "clean-off",
 	"box-schluessel": "box-token", "box-snapshots-zeigen": "box-snapshots", "box-snapshot-neu": "box-snapshot",
-	"verbinden": "connect", "koppeln": "pair", "code-zeigen": "show-code", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
+	"schluessel": "key", "schluessel-verteilen": "share-key", "verbinden": "connect", "koppeln": "pair", "code-zeigen": "show-code", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
 
@@ -217,13 +219,21 @@ func run(cmdline []string) error {
 		return i18n.SaveSetting(l)
 	}
 	if cmd == "setup-command" { // does not need the household
-		key, err := parent.PublicKey()
+		key, err := parent.CreateKey(context.Background())
 		if err != nil {
 			return err
 		}
 		fmt.Printf(i18n.T("On the managed PC (copy the hearthguard-agent program there, then run):\n\n")+
 			i18n.T("  sudo ./hearthguard-agent setup -lock -remove-admin -user ACCOUNT -key '%s'\n\n")+
 			i18n.T("Then here: hearthguard add-device ADDRESS CHILD\n"), key)
+		return nil
+	}
+	if cmd == "key" {
+		key, err := parent.CreateKey(context.Background())
+		if err != nil {
+			return err
+		}
+		fmt.Println(key)
 		return nil
 	}
 	if cmd == "show-code" { // on the managed PC
@@ -378,7 +388,7 @@ func run(cmdline []string) error {
 			if errors.As(err, new(*parent.HostKeyError)) {
 				return err
 			}
-			return fmt.Errorf(i18n.T("%w\nStore the key there once: ssh-copy-id %s@%s"), err, admin, host)
+			return fmt.Errorf(i18n.T("%w\nStore the key there once: ssh-copy-id -i %s %s@%s"), err, remote.KeyFile()+".pub", admin, host)
 		}
 		_, err = h.AddSSHDevice(ctx, host, admin, id)
 		return err
@@ -543,6 +553,29 @@ func run(cmdline []string) error {
 			}
 			return forGroup(h, id, func(ctx context.Context, id string) (string, error) { return do(ctx, id, p) })
 		})
+	case "share-key":
+		s, err := a.at(1)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		if s == "all" || s == "alle" {
+			for _, c := range h.Children() {
+				for _, d := range c.Devices {
+					if d.SSH {
+						ids = append(ids, d.ID)
+					}
+				}
+			}
+		} else if id, err := h.FindDevice(s); err != nil {
+			return err
+		} else {
+			ids = []string{id}
+		}
+		if len(ids) == 0 {
+			return errors.New(i18n.T("no PC is managed over SSH only"))
+		}
+		return forPCs(h, ids, h.ShareKey)
 	case "update-group", "install-group", "restart-group":
 		return withChild(func(id string) error {
 			action := func(ctx context.Context, id string) (string, error) {
@@ -1017,6 +1050,10 @@ func forGroup(h *parent.Household, groupID string, action func(ctx context.Conte
 	if len(ids) == 0 {
 		return errors.New(i18n.T("no PC in this group"))
 	}
+	return forPCs(h, ids, action)
+}
+
+func forPCs(h *parent.Household, ids []string, action func(ctx context.Context, id string) (string, error)) error {
 	failed := 0
 	print := func(r parent.Result) {
 		mark := "✓"

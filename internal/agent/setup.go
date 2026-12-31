@@ -266,7 +266,8 @@ func addAuthorizedKey(file, key string) error {
 	var lines []string
 	for line := range strings.Lines(string(old)) {
 		line = strings.TrimRight(line, "\n")
-		if line != "" && !strings.Contains(line, key) {
+		// full rights of a main PC that managed this one without the service end here
+		if line != "" && !strings.Contains(line, key) && !strings.HasSuffix(line, " "+protocol.RootKeyMark) {
 			lines = append(lines, line)
 		}
 	}

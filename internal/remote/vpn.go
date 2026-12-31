@@ -311,6 +311,9 @@ func Through(host, admin, name, ip string) []string {
 	if path := controlPath(); path != "" { // use the open connection if there is one
 		cmd += " -o " + Quote("ControlPath="+path)
 	}
+	for _, x := range Identity() {
+		cmd += " " + Quote(x)
+	}
 	cmd = strings.ReplaceAll(cmd+" -l "+Quote(admin), "%", "%%") + " -W '[%h]:%p' -- " + strings.ReplaceAll(Quote(host), "%", "%%")
 	return []string{"-o", "HostName=" + ip, "-o", "HostKeyAlias=" + name, "-o", "ProxyCommand=" + cmd}
 }

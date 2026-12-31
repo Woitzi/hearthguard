@@ -571,9 +571,9 @@ func (h *Household) RemoveAndTakeBack(ctx context.Context, id string) error {
 	if err := h.inVPN(id); err != nil {
 		return err
 	}
-	key, err := PublicKey()
-	if err != nil {
-		return err
+	keys := publicKeys()
+	if len(keys) == 0 {
+		return errNoKey
 	}
 	h.setLeaving(id, true)
 	defer h.setLeaving(id, false)
@@ -588,7 +588,7 @@ func (h *Household) RemoveAndTakeBack(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	if err := h.on(id, func(pc remote.PC, pw string) error { return pc.TakeBack(ctx, pw, key) }); err != nil {
+	if err := h.on(id, func(pc remote.PC, pw string) error { return pc.TakeBack(ctx, pw, keys...) }); err != nil {
 		if backups {
 			return fmt.Errorf("%w\n\n%s", err, i18n.T("Its daily backup is already switched off. If you keep the PC, please switch it on again."))
 		}
@@ -1015,6 +1015,7 @@ func (s SSH) Call(ctx context.Context, host string, req protocol.Request) (proto
 		// Remember the managed PC's key on first contact (like answering "yes" on the first
 		// manual ssh); if it changes later, ssh refuses to connect.
 		"-o", "StrictHostKeyChecking=accept-new", "-l", "root"}
+	args = append(args, remote.Identity()...)
 	if dir, err := os.UserCacheDir(); err == nil {
 		// Keep the connection open for 2 minutes: regular queries then avoid setting it
 		// up again (and the managed PC another login).

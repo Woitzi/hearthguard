@@ -902,11 +902,9 @@ func (a *app) installDialog() {
 }
 
 func (a *app) setupDialog() {
-	key, err := parent.PublicKey()
+	key, err := parent.CreateKey(context.Background())
 	if err != nil {
-		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("To connect to the managed PCs, this PC needs ")+
-			i18n.T("an SSH key.\n\nCreate one in a terminal with:\n  ssh-keygen -t ed25519\n\n(Confirm the questions with Enter.) ")+
-			i18n.T("Then open this dialog again."))
+		qt.QMessageBox_Critical(a.win.QWidget, title, plain(err.Error()))
 		return
 	}
 	cmd := i18n.T("sudo ./hearthguard-agent setup -lock -remove-admin -user ACCOUNT -key '") + key + "'"

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
+	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 // Console: a terminal with SSH to the admin account of a managed PC – to install or check
@@ -62,7 +63,8 @@ func (h *Household) ConsoleCommand(id string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := append([]string{"ssh", "-t", "-o", "ControlPath=none", "-o", "StrictHostKeyChecking=accept-new"}, pc.Options...)
+	args := append([]string{"ssh", "-t", "-o", "ControlPath=none", "-o", "StrictHostKeyChecking=accept-new"}, remote.Identity()...)
+	args = append(args, pc.Options...)
 	return append(args, "-l", d.Admin, "--", d.Host), nil
 }
 

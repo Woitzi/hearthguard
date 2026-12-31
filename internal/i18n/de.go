@@ -31,7 +31,7 @@ var de = map[string]string{
 	"Not everything was removed:\n%v":                                                                        "Nicht alles entfernt:\n%v",
 	"Hearthguard has been removed.":                                                                          "Hearthguard ist entfernt.",
 	"control socket of the agent":                                                                            "Steuer-Socket des Agenten",
-	"public SSH key of the main PC (contents of ~/.ssh/id_ed25519.pub)":                                      "öffentlicher SSH-Schlüssel des Haupt-PCs (Inhalt von ~/.ssh/id_ed25519.pub)",
+	"public SSH key of the main PC (\"hearthguard key\" shows it there)":                                     "öffentlicher SSH-Schlüssel des Haupt-PCs (dort zeigt ihn „hearthguard schluessel“)",
 	"lock down: block installing software, system settings and admin programs":                               "abriegeln: Installieren, Systemeinstellungen, Admin-Programme sperren",
 	"lift the lockdown (without either switch it stays as it is)":                                            "Abriegeln wieder aufheben (ohne beide Schalter bleibt es, wie es ist)",
 	"remove admin rights from the managed account (only if there is another admin account)":                  "Admin-Rechte des Zielkontos entfernen (nur wenn es ein anderes Admin-Konto gibt)",
@@ -63,6 +63,8 @@ var de = map[string]string{
   hearthguard connect ADDRESS CHILD [ADMINACCOUNT]  manage a PC over SSH only, nothing is installed there
   hearthguard pair GROUP CODE [ADDRESS]   manage the PC that is showing this code
   hearthguard show-code [ADMINACCOUNT]    let this PC be managed: shows a code for "pair"
+  hearthguard key                         show the public SSH key of Hearthguard, created the first time
+  hearthguard share-key DEVICE|all        give it to PCs that were connected with another key
   hearthguard programs DEVICE [SEARCH]    list or search programs (Flatpak, apt, Snap)
   hearthguard install DEVICE PROGRAM-ID | remove-program DEVICE PROGRAM-ID
   hearthguard updates DEVICE | update DEVICE  show or install updates
@@ -139,6 +141,8 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard verbinden ADRESSE KIND [ADMINKONTO]  PC nur über SSH verwalten, dort wird nichts installiert
   hearthguard koppeln GRUPPE CODE [ADRESSE]  den PC verwalten, der gerade diesen Code zeigt
   hearthguard code-zeigen [ADMINKONTO]    diesen PC verwalten lassen: zeigt einen Code für „koppeln“
+  hearthguard schluessel                  den öffentlichen SSH-Schlüssel von Hearthguard zeigen, beim ersten Mal anlegen
+  hearthguard schluessel-verteilen GERÄT|alle  ihn PCs geben, die mit einem anderen Schlüssel verbunden wurden
   hearthguard programme GERÄT [SUCHE]     Programme auflisten oder suchen (Flatpak, apt, Snap)
   hearthguard installieren GERÄT PROGRAMM-ID | programm-weg GERÄT PROGRAMM-ID
   hearthguard updates GERÄT | aktualisieren GERÄT  Updates anzeigen oder installieren
@@ -325,17 +329,14 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Boot menu password:":                       "Startmenü-Passwort:",
 	"Set up without SSH (show command) …":       "Ohne SSH einrichten (Befehl anzeigen) …",
 	"The two boot menu passwords do not match.": "Die beiden Startmenü-Passwörter stimmen nicht überein.",
-	"set up, but assigning it failed (do it later with \"Add device\"): %w":                                          "eingerichtet, aber Zuordnen fehlgeschlagen (später über „Gerät hinzufügen“): %w",
-	"PC set up and assigned.\n\n":                                                                                    "PC eingerichtet und zugeordnet.\n\n",
-	"To connect to the managed PCs, this PC needs ":                                                                  "Für die Verbindung zu den Ziel-PCs braucht dieser PC ",
-	"an SSH key.\n\nCreate one in a terminal with:\n  ssh-keygen -t ed25519\n\n(Confirm the questions with Enter.) ": "einen SSH-Schlüssel.\n\nIm Terminal anlegen mit:\n  ssh-keygen -t ed25519\n\n(Fragen mit Enter bestätigen.) ",
-	"Then open this dialog again.":                                                                                   "Danach diesen Dialog erneut öffnen.",
-	"sudo ./hearthguard-agent setup -lock -remove-admin -user ACCOUNT -key '":                                        "sudo ./hearthguard-agent setup -lock -remove-admin -user KONTO -key '",
-	"<p><b>Once on every managed PC:</b></p><ol>":                                                                    "<p><b>Einmalig auf jedem Ziel-PC:</b></p><ol>",
-	"<li>Copy the program <code>hearthguard-agent</code> to the managed PC (e.g. on a USB stick).</li>":              "<li>Das Programm <code>hearthguard-agent</code> auf den Ziel-PC kopieren (z. B. per USB-Stick).</li>",
-	"<li>Run this command in a terminal in that folder – replace <code>ACCOUNT</code> with the ":                     "<li>Dort im Terminal in dessen Ordner diesen Befehl ausführen – <code>KONTO</code> durch den ",
-	"The command sets up the service and allows this PC to run <b>only</b> ":                                         "Der Befehl richtet den Dienst ein und erlaubt diesem PC per SSH <b>nur</b> ",
-	"Hearthguard commands over SSH – no login, no command line. Then use \"Add device\" here.":                       "Hearthguard-Befehle – keine Anmeldung, keine Kommandozeile. Danach hier „Gerät hinzufügen“.",
+	"set up, but assigning it failed (do it later with \"Add device\"): %w":                             "eingerichtet, aber Zuordnen fehlgeschlagen (später über „Gerät hinzufügen“): %w",
+	"PC set up and assigned.\n\n":                                                                       "PC eingerichtet und zugeordnet.\n\n",
+	"sudo ./hearthguard-agent setup -lock -remove-admin -user ACCOUNT -key '":                           "sudo ./hearthguard-agent setup -lock -remove-admin -user KONTO -key '",
+	"<p><b>Once on every managed PC:</b></p><ol>":                                                       "<p><b>Einmalig auf jedem Ziel-PC:</b></p><ol>",
+	"<li>Copy the program <code>hearthguard-agent</code> to the managed PC (e.g. on a USB stick).</li>": "<li>Das Programm <code>hearthguard-agent</code> auf den Ziel-PC kopieren (z. B. per USB-Stick).</li>",
+	"<li>Run this command in a terminal in that folder – replace <code>ACCOUNT</code> with the ":        "<li>Dort im Terminal in dessen Ordner diesen Befehl ausführen – <code>KONTO</code> durch den ",
+	"The command sets up the service and allows this PC to run <b>only</b> ":                            "Der Befehl richtet den Dienst ein und erlaubt diesem PC per SSH <b>nur</b> ",
+	"Hearthguard commands over SSH – no login, no command line. Then use \"Add device\" here.":          "Hearthguard-Befehle – keine Anmeldung, keine Kommandozeile. Danach hier „Gerät hinzufügen“.",
 	"Copy command":           "Befehl kopieren",
 	"Copied ✓":               "Kopiert ✓",
 	"managed account %q: %w": "Zielkonto %q: %w",
@@ -395,8 +396,7 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"no terminal program found (install e.g. konsole or gnome-terminal)":                                                       "kein Terminal-Programm gefunden (z. B. konsole oder gnome-terminal installieren)",
 	"time zone not detectable – please specify one, e.g. Europe/Berlin":                                                        "Zeitzone nicht erkennbar – bitte angeben, z. B. Europe/Berlin",
 	"%q not found": "%q nicht gefunden",
-	"%q is ambiguous – please give the ID: %s":                     "%q ist mehrdeutig – bitte die ID angeben: %s",
-	"no SSH key found – create one with \"ssh-keygen -t ed25519\"": "kein SSH-Schlüssel gefunden – mit „ssh-keygen -t ed25519“ einen anlegen",
+	"%q is ambiguous – please give the ID: %s": "%q ist mehrdeutig – bitte die ID angeben: %s",
 	"Steam game ": "Steam-Spiel ",
 	"program hearthguard-agent not found – it must be next to the main app":                              "Programm hearthguard-agent nicht gefunden – es muss neben der Haupt-App liegen",
 	"address missing or invalid (host name or IP only)":                                                  "Adresse fehlt oder ist ungültig (nur Rechnername oder IP)",
@@ -537,7 +537,7 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	// Managing PCs over SSH only
 	"invalid program name": "ungültiger Programmname",
 	"%s is already registered with the Hearthguard service": "%s ist schon mit dem Hearthguard-Dienst eingetragen",
-	"The account %s on %s does not accept this PC's key. Is that the right account there? If so, please enter its password once, or store the key with:\n\nssh-copy-id %s@%s": "Das Konto %s auf %s nimmt den Schlüssel dieses PCs nicht an. Ist das dort das richtige Konto? Falls ja, bitte einmal dessen Passwort eingeben oder den Schlüssel so hinterlegen:\n\nssh-copy-id %s@%s",
+	"The account %s on %s does not accept this PC's key. Is that the right account there? If so, please enter its password once, or store the key with:\n\nssh-copy-id -i %s %s@%s": "Das Konto %s auf %s nimmt den Schlüssel dieses PCs nicht an. Ist das dort das richtige Konto? Falls ja, bitte einmal dessen Passwort eingeben oder den Schlüssel so hinterlegen:\n\nssh-copy-id -i %s %s@%s",
 	"The PC will restart in %d minutes – please save!":   "Der PC startet in %d Minuten neu – bitte speichern!",
 	"The PC will shut down in %d minutes – please save!": "Der PC wird in %d Minuten ausgeschaltet – bitte speichern!",
 	"the PC answered incompletely":                       "der PC hat unvollständig geantwortet",
@@ -562,16 +562,16 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"System:":                   "System:",
 	"Programs:":                 "Programme:",
 	"Install updates":           "Updates installieren",
-	"%w\nStore the key there once: ssh-copy-id %s@%s": "%w\nDen Schlüssel dort einmal hinterlegen: ssh-copy-id %s@%s",
-	"screen time is switched off in this version":     "die Bildschirmzeit ist in dieser Version ausgeschaltet",
-	"Is it switched off or disconnected?":             "Ist er ausgeschaltet oder vom Netz getrennt?",
-	"Add group":                                       "Gruppe hinzufügen",
-	"Name of the group, e.g. Family:":                 "Name der Gruppe, z. B. Familie:",
-	"Please add a group first.":                       "Bitte zuerst eine Gruppe hinzufügen.",
-	"Remove from the list":                            "Aus der Liste entfernen",
-	"Remove group":                                    "Gruppe entfernen",
-	"Programs":                                        "Programme",
-	"Updates":                                         "Updates",
+	"%w\nStore the key there once: ssh-copy-id -i %s %s@%s": "%w\nDen Schlüssel dort einmal hinterlegen: ssh-copy-id -i %s %s@%s",
+	"screen time is switched off in this version":           "die Bildschirmzeit ist in dieser Version ausgeschaltet",
+	"Is it switched off or disconnected?":                   "Ist er ausgeschaltet oder vom Netz getrennt?",
+	"Add group":                                             "Gruppe hinzufügen",
+	"Name of the group, e.g. Family:":                       "Name der Gruppe, z. B. Familie:",
+	"Please add a group first.":                             "Bitte zuerst eine Gruppe hinzufügen.",
+	"Remove from the list":                                  "Aus der Liste entfernen",
+	"Remove group":                                          "Gruppe entfernen",
+	"Programs":                                              "Programme",
+	"Updates":                                               "Updates",
 
 	// Page of a PC
 	"the PC took too long to answer": "der PC hat zu lange nicht geantwortet",
@@ -1387,5 +1387,20 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Often own programs and their data":                                                     "Oft eigene Programme und ihre Daten",
 	"Websites":                                                                              "Webseiten",
 	"Home folder of root":                                                                   "Benutzerordner von root",
-	"It is not certain that the PC got the last change of what is saved. Please choose it again.": "Es ist nicht sicher, ob die letzte Änderung der Auswahl beim PC angekommen ist. Bitte wählen Sie noch einmal aus, was gesichert wird.",
+	"It is not certain that the PC got the last change of what is saved. Please choose it again.":     "Es ist nicht sicher, ob die letzte Änderung der Auswahl beim PC angekommen ist. Bitte wählen Sie noch einmal aus, was gesichert wird.",
+	"Hearthguard has no SSH key yet. It can be created in the settings, or with \"hearthguard key\".": "Hearthguard hat noch keinen SSH-Schlüssel. Er lässt sich in den Einstellungen anlegen, oder mit „hearthguard schluessel“.",
+	"knows the key": "kennt den Schlüssel",
+	"This PC has the Hearthguard service. Please set it up once more instead.": "Auf diesem PC läuft der Hearthguard-Dienst. Bitte richten Sie ihn stattdessen neu ein.",
+	"SSH key": "SSH-Schlüssel",
+	"With it, this PC logs in to the managed ones without a password. It belongs to Hearthguard alone; other keys of yours stay as they are.": "Damit meldet sich dieser PC ohne Passwort an den verwalteten PCs an. Er gehört nur Hearthguard; Ihre anderen Schlüssel bleiben, wie sie sind.",
+	"Create key": "Schlüssel erstellen",
+	"Only the public part is copied and handed out. The private one stays on this PC: whoever has it can log in to all managed PCs.": "Kopiert und verteilt wird nur der öffentliche Teil. Der private bleibt auf diesem PC: Wer ihn hat, kommt auf alle verwalteten PCs.",
+	"Key of Hearthguard": "Schlüssel von Hearthguard",
+	"Copy public key":    "Öffentlichen Schlüssel kopieren",
+	"To enter it by hand, e.g. in the web interface of a server": "Um ihn von Hand einzutragen, z. B. in der Weboberfläche eines Servers",
+	"Give the key to PCs …":                                      "Schlüssel an PCs verteilen …",
+	"Give the key to PCs":                                        "Schlüssel an PCs verteilen",
+	"For PCs that were connected with another key":               "Für PCs, die mit einem anderen Schlüssel verbunden wurden",
+	"These PCs then accept the key of Hearthguard. The key they know so far is used for that and stays valid there.": "Diese PCs nehmen danach den Schlüssel von Hearthguard an. Dafür wird der bisher bekannte benutzt; er bleibt dort gültig.",
+	"no PC is managed over SSH only": "kein PC wird nur über SSH verwaltet",
 }
