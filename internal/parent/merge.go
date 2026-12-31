@@ -215,9 +215,10 @@ func (d *data) merge(in data, leftOut []string, from pair.Peer, self string, now
 		}
 	}
 	old := func(id string) bool { return was.Added[id] && !still[id] }
+	ownVPN := d.network() != "" && d.network() != o.VPN
 	d.Devices = slices.DeleteFunc(d.Devices, func(x *Device) bool {
 		// a VPN of this PC's own would be left without it
-		if !old(x.ID) || x.VPN.Key != "" || x.RouterVPN != "" || d.VPN.On() && d.VPN.Server == x.ID {
+		if !old(x.ID) || ownVPN && x.HasVPN() {
 			return false
 		}
 		gone = append(gone, x.ID)

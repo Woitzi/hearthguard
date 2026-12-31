@@ -208,3 +208,23 @@ func TestMergeKeepsKeys(t *testing.T) {
 		}
 	}
 }
+
+// A PC that was in the VPN of the other main PC disappears like every other one; a PC that the
+// own VPN of this one needs stays.
+func TestMergeRemovedFromVPN(t *testing.T) {
+	in := data{Children: []*Child{group("g", "Office", "")}, Devices: []*Device{sshPC("srv", "g"), sshPC("a", "g")}, VPN: VPN{Server: "srv", Key: "k"}}
+	in.Devices[0].VPN, in.Devices[1].VPN = VPNMember{Key: "1"}, VPNMember{Key: "2"}
+	var d data
+	put(t, &d, in, "self")
+	in.Devices = in.Devices[:1]
+	if _, gone := put(t, &d, in, "self"); !slices.Equal(gone, []string{"a"}) || !d.VPN.On() {
+		t.Errorf("%v %+v", gone, d.VPN)
+	}
+	d = data{}
+	in.VPN, in.Devices[0].VPN = VPN{}, VPNMember{}
+	put(t, &d, in, "self")
+	d.VPN, d.Devices[0].VPN = VPN{Server: "srv", Key: "own"}, VPNMember{Key: "3"}
+	if _, gone := put(t, &d, data{}, "self"); len(gone) > 0 || d.VPN.Key != "own" {
+		t.Errorf("%v", gone)
+	}
+}
