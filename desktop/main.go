@@ -111,6 +111,7 @@ func main() {
 		}
 	}
 	qt.QCoreApplication_SetApplicationName("hearthguard")
+	qt.QGuiApplication_SetDesktopFileName("hearthguard") // Wayland: ties the window to the start menu entry and its icon
 	qt.QGuiApplication_SetApplicationDisplayName(title)
 
 	h, err := parent.OpenDefault(os.Getenv("HEARTHGUARD_TZ"), parent.SSH{})
