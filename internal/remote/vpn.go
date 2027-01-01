@@ -28,12 +28,14 @@ i=hearthguard dir=/etc/wireguard units=/etc/systemd/system
 no() { echo "@vpn-$1" >&2; exit 1; }
 packages() {
   [ ! -e /run/ostree-booted ] || no tool
+  umask 022 # dnf creates its state with it; if only root can read that, nobody else can look for updates
   if command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
     set -- apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "$@"
     { "$@" || { apt-get update; "$@"; }; } >/dev/null 2>&1 || no install
   elif command -v dnf >/dev/null; then dnf install -y "$@" >/dev/null 2>&1 || no install
   else no tool; fi
+  umask 077
 }
 own_key() {
   mkdir -p $dir || no write

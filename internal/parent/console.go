@@ -1,7 +1,9 @@
 package parent
 
 import (
+	"cmp"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -56,6 +58,9 @@ func (h *Household) ConsoleCommand(id string) ([]string, error) {
 	}
 	d := *p
 	h.mu.Unlock()
+	if d.Local {
+		return []string{cmp.Or(os.Getenv("SHELL"), "/bin/sh")}, nil
+	}
 	if d.Admin == "" {
 		return nil, ErrNoAdmin
 	}

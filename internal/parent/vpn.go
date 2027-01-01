@@ -126,7 +126,7 @@ func (h *Household) reach(pc remote.PC) error {
 func (h *Household) access(d Device, vpn bool) remote.PC {
 	h.mu.Lock()
 	mk, server := h.pc, h.device(h.d.VPN.Server)
-	pc, ip := remote.PC{Host: d.Host, Admin: d.Admin}, ""
+	pc, ip := remote.PC{Host: d.Host, Admin: d.Admin, Local: d.Local}, ""
 	if vpn && d.RouterVPN != "" {
 		ip, pc.Options = d.RouterVPN, remote.At(d.Host, d.RouterVPN)
 	} else if vpn && server != nil {
@@ -186,6 +186,9 @@ func (h *Household) SetUpVPN(ctx context.Context, server, address string, port i
 	}
 	if !h.isSSH(server) {
 		return ErrAgentless
+	}
+	if h.isLocal(server) { // the other PCs would have to come through here with ssh
+		return remote.ErrLocal
 	}
 	if _, on := h.VPNRouter(); on {
 		return errOtherVPN
@@ -388,6 +391,8 @@ func (h *Household) JoinVPN(ctx context.Context, id string) (connected bool, err
 			return ErrNoVPN
 		case !p.SSH:
 			return ErrAgentless
+		case p.Local:
+			return remote.ErrLocal
 		case v.Server == id:
 			return errors.New(i18n.T("This PC is the server of the VPN."))
 		}

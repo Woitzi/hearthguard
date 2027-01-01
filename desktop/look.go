@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 )
 
 // How everything looks: calm areas without borders, and white symbols on colored tiles. Light
-// or dark follows the desktop, the colors are always the same.
+// or dark follows the setting (theme.go), the colors are always the same.
 
 type theme struct {
 	window, side, card, hover, line, track, button, text, muted, link, red, orange, green string
@@ -45,12 +46,12 @@ var (
 	small string // the same, also smaller
 )
 
-// systemDark asks the desktop; a palette of our own has to be gone for that.
+// systemDark: the setting, otherwise what the desktop says; a palette of our own has to be gone for that.
 func systemDark() bool {
-	switch os.Getenv("HEARTHGUARD_THEME") { // for test pictures
-	case "dark":
+	switch cmp.Or(os.Getenv("HEARTHGUARD_THEME"), themeSetting(), portalScheme()) { // the first one is for test pictures
+	case themeDark:
 		return true
-	case "light":
+	case themeLight:
 		return false
 	}
 	return qt.QGuiApplication_Palette().ColorWithCr(qt.QPalette__Window).Lightness() < 128

@@ -138,6 +138,8 @@ func (h *Household) JoinRouterVPN(ctx context.Context, id string, v remote.Route
 			return ErrNotFound
 		case !d.SSH:
 			return ErrAgentless
+		case d.Local:
+			return remote.ErrLocal
 		case h.d.VPN.On():
 			return errOtherVPN
 		case h.d.VPNRouter.Address == "":

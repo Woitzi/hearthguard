@@ -120,6 +120,16 @@ Das kleine Programm öffnet seine Fenster mit `kdialog` oder `zenity`, die KDE u
 
 Auf der Kommandozeile: dort `hearthguard code-zeigen`, hier `hearthguard koppeln GRUPPE CODE [ADRESSE]`. Einen PC, dessen SSH-Server nicht Port 22 benutzt, verbinden Sie von Hand.
 
+## Den Haupt-PC selbst verwalten
+
+*Einstellungen* → *Diesen PC verwalten*. Danach steht er in der Liste wie die anderen, mit Programmen, Updates, Diensten, Docker, Benutzerkonten und Warnungen.
+
+- **Ohne SSH:** Hearthguard arbeitet direkt auf dem PC. Der SSH-Server muss nicht laufen, und root bekommt keinen Schlüssel.
+- **Passwort:** Mit Ihrem Passwort brauchen Updates und Programme danach keines mehr. Andere Programme in Ihrem Konto können solche Installationen dann auch starten. Für alles andere mit Admin-Rechten fragt Hearthguard einmal, bis es beendet wird.
+- **Was fehlt:** Bildschirm und Homeoffice-VPN. Ein zweiter Haupt-PC bekommt diesen Eintrag nicht; verbinden Sie den PC dort [mit einem Code](#pc-per-code-verbinden).
+
+**Hell oder dunkel:** *Einstellungen* → *Darstellung*. Ab Werk richtet sich Hearthguard nach dem Desktop.
+
 ## Ein zweiter Haupt-PC
 
 Ein neuer Haupt-PC kann alles vom aktuellen übernehmen und direkt weiterarbeiten.

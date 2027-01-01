@@ -252,10 +252,14 @@ func (a *app) pcHome(p *pcPage, d parent.DeviceView) *qt.QWidget {
 		head.AddWidget3(box, 0, qt.AlignTop)
 		return b
 	}
-	if d.SSH {
+	if d.SSH && !d.Local {
 		act("video-display", i18n.T("Screen"), i18n.T("See and control the screen. The person there is asked first."), func(*qt.QPushButton) { a.openScreen(id, name) })
 	}
-	act("utilities-terminal", i18n.T("Console"), i18n.T("Terminal with SSH to the admin account"), func(*qt.QPushButton) { a.openConsole(id, name) })
+	tip := i18n.T("Terminal with SSH to the admin account")
+	if d.Local {
+		tip = i18n.T("Terminal on this PC")
+	}
+	act("utilities-terminal", i18n.T("Console"), tip, func(*qt.QPushButton) { a.openConsole(id, name) })
 	for _, x := range []struct {
 		icon, text string
 		restart    bool
@@ -580,8 +584,9 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 			group.SetCurrentIndex(i)
 		}
 	}
-	host.SetEnabled(d.SSH) // the service has to learn these, too
+	host.SetEnabled(d.SSH && !d.Local) // the service has to learn these, too
 	group.SetEnabled(d.SSH)
+	admin.SetEnabled(!d.Local)
 	f := qt.NewQFormLayout2()
 	f.AddRow3(i18n.T("Name:"), name.QWidget)
 	f.AddRow3(i18n.T("Address:"), host.QWidget)
@@ -608,7 +613,7 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 	lay.AddLayout(row.QLayout)
 
 	lay.AddSpacing(14)
-	if d.SSH {
+	if d.SSH && !d.Local {
 		s := newSection(lay, "", i18n.T("The person at the PC has to agree every time before you see the screen. If nobody is logged in, nobody can agree; with this exception you still get in then, for example to log in. If you log in there yourself this way, nobody is asked. If somebody else logs in, they are."))
 		s.toggle("video-display", i18n.T("Open the screen without asking while nobody is logged in"), "", d.ScreenUnattended, func(on bool) bool {
 			if err := a.h.SetScreenUnattended(d.ID, on); err != nil {
@@ -618,7 +623,7 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 			return true
 		})
 	}
-	if v := a.h.VPN(); d.SSH && v.Server != d.ID {
+	if v := a.h.VPN(); d.SSH && !d.Local && v.Server != d.ID {
 		s := newSection(lay, "", i18n.T("With this, Hearthguard also reaches the PC when it is not in your network."))
 		again := func() {
 			if a.page != nil && a.page.id == d.ID && a.page.section == secSettings {

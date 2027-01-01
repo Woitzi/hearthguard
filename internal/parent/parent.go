@@ -61,6 +61,9 @@ type Device struct {
 	// SSH: managed over plain SSH with the admin account, nothing is installed there (see
 	// agentless.go). Time rules need the agent and do not apply.
 	SSH bool `json:"ssh,omitempty"`
+	// Local: the PC on which Hearthguard is running; no ssh, see AddThisPC. SSH is true as well,
+	// because nothing is installed there either.
+	Local bool `json:"local,omitempty"`
 	// Root: root there accepts this PC's key, so nothing needs a password.
 	Root bool `json:"root,omitempty"`
 	// AwaitKey: taken over from another main PC, which may not have stored this one's key there yet
@@ -583,7 +586,7 @@ func (h *Household) RemoveAndTakeBack(ctx context.Context, id string) error {
 		return err
 	}
 	keys := publicKeys()
-	if len(keys) == 0 {
+	if len(keys) == 0 && !h.isLocal(id) {
 		return errNoKey
 	}
 	h.setLeaving(id, true)

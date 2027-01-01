@@ -305,7 +305,7 @@ func IconFile(id string, a catalog.App) string {
 // EditDevice changes the name, address, admin account and group of a PC.
 func (h *Household) EditDevice(id, name, host, admin, childID string) error {
 	name, host, admin = cleanName(name), strings.TrimSpace(host), strings.TrimSpace(admin)
-	if admin != "" || h.isSSH(id) {
+	if (admin != "" || h.isSSH(id)) && !h.isLocal(id) {
 		if err := checkTarget(host, admin); err != nil {
 			return err
 		}
@@ -314,6 +314,9 @@ func (h *Household) EditDevice(id, name, host, admin, childID string) error {
 		d := h.device(id)
 		if d == nil || h.child(childID) == nil {
 			return ErrNotFound
+		}
+		if d.Local { // nothing else would be this PC
+			host, admin = d.Host, d.Admin
 		}
 		if !d.SSH && (host != d.Host || childID != d.ChildID) {
 			// the service has to learn that, too

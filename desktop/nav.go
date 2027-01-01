@@ -81,6 +81,9 @@ func (a *app) sidebar() *qt.QWidget {
 		menu.Clear()
 		menuItem(menu, "network-connect", i18n.T("Connect PC with a code"), func() { a.pairDialog("") })
 		menuItem(menu, "network-connect", i18n.T("Connect PC (SSH)"), func() { a.connectDialog("") })
+		if _, ok := a.thisPC(); !ok {
+			menuItem(menu, "computer", i18n.T("Manage this PC"), func() { a.thisPCDialog("") })
+		}
 		menuItem(menu, "list-add-user", addGroupText(), func() { a.addGroupDialog(false) })
 		if a.h.ScreenTime {
 			menuItem(menu, "list-add", i18n.T("Add device"), a.addDeviceDialog)
@@ -395,6 +398,9 @@ func (a *app) groupPage(page *qt.QVBoxLayout, id string) {
 	}
 	s.action("network-connect", i18n.T("Connect PC with a code"), i18n.T("The other PC shows it, no password needed here"), func() { a.pairDialog(id) })
 	s.action("network-connect", i18n.T("Connect PC (SSH)"), "", func() { a.connectDialog(id) })
+	if _, ok := a.thisPC(); !ok {
+		s.action("computer", i18n.T("Manage this PC"), "", func() { a.thisPCDialog(id) })
+	}
 
 	p, chosen := a.h.GroupProfile(id)
 	s = newSection(page, i18n.T("Programs"), "")
@@ -477,8 +483,19 @@ func (a *app) settingsPage(page *qt.QVBoxLayout) {
 	a.mainPCSection(page)
 	a.targetSection(page)
 	a.vpnSection(page)
-	newSection(page, i18n.T("This PC"), "").action("network-connect", i18n.T("Let this PC be managed"), i18n.T("Shows a code to enter on the main PC"), a.showCodeDialog)
-	s := newSection(page, "Language / Sprache", "")
+	s := newSection(page, i18n.T("This PC"), "")
+	a.thisPCRow(s)
+	s.action("network-connect", i18n.T("Let this PC be managed"), i18n.T("Shows a code to enter on the main PC"), a.showCodeDialog)
+	s = newSection(page, i18n.T("Appearance"), "")
+	for _, t := range []struct{ text, theme string }{{i18n.T("Automatic (like the desktop)"), themeAuto}, {i18n.T("Light"), themeLight}, {i18n.T("Dark"), themeDark}} {
+		s.choice(t.text, "", t.theme == themeSetting(), func() {
+			if a.save(saveTheme(t.theme)) {
+				a.later.Start(0) // not in the middle of the click
+				a.reload()
+			}
+		})
+	}
+	s = newSection(page, "Language / Sprache", "")
 	for _, l := range i18n.Languages {
 		s.choice(languageName(l), "", l == i18n.Setting(), func() {
 			a.setLanguage(l)

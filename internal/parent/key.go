@@ -124,6 +124,9 @@ func (h *Household) ShareKey(ctx context.Context, id string) (string, error) {
 	if !h.isSSH(id) {
 		return "", errors.New(i18n.T("This PC has the Hearthguard service. Please set it up once more instead."))
 	}
+	if h.isLocal(id) {
+		return "", remote.ErrLocal
+	}
 	key, err := CreateKey(ctx)
 	if err != nil {
 		return "", err

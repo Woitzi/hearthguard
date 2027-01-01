@@ -56,11 +56,11 @@ func (a *app) choose(question, text, yes, no string) bool {
 	return box.ButtonRole(box.ClickedButton()) == qt.QMessageBox__AcceptRole
 }
 
-// sshPCs: the ones that are managed without the service.
+// sshPCs: the ones that are managed over SSH, without the service.
 func (a *app) sshPCs() (list []parent.DeviceView) {
 	for _, c := range a.prev {
 		for _, d := range c.Devices {
-			if d.SSH {
+			if d.SSH && !d.Local {
 				list = append(list, d)
 			}
 		}

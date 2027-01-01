@@ -56,6 +56,10 @@ Den Bildschirm eines PCs sehen und bedienen, mit so wenig Verzögerung wie mögl
 - **Später:** Ton, Zwischenablage, gedrehte Monitore.
 - **Grenze:** BIOS, Bootmenü und das Passwort einer verschlüsselten Platte brauchen Hardware (z. B. JetKVM, PiKVM). Geplant ist je PC ein Feld, das deren Seite öffnet.
 
+### Haupt-PC selbst verwalten, Darstellung **[fertig 01.01.]**
+- **Haupt-PC:** dieselben Skripte wie bei den anderen, aber direkt mit `sh` statt über SSH (internal/remote/local.go). Verworfen: SSH mit sich selbst, denn der Schlüssel hat keine Passphrase; läge er bei root, könnte jedes Programm im Konto sofort root werden. Der Eintrag geht nicht an einen zweiten Haupt-PC.
+- **Darstellung:** Automatisch, Hell oder Dunkel. Automatisch fragt das Portal des Desktops, weil Qt unter GNOME immer helle Farben meldet.
+
 ### Noch offen (Stand 29.12.)
 
 **Bauen**

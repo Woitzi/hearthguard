@@ -202,6 +202,7 @@ func (a *app) build() {
 	a.later = qt.NewQTimer2(a.win.QObject)
 	a.later.SetSingleShot(true)
 	a.later.OnTimeout(a.followDesktop)
+	watchScheme(func() { a.later.Start(0) })
 	a.retry = qt.NewQTimer2(a.win.QObject)
 	a.retry.SetSingleShot(true)
 	a.retry.OnTimeout(a.render)
@@ -576,7 +577,9 @@ func (a *app) openConsole(id, name string) {
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // independent window
 			if err = cmd.Start(); err == nil {
 				go cmd.Wait()
-				a.status(i18n.T("Console for ")+name+i18n.T(" opened – enter the password in the terminal"), 8000)
+				if d, ok := a.thisPC(); !ok || d.ID != id {
+					a.status(i18n.T("Console for ")+name+i18n.T(" opened – enter the password in the terminal"), 8000)
+				}
 				return
 			}
 		}
@@ -630,11 +633,19 @@ func (a *app) stillManaged() string {
 func (a *app) removeDevice(id, name string) {
 	remove := func(ctx context.Context) error { return a.h.RemoveDevice(ctx, id, false) }
 	if d, _, ok := a.find(id); ok && d.SSH {
-		takeBack := qt.NewQCheckBox3(i18n.T("Also take back the full rights of this PC there (recommended)"))
+		rights := i18n.T("Also take back the full rights of this PC there (recommended)")
+		if d.Local {
+			rights = i18n.T("Also end installing without a password (recommended)")
+		}
+		takeBack := qt.NewQCheckBox3(rights)
 		takeBack.SetChecked(true)
 		if !a.dialog(i18n.T("Remove device"), qt.QDialogButtonBox__Ok|qt.QDialogButtonBox__Cancel, func(_ *qt.QDialog, lay *qt.QVBoxLayout) {
 			l := plainLabel()
-			l.SetText(fmt.Sprintf(i18n.T("Remove %s from the list?\n\nWith the tick, this PC's key no longer opens root's account there, and the helper for updates is deleted. The key stays in the account \"%s\", so that you do not lock yourself out. To end that as well, delete its line there in ~/.ssh/authorized_keys."), name, d.Admin) + a.stillManaged())
+			text := fmt.Sprintf(i18n.T("Remove %s from the list?\n\nWith the tick, this PC's key no longer opens root's account there, and the helper for updates is deleted. The key stays in the account \"%s\", so that you do not lock yourself out. To end that as well, delete its line there in ~/.ssh/authorized_keys."), name, d.Admin) + a.stillManaged()
+			if d.Local {
+				text = fmt.Sprintf(i18n.T("Remove %s from the list?\n\nWith the tick, updates and programs need your password again on this PC."), name)
+			}
+			l.SetText(text)
 			l.SetMinimumSize2(480, l.HeightForWidth(480))
 			lay.AddWidget(l.QWidget)
 			lay.AddWidget(takeBack.QWidget)

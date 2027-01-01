@@ -51,6 +51,7 @@ type PC struct {
 	Host, Admin string
 	ID          string // expected DeviceID ("" = not checked)
 	Shell       func(ctx context.Context, script string) (stdout, stderr string, err error)
+	Local       bool // the PC on which this program is running: no ssh, see local.go
 	// Root: root accepts the key as well (see AllowRoot); RootShell is Shell for root.
 	Root      bool
 	RootShell func(ctx context.Context, script string) (stdout, stderr string, err error)
@@ -200,6 +201,9 @@ func (p PC) sshWith(ctx context.Context, command string, in io.Reader) (string, 
 	}
 	args = append(args, p.Options...)
 	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", p.Host, command)...)
+	if p.Local {
+		cmd = localCommand(ctx, command)
+	}
 	cmd.Stdin = in
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -233,7 +237,7 @@ func controlPath() string {
 
 // hangUp ends the shared connection: it keeps the rights the key had when it was opened.
 func (p PC) hangUp(ctx context.Context) {
-	if path := controlPath(); p.Shell == nil && path != "" {
+	if path := controlPath(); p.Shell == nil && !p.Local && path != "" {
 		_ = exec.CommandContext(ctx, "ssh", append([]string{"-O", "exit", "-o", "ControlPath=" + path, "-l", p.Admin}, append(slices.Clone(p.Options), "--", p.Host)...)...).Run() // there may be none
 	}
 }
@@ -723,6 +727,10 @@ case $pm in
 ostree) newer || fail rpm-ostree ;;
 dnf)
   out=$(dnf -q --refresh check-upgrade 2>/dev/null); rc=$?
+  if [ $rc = 1 ] && state=$(mktemp -d); then # only root can read the state of dnf 5 (see packages in vpn.go); it is not needed here
+    out=$(dnf -q --refresh --setopt=system_state_dir="$state" check-upgrade 2>/dev/null); rc=$?
+    rm -rf "$state"
+  fi
   if [ $rc = 0 ] || [ $rc = 100 ]; then printf '%s\n' "$out"; else fail dnf; fi ;;
 apt)
   # The system refreshes its lists daily; Update does so as well. A failed check is one of old lists, too.

@@ -120,6 +120,16 @@ The small program opens its windows with `kdialog` or `zenity`, which KDE and GN
 
 On the command line: `hearthguard show-code` there and `hearthguard pair GROUP CODE [ADDRESS]` here. A PC whose SSH server does not use port 22 has to be connected by hand.
 
+## Managing the main PC itself
+
+*Settings* → *Manage this PC*. It then appears in the list like the others, with programs, updates, services, Docker, user accounts and warnings.
+
+- **Without SSH:** Hearthguard works directly on the PC. The SSH server does not have to run, and root gets no key.
+- **Password:** With your password, updates and programs need none afterwards. Other programs in your account can then start such installations as well. For everything else that needs admin rights, Hearthguard asks once until it is closed.
+- **What is missing:** the screen and the VPN for the home office. A second main PC does not get this entry; connect the PC there [with a code](#connect-a-pc-with-a-code).
+
+**Light or dark:** *Settings* → *Appearance*. By default, Hearthguard looks like the desktop.
+
 ## A second main PC
 
 A new main PC can take over everything from the current one and go on right away.

@@ -30,6 +30,9 @@ type ScreenOptions struct {
 // Screen starts the remote screen. helper and video are the programs on this PC. It ends
 // with ctx or when in is closed.
 func (p PC) Screen(ctx context.Context, password, helper, video string, o ScreenOptions) (in io.WriteCloser, out io.Reader, wait func() error, err error) {
+	if p.Local {
+		return nil, nil, nil, ErrLocal
+	}
 	if p.Root {
 		if _, err := p.asRootUser().run(ctx, "true"); err != nil && !strings.Contains(err.Error(), "Permission denied") {
 			return nil, nil, nil, err // the key itself is not the problem

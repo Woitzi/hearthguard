@@ -50,7 +50,7 @@ func (d *data) handedOver() (out data, leftOut []string) {
 		out.Children = append(out.Children, &Child{ID: c.ID, Name: c.Name, Rules: c.Rules, Profile: c.Profile})
 	}
 	for _, x := range d.Devices {
-		if x.SSH && !x.AwaitKey { // this PC cannot store a key where it does not get in itself
+		if x.SSH && !x.Local && !x.AwaitKey { // "local" is a different PC there, and this PC cannot store a key where it does not get in itself
 			out.Devices = append(out.Devices, x)
 		} else {
 			leftOut = append(leftOut, x.ID)
@@ -173,6 +173,7 @@ func (d *data) merge(in data, leftOut []string, from pair.Peer, self string, now
 			continue
 		}
 		n := *x
+		n.Local = false
 		n.ChildID = o.Groups[x.ChildID]
 		n.AwaitKey = own == nil || own.AwaitKey || own.Admin != x.Admin
 		if there == "" || !take {

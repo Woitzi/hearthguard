@@ -1222,6 +1222,26 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Full screen":                                                                     "Vollbild",
 	"End connection":                                                                  "Verbindung beenden",
 
+	// this PC itself, light and dark
+	"This is not possible with the PC on which Hearthguard is running.":                                                                                             "Das geht nicht mit dem PC, auf dem Hearthguard läuft.",
+	"After installing updates or programs with it, this PC does that without a password. Other programs in your account can then start such installations as well.": "Wenn Sie damit Updates oder Programme installieren, macht dieser PC das danach ohne Passwort. Andere Programme in Ihrem Konto können solche Installationen dann auch starten.",
+	"%s is the PC on which Hearthguard is running. It is already managed, without SSH.":                                                                             "%s ist der PC, auf dem Hearthguard läuft. Er wird schon verwaltet, ohne SSH.",
+	"This PC itself is left out. To manage it from there as well, connect it there with a code: %s":                                                                 "Dieser PC selbst wird ausgelassen. Um ihn auch von dort zu verwalten, verbinden Sie ihn dort mit einem Code: %s",
+	"Is managed here": "Wird hier verwaltet",
+	"Manage this PC":  "Diesen PC verwalten",
+	"Programs, updates, services and more, without SSH":                                                                           "Programme, Updates, Dienste und mehr, ohne SSH",
+	"This PC then appears in the list like the others. Hearthguard works directly on it: no SSH is needed, and root gets no key.": "Dieser PC erscheint dann wie die anderen in der Liste. Hearthguard arbeitet direkt auf ihm: SSH ist nicht nötig, und root bekommt keinen Schlüssel.",
+	"With your password, updates and programs need none from now on. Other programs in your account can then start such installations as well. You can also leave it empty; Hearthguard then asks when it is needed.": "Mit Ihrem Passwort brauchen Updates und Programme ab jetzt keines mehr. Andere Programme in Ihrem Konto können solche Installationen dann auch starten. Sie können es auch leer lassen; Hearthguard fragt dann, wenn es nötig ist.",
+	"This is the PC you are sitting at. Hearthguard ends with it.":           "Das ist der PC, an dem Sie gerade sitzen. Hearthguard wird dabei beendet.",
+	"This includes %s, the PC you are sitting at. Hearthguard ends with it.": "Dazu gehört %s, der PC, an dem Sie gerade sitzen. Hearthguard wird dabei beendet.",
+	"Terminal on this PC": "Terminal auf diesem PC",
+	"Remove %s from the list?\n\nWith the tick, updates and programs need your password again on this PC.": "%s aus der Liste entfernen?\n\nMit dem Häkchen brauchen Updates und Programme auf diesem PC wieder Ihr Passwort.",
+	"Also end installing without a password (recommended)":                                                 "Auch das Installieren ohne Passwort beenden (empfohlen)",
+	"Appearance":                   "Darstellung",
+	"Automatic (like the desktop)": "Automatisch (wie der Desktop)",
+	"Light":                        "Hell",
+	"Dark":                         "Dunkel",
+
 	// VPN of the router
 	"This is not the file of a WireGuard client. In your router, please create a client for this PC and download its configuration file (.conf).": "Das ist nicht die Datei eines WireGuard-Clients. Bitte legen Sie im Router einen Client für diesen PC an und laden Sie dessen Konfigurationsdatei (.conf) herunter.",
 	"The PC is set up, but it does not answer through the VPN yet. As long as it is in your network, that may be normal: many routers do not allow this way from inside. Otherwise please check whether the router lets your network reach the VPN (firewall), and the address and the port in the settings.\n\nThe file you chose contains the key of the PC. Please delete it as soon as the connection works.": "Der PC ist eingerichtet, antwortet aber noch nicht über das VPN. Solange er in Ihrem Netz ist, kann das normal sein: Viele Router erlauben diesen Weg von innen nicht. Sonst prüfen Sie bitte, ob der Router Ihr Netz ins VPN lässt (Firewall), und die Adresse und den Port in den Einstellungen.\n\nDie ausgewählte Datei enthält den Schlüssel des PCs. Bitte löschen Sie sie, sobald die Verbindung klappt.",

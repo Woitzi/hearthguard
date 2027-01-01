@@ -42,7 +42,7 @@ func (a *app) vpnSection(page *qt.QVBoxLayout) {
 	}
 	for _, c := range a.prev {
 		for _, d := range c.Devices {
-			if d.SSH && d.ID != v.Server {
+			if d.SSH && !d.Local && d.ID != v.Server {
 				a.vpnToggle(s, d, d.Name, a.reload)
 			}
 		}
@@ -162,7 +162,7 @@ func (a *app) vpnDialog() {
 	server, address, port := qt.NewQComboBox2(), qt.NewQLineEdit2(), qt.NewQSpinBox2()
 	for _, c := range a.prev {
 		for _, d := range c.Devices {
-			if d.SSH && (!v.On() || d.ID == v.Server) {
+			if d.SSH && !d.Local && (!v.On() || d.ID == v.Server) {
 				ids = append(ids, d.ID)
 				server.AddItem(d.Name)
 			}

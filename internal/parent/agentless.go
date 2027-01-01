@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"os/user"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +32,7 @@ type PasswordError struct {
 	DeviceID, Device, Admin string
 	Wrong                   bool // the one given before was refused
 	Leaving                 bool // the PC is being removed: the password is only used for that
+	Local                   bool // it is the PC on which Hearthguard is running
 }
 
 func (e *PasswordError) Error() string {
@@ -99,7 +102,7 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 		h.mu.Unlock()
 	}
 	if wrong || errors.Is(err, remote.ErrPassword) {
-		return &PasswordError{DeviceID: id, Device: d.Name, Admin: d.Admin, Wrong: wrong, Leaving: leaving}
+		return &PasswordError{DeviceID: id, Device: d.Name, Admin: d.Admin, Wrong: wrong, Leaving: leaving, Local: d.Local}
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", d.Name, err)
@@ -146,7 +149,9 @@ func (h *Household) AddSSHDevice(ctx context.Context, host, admin, childID strin
 				return fmt.Errorf(i18n.T("%s is already registered with the Hearthguard service"), o.Name)
 			}
 		}
-		if o := h.device(d.ID); o != nil { // new address, account or group
+		if o := h.device(d.ID); o != nil && o.Local {
+			return fmt.Errorf(i18n.T("%s is the PC on which Hearthguard is running. It is already managed, without SSH."), o.Name)
+		} else if o != nil { // new address, account or group
 			o.Host, o.Admin, o.ChildID, o.Root = host, admin, childID, d.Root
 			return nil
 		}
@@ -160,6 +165,64 @@ func (h *Household) AddSSHDevice(ctx context.Context, host, admin, childID strin
 	h.live[d.ID] = live{status: &st, load: st.Load}
 	h.mu.Unlock()
 	return d.ID, nil
+}
+
+// AddThisPC adds the PC on which Hearthguard is running. Its scripts run directly in the
+// account of the user, who has to be an administrator for everything that needs root.
+func (h *Household) AddThisPC(ctx context.Context, childID string) (string, error) {
+	u, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return "", err
+	}
+	d := Device{Host: host, Admin: u.Username, ChildID: childID, SSH: true, Local: true, LastSeen: h.Now(),
+		Totals: map[string]int{}, Games: map[string]map[string]int{}}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	st, machine, err := h.access(d, false).Probe(ctx)
+	if err != nil {
+		return "", err
+	}
+	if machine == "" {
+		return "", errors.New(i18n.T("device did not report an ID"))
+	}
+	d.ID, d.Name = remote.DeviceID(machine), cleanName(cmp.Or(st.Hostname, host))
+	if err := h.inVPN(d.ID); err != nil { // so far over ssh
+		return "", err
+	}
+	err = h.change(func() error {
+		if h.child(childID) == nil {
+			return ErrNotFound
+		}
+		o := h.device(d.ID)
+		switch {
+		case o == nil:
+			h.d.Devices = append(h.d.Devices, &d)
+		case !o.SSH:
+			return fmt.Errorf(i18n.T("%s is already registered with the Hearthguard service"), o.Name)
+		default:
+			o.Host, o.Admin, o.ChildID, o.Local, o.Root, o.AwaitKey = d.Host, d.Admin, childID, true, false, false
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	h.mu.Lock()
+	h.live[d.ID] = live{status: &st, load: st.Load}
+	h.mu.Unlock()
+	return d.ID, nil
+}
+
+func (h *Household) isLocal(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.refresh()
+	d := h.device(id)
+	return d != nil && d.Local
 }
 
 // probeChild queries the child's PCs without the agent.
@@ -311,8 +374,11 @@ func (h *Household) DropFile(ctx context.Context, id string, o remote.OwnFile) {
 
 // Notice: what else the password is used for ("" = nothing).
 func (e *PasswordError) Notice() string {
-	if e.Leaving {
+	switch {
+	case e.Leaving:
 		return ""
+	case e.Local:
+		return LocalNotice
 	}
 	return PasswordNotice
 }
@@ -320,6 +386,9 @@ func (e *PasswordError) Notice() string {
 // PasswordNotice: what a password is used for besides the action itself; belongs to every
 // question for one.
 var PasswordNotice = i18n.T("With it, Hearthguard stores its SSH key for root there and does not ask again. If root cannot log in there, it allows installing updates and programs without a password instead.")
+
+// LocalNotice is the same for the PC on which Hearthguard is running.
+var LocalNotice = i18n.T("After installing updates or programs with it, this PC does that without a password. Other programs in your account can then start such installations as well.")
 
 // EndPasswords uses the password given with SetPassword to set the PC up so that it does not
 // ask for one again: for nothing, or, if root cannot log in there, for installing.
@@ -334,7 +403,7 @@ func (h *Household) EndPasswords(ctx context.Context, id string) error {
 
 // openRoot stores this PC's key for root, once per password that was entered.
 func (h *Household) openRoot(pc *remote.PC, d Device, password string) error {
-	if d.Root || !d.SSH || password == "" || pc.Shell != nil && pc.RootShell == nil {
+	if d.Root || !d.SSH || d.Local || password == "" || pc.Shell != nil && pc.RootShell == nil {
 		return nil
 	}
 	h.mu.Lock()

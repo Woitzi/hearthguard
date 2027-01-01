@@ -35,6 +35,9 @@ func (a *app) askPassword(e *parent.PasswordError) bool {
 
 // loggedIn: hint for questions about shutting down, naming who is at the screen.
 func (a *app) loggedIn(id string) string {
+	if d, ok := a.thisPC(); ok && d.ID == id {
+		return "\n\n⚠ " + i18n.T("This is the PC you are sitting at. Hearthguard ends with it.")
+	}
 	for _, c := range a.prev {
 		for _, d := range c.Devices {
 			if d.ID == id && d.Err == "" && d.Status != nil && len(d.Status.Users) > 0 {
@@ -43,6 +46,79 @@ func (a *app) loggedIn(id string) string {
 		}
 	}
 	return ""
+}
+
+// withThisPC is the same for all PCs of a group.
+func withThisPC(c parent.ChildView) string {
+	for _, d := range c.Devices {
+		if d.Local {
+			return "\n\n⚠ " + fmt.Sprintf(i18n.T("This includes %s, the PC you are sitting at. Hearthguard ends with it."), d.Name)
+		}
+	}
+	return ""
+}
+
+// thisPC is the entry of the PC on which Hearthguard is running.
+func (a *app) thisPC() (d parent.DeviceView, ok bool) {
+	for _, c := range a.prev {
+		for _, d := range c.Devices {
+			if d.Local {
+				return d, true
+			}
+		}
+	}
+	return d, false
+}
+
+// thisPCRow offers to manage this PC, or opens its page.
+func (a *app) thisPCRow(s *section) {
+	if d, ok := a.thisPC(); ok {
+		id := d.ID
+		s.open("computer", d.Name, i18n.T("Is managed here"), func() { a.openPC(id, secHome) })
+		return
+	}
+	s.action("computer", i18n.T("Manage this PC"), i18n.T("Programs, updates, services and more, without SSH"), func() { a.thisPCDialog("") })
+}
+
+// thisPCDialog adds the PC on which Hearthguard is running; groupID as in connectDialog.
+func (a *app) thisPCDialog(groupID string) {
+	if len(a.prev) == 0 {
+		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("Please add a group first."))
+		return
+	}
+	combo, pass := qt.NewQComboBox2(), qt.NewQLineEdit2()
+	var groups []string
+	for i, c := range a.prev {
+		groups = append(groups, c.ID)
+		combo.AddItem(c.Name)
+		if c.ID == groupID {
+			combo.SetCurrentIndex(i)
+		}
+	}
+	pass.SetEchoMode(qt.QLineEdit__Password)
+	pass.SetPlaceholderText(i18n.T("is not stored"))
+	if !a.form(i18n.T("Manage this PC"), func(f *qt.QFormLayout) {
+		formHint(f, i18n.T("This PC then appears in the list like the others. Hearthguard works directly on it: no SSH is needed, and root gets no key.")+"\n\n"+
+			i18n.T("With your password, updates and programs need none from now on. Other programs in your account can then start such installations as well. You can also leave it empty; Hearthguard then asks when it is needed."))
+		f.AddRow3(i18n.T("Belongs to:"), combo.QWidget)
+		f.AddRow3(i18n.T("Password:"), pass.QWidget)
+	}) {
+		return
+	}
+	group, pw, id := groups[max(combo.CurrentIndex(), 0)], pass.Text(), ""
+	a.start(i18n.T("Manage this PC"), "", actionTime, func(ctx context.Context) (err error) {
+		id, err = a.h.AddThisPC(ctx, group)
+		return err
+	}, func(err error) {
+		if err != nil {
+			return
+		}
+		a.reload()
+		if pw != "" {
+			a.h.SetPassword(id, pw)
+			a.start(i18n.T("Allow access without a password"), "", actionTime, func(ctx context.Context) error { return a.h.EndPasswords(ctx, id) }, func(error) {})
+		}
+	})
 }
 
 // connectDialog adds a PC over SSH; groupID is the suggested group ("" = the first one).

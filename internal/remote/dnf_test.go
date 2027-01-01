@@ -2,6 +2,9 @@ package remote
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -105,5 +108,35 @@ func TestDnfInstallRemove(t *testing.T) {
 	}
 	if strings.Contains(log(), "apt") {
 		t.Error(log())
+	}
+}
+
+func TestDnfUnreadableState(t *testing.T) {
+	pc, _ := local(t, "", map[string]string{"dnf": `case "$*" in *system_state_dir=/*) echo "htop.x86_64 3.4-2.fc45 updates"; exit 100 ;; *) exit 1 ;; esac`})
+	if u, err := on(pc, "dnf").Updates(context.Background()); err != nil || !strings.Contains(u.System, "htop") || strings.Contains(u.Failed, "dnf") {
+		t.Errorf("%+v %v", u, err)
+	}
+	pc, _ = local(t, "", map[string]string{"dnf": "exit 1"})
+	if u, err := on(pc, "dnf").Updates(context.Background()); err != nil || !strings.Contains(u.Failed, "dnf") {
+		t.Errorf("%+v %v", u, err)
+	}
+}
+
+// What dnf writes during the installation has to stay readable, the keys after it not.
+func TestVPNPackagesUmask(t *testing.T) {
+	if _, err := os.Stat("/run/ostree-booted"); err == nil {
+		t.Skip("nothing is installed there")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "dnf"), []byte("#!/bin/sh\numask > "+Quote(dir)+"/seen\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, script, _ := strings.Cut(vpnCommon, "export PATH\n")
+	cmd := exec.Command("/bin/sh", "-c", script+"packages x; umask")
+	cmd.Env = []string{"PATH=" + dir}
+	out, err := cmd.Output()
+	seen, _ := os.ReadFile(filepath.Join(dir, "seen"))
+	if err != nil || strings.TrimSpace(string(seen)) != "0022" || strings.TrimSpace(string(out)) != "0077" {
+		t.Errorf("%q %q %v", seen, out, err)
 	}
 }

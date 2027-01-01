@@ -20,6 +20,7 @@ type groupAction struct {
 	title string
 	what  string // the job it is on every PC (see jobKey), "" = short, no job
 	alone bool   // not while anything else is being installed there
+	power bool   // it ends this PC as well, see withThisPC
 	run   func(ctx context.Context, id string, live func(line string)) (note string, err error)
 	then  func() // when all are done; may be nil
 }
@@ -144,7 +145,11 @@ func (a *app) groupActions(s *section, groupID string) {
 	entry := func(icon, text, question string, act groupAction) {
 		s.action(icon, text, "", func() {
 			c, ok := a.child(groupID)
-			if ok && a.confirm(fmt.Sprintf(question, len(c.Devices), c.Name)) {
+			q := fmt.Sprintf(question, len(c.Devices), c.Name)
+			if act.power {
+				q += withThisPC(c)
+			}
+			if ok && a.confirm(q) {
 				a.runGroup(c.Devices, act)
 			}
 		})
@@ -168,13 +173,13 @@ func (a *app) groupActions(s *section, groupID string) {
 		})
 	})
 	entry("system-reboot", i18n.T("Restart all"), i18n.T("Restart all %d PCs of \"%s\" in 5 minutes? The users are warned."), groupAction{
-		title: i18n.T("Restart all"), alone: true,
+		title: i18n.T("Restart all"), alone: true, power: true,
 		run: func(ctx context.Context, id string, _ func(string)) (string, error) {
 			return i18n.T("restarts in 5 minutes"), a.h.Restart(ctx, id, 5)
 		}})
 	s.action("system-shutdown", i18n.T("Shut down all"), "", func() {
 		c, ok := a.child(groupID)
-		if ok && a.confirm(fmt.Sprintf(i18n.T("Shut down all PCs of \"%s\" in 5 minutes? The users are warned."), c.Name)) {
+		if ok && a.confirm(fmt.Sprintf(i18n.T("Shut down all PCs of \"%s\" in 5 minutes? The users are warned."), c.Name)+withThisPC(c)) {
 			a.doPower(parent.HasService([]parent.ChildView{c}), i18n.T("Shut down all"), func(ctx context.Context) error { return a.h.ShutdownGroup(ctx, groupID, 5) })
 		}
 	})

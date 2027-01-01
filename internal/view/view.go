@@ -129,6 +129,9 @@ func Device(d parent.DeviceView, loc *time.Location) DeviceState {
 	if d.SSH && d.Status != nil && len(d.Status.Users) > 0 && d.Err == "" {
 		s.Line = strings.Join(d.Status.Users, ", ") + i18n.T(" is logged in")
 	}
+	if d.Local {
+		s.Line = i18n.T("This PC") + " · " + s.Line
+	}
 	if d.Status != nil && d.Status.EmergencyOff {
 		s.Warning = i18n.T("EMERGENCY OFF is active – no rules apply on this PC.")
 	} else if strings.HasPrefix(d.Version, "0.5.") || strings.HasPrefix(d.Version, "0.6.") {

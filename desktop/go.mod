@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/Woitzi/hearthguard v0.0.0
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/mappu/miqt v0.15.0
 )
 

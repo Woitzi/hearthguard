@@ -29,7 +29,7 @@ func (p PC) asRootUser() PC {
 // RootWorks: does the key open root's account? The answer is checked exactly, because a key
 // may be tied to a fixed command there (Hearthguard service).
 func (p PC) RootWorks(ctx context.Context) bool {
-	if p.Shell != nil && p.RootShell == nil {
+	if p.Local || p.Shell != nil && p.RootShell == nil {
 		return false
 	}
 	p.Live = nil

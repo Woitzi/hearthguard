@@ -55,6 +55,10 @@ See and use the screen of a PC with as little delay as possible.
 - **Later:** sound, clipboard, rotated monitors.
 - **Limit:** BIOS, boot menu and the password of an encrypted disk need hardware (e.g. JetKVM, PiKVM). Planned: a field per PC that opens its page.
 
+### Managing the main PC itself, appearance **[done 1 Jan]**
+- **Main PC:** the same scripts as for the others, but run directly with `sh` instead of over SSH (internal/remote/local.go). Rejected: SSH to itself, because the key has no passphrase; if root accepted it, every program in the account could become root at once. The entry is not passed on to a second main PC.
+- **Appearance:** automatic, light or dark. Automatic asks the portal of the desktop, because Qt always reports light colors under GNOME.
+
 ### Still open (as of 29 Dec)
 
 **To build**

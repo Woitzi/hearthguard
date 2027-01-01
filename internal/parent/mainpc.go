@@ -150,7 +150,7 @@ func mainPCKey(m *MainPC) string { return m.Key }
 // keyHolders are the PCs that get the key of the other main PC. Call with h.mu held.
 func (h *Household) keyHolders(m *MainPC) (ids []string) {
 	for _, d := range h.d.Devices {
-		if d.SSH && !d.AwaitKey && d.ID != m.Device {
+		if d.SSH && !d.Local && !d.AwaitKey && d.ID != m.Device {
 			ids = append(ids, d.ID)
 		}
 	}
@@ -240,10 +240,12 @@ func knownKeys(ctx context.Context, host string) (keys []string) {
 func (h *Household) HandOverNotes(ctx context.Context) (notes []string) {
 	h.mu.Lock()
 	h.refresh()
-	var service, waiting []string
+	var service, waiting, local []string
 	for _, d := range h.d.Devices {
 		if !d.SSH {
 			service = append(service, d.Name)
+		} else if d.Local {
+			local = append(local, d.Name)
 		} else if d.AwaitKey {
 			waiting = append(waiting, d.Name)
 		}
@@ -279,6 +281,9 @@ func (h *Household) HandOverNotes(ctx context.Context) (notes []string) {
 	}
 	if len(waiting) > 0 {
 		notes = append(notes, fmt.Sprintf(i18n.T("This PC does not get in there yet itself. They are left out: %s"), strings.Join(waiting, ", ")))
+	}
+	if len(local) > 0 {
+		notes = append(notes, fmt.Sprintf(i18n.T("This PC itself is left out. To manage it from there as well, connect it there with a code: %s"), strings.Join(local, ", ")))
 	}
 	return notes
 }
