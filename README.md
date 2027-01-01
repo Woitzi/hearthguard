@@ -18,6 +18,8 @@
   <a href="#warnings">Warnings</a> ·
   <a href="#backup">Backup</a> ·
   <a href="#system-snapshots">Snapshots</a> ·
+  <a href="#remote-screen">Remote screen</a> ·
+  <a href="#services-and-docker">Docker</a> ·
   <a href="#user-accounts">User accounts</a> ·
   <a href="#groups-and-program-profiles">Groups</a> ·
   <a href="CONCEPT.md">Concept and roadmap</a> ·
@@ -42,6 +44,11 @@
     <td width="33%"><img src="docs/store-en.png" alt="Program store of a PC"><br><sub>Install programs remotely</sub></td>
     <td width="33%"><img src="docs/update-en.png" alt="Running update with progress bar and log"><br><sub>Updates with progress and log</sub></td>
   </tr>
+  <tr>
+    <td width="33%"><img src="docs/pc-en.png" alt="Page of a PC with load, programs, services and accounts"><br><sub>Everything about a PC on one page</sub></td>
+    <td width="33%"><img src="docs/docker-en.png" alt="Docker containers of a PC, sorted by project"><br><sub>Control and update Docker containers</sub></td>
+    <td width="33%"><img src="docs/settings-en.png" alt="Settings with main PCs, VPN and appearance"><br><sub>Settings: main PCs, VPN, light or dark</sub></td>
+  </tr>
 </table>
 
 ## What it does
@@ -56,11 +63,14 @@
 | 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS, a Hetzner Storage Box (SFTP), Nextcloud or S3; with status and restore. **Whole PCs** can be brought back onto an empty disk (Debian, Ubuntu); on a rest-server, old backups are deleted every week if you like |
 | 🔗 **Connect with a code** | The other PC shows a code, you enter it – no terminal, no password on the main PC |
 | 📸 **System snapshots** | Keep the system before an update and go back if it goes wrong (btrfs, e.g. Fedora) |
+| ⚙️ **Services and Docker** | See crashed services and restart them, read logs, control containers and update them with Docker Compose |
 | 👤 **User accounts** | Create and lock accounts, set a new password |
-| 🏡 **Home office** | Manage PCs outside your network through a VPN of your own (WireGuard) |
+| 🏡 **Home office** | Manage PCs outside your network through a VPN of your own (WireGuard) or the one of your router |
 | 🖥️ **Remote screen** | See and control the screen of a PC, once the person there agrees |
 | 🏢 **Groups** | Update, back up, restart or shut down all PCs of a group; program profiles say what every PC should have |
 | 🔌 **Remote control** | Shut down or restart now or by timer, open an SSH console |
+| 👑 **Main PCs** | [Manage the main PC itself](#managing-the-main-pc-itself) as well, without SSH; a [second main PC](#a-second-main-pc) takes over everything with a code |
+| 🌗 **Light and dark** | Like the desktop, or set to one of them |
 | 🌍 **English and German** | App and command line |
 
 <p align="center"><img src="docs/how-en.svg" alt="Your main PC manages the other PCs over SSH; they save their backups to your server or NAS and cannot delete them" width="820"></p>

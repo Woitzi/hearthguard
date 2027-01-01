@@ -18,6 +18,8 @@
   <a href="#warnungen">Warnungen</a> ·
   <a href="#sicherung-backup">Sicherung</a> ·
   <a href="#system-snapshots">Snapshots</a> ·
+  <a href="#bildschirm-aus-der-ferne">Bildschirm</a> ·
+  <a href="#dienste-und-docker">Docker</a> ·
   <a href="#benutzerkonten">Benutzerkonten</a> ·
   <a href="#gruppen-und-programmprofile">Gruppen</a> ·
   <a href="KONZEPT.md">Konzept und Fahrplan</a> ·
@@ -42,6 +44,11 @@
     <td width="33%"><img src="docs/store-de.png" alt="Programm-Store eines PCs"><br><sub>Programme aus der Ferne installieren</sub></td>
     <td width="33%"><img src="docs/update-de.png" alt="Laufendes Update mit Fortschrittsbalken und Protokoll"><br><sub>Updates mit Fortschritt und Protokoll</sub></td>
   </tr>
+  <tr>
+    <td width="33%"><img src="docs/pc-de.png" alt="Seite eines PCs mit Auslastung, Programmen, Diensten und Konten"><br><sub>Alles zu einem PC auf einer Seite</sub></td>
+    <td width="33%"><img src="docs/docker-de.png" alt="Docker-Container eines PCs, nach Projekten geordnet"><br><sub>Docker-Container steuern und aktualisieren</sub></td>
+    <td width="33%"><img src="docs/settings-de.png" alt="Einstellungen mit Haupt-PCs, VPN und Darstellung"><br><sub>Einstellungen: Haupt-PCs, VPN, hell oder dunkel</sub></td>
+  </tr>
 </table>
 
 ## Was es kann
@@ -56,11 +63,14 @@
 | 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS, eine Hetzner Storage Box (SFTP), Nextcloud oder S3; mit Status und Wiederherstellen. **Ganze PCs** lassen sich auf eine leere Festplatte zurückspielen (Debian, Ubuntu); auf einem rest-server werden alte Sicherungen auf Wunsch jede Woche gelöscht |
 | 🔗 **Verbinden per Code** | Der andere PC zeigt einen Code, Sie geben ihn ein – ohne Terminal, ohne Passwort am Haupt-PC |
 | 📸 **System-Snapshots** | Das System vor einem Update festhalten und zurückkehren, wenn es schiefgeht (btrfs, z. B. Fedora) |
+| ⚙️ **Dienste und Docker** | Abgestürzte Dienste sehen und neu starten, Protokolle lesen, Container steuern und über Docker Compose aktualisieren |
 | 👤 **Benutzerkonten** | Konten anlegen und sperren, neues Passwort setzen |
-| 🏡 **Homeoffice** | PCs außerhalb Ihres Netzes über ein eigenes VPN (WireGuard) verwalten |
+| 🏡 **Homeoffice** | PCs außerhalb Ihres Netzes über ein eigenes VPN (WireGuard) oder das Ihres Routers verwalten |
 | 🖥️ **Bildschirm** | Den Bildschirm eines PCs sehen und steuern, wenn die Person dort zustimmt |
 | 🏢 **Gruppen** | Alle PCs einer Gruppe aktualisieren, sichern, neu starten oder ausschalten; Programmprofile legen fest, was jeder PC haben soll |
 | 🔌 **Fernsteuerung** | Ausschalten oder neu starten, sofort oder per Timer, SSH-Konsole öffnen |
+| 👑 **Haupt-PCs** | Den [Haupt-PC selbst mitverwalten](#den-haupt-pc-selbst-verwalten), ohne SSH; ein [zweiter Haupt-PC](#ein-zweiter-haupt-pc) übernimmt alles mit einem Code |
+| 🌗 **Hell und dunkel** | Wie der Desktop oder fest eingestellt |
 | 🌍 **Deutsch und Englisch** | App und Kommandozeile |
 
 <p align="center"><img src="docs/how-de.svg" alt="Ihr Haupt-PC verwaltet die anderen PCs über SSH; sie sichern auf Ihren Server oder Ihr NAS und können dort nichts löschen" width="820"></p>

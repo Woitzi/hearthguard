@@ -122,7 +122,7 @@ type Status struct {
 }
 
 // Version of Hearthguard, the app and the agent.
-const Version = "0.12.0"
+const Version = "0.13.0"
 
 // Kinds of PCs, "" = an ordinary one.
 const (
