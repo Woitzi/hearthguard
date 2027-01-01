@@ -3,6 +3,7 @@ package parent
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,7 +52,7 @@ func TestFirstContact(t *testing.T) {
 	if err := setUp(); !errors.As(err, &host) {
 		t.Fatal(err)
 	}
-	if err := EnsureAccess(ctx, "kid", "boss", "secret", ""); !errors.As(err, &host) {
+	if err := EnsureAccess(ctx, "kid", "boss"); !errors.As(err, &host) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(log); err == nil {
@@ -76,7 +77,7 @@ func TestFirstContact(t *testing.T) {
 		t.Errorf("%q", b)
 	}
 	os.Rename(filepath.Join(home, ".ssh/other"), filepath.Join(home, ".ssh/known_hosts"))
-	if err := EnsureAccess(ctx, "kid", "boss", "", ""); err != nil {
+	if err := EnsureAccess(ctx, "kid", "boss"); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(log + ".cmd"); !strings.Contains(string(b), remoteCommand("("+remote.StoreKeyScript(OwnKey())+"\n); true")) { // the other key let it in
@@ -115,5 +116,32 @@ func TestFirstContactLive(t *testing.T) {
 	os.WriteFile(filepath.Join(home, "changed"), nil, 0o600) // the stick was started again
 	if err := connect(); !errors.As(err, &host) {
 		t.Error(err)
+	}
+}
+
+// Hearthguard never wants the password of a new PC: it says how to store the key there.
+func TestEnsureAccessRefused(t *testing.T) {
+	log := fakeSSH(t)
+	script := "#!/bin/sh\necho x >> " + log + "\necho 'boss@kid: Permission denied (publickey,password).' >&2\nexit 255\n"
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ssh, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err = EnsureAccess(t.Context(), "kid", "boss")
+	want, cmdErr := StoreKeyCommand(t.Context(), "kid", "boss")
+	if cmdErr != nil || !strings.HasPrefix(want, "ssh-copy-id -i ") || !strings.HasSuffix(want, "hearthguard_ed25519.pub' 'boss@kid'") {
+		t.Errorf("%q %v", want, cmdErr)
+	}
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("%v", err)
+	}
+	if b, _ := os.ReadFile(log); string(b) != "x\n" {
+		t.Errorf("tried more than once: %q", b)
+	}
+	if _, err := StoreKeyCommand(t.Context(), "-oProxyCommand=x", "boss"); err == nil {
+		t.Error("bad address")
 	}
 }

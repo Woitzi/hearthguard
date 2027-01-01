@@ -90,17 +90,11 @@ chmod +x Hearthguard-x86_64.AppImage
 ./Hearthguard-x86_64.AppImage
 ```
 
-**2. Auf dem PC, den Sie verwalten möchten:** SSH einschalten und die Adresse notieren.
+**2. Auf dem PC, den Sie verwalten möchten:** das kleine Programm [Hearthguard-Pair](https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-Pair-x86_64) ausführbar machen und starten. Es zeigt einen Code.
 
-```sh
-sudo systemctl enable --now sshd    # Debian/Ubuntu: ssh statt sshd
-hostname -I
-```
+**3. In der App:** „Gruppe hinzufügen“, dann „PC per Code verbinden“ und den Code eingeben. Fertig: [So funktioniert das](#pc-per-code-verbinden).
 
-**3. In der App:** „Gruppe hinzufügen“, dann „PC verbinden (SSH)“ – Adresse, Ihr Admin-Konto dort und dessen Passwort
-eintragen. Hearthguard hinterlegt dort den SSH-Schlüssel dieses PCs und meldet sich danach ohne Passwort an.
-
-**Noch einfacher:** Schritt 2 und 3 gehen auch [mit einem Code](#pc-per-code-verbinden), ohne Terminal und ohne Passwort am Haupt-PC.
+**Server ohne Oberfläche?** Dort [den Schlüssel von Hand hinterlegen](#von-hand-per-ssh).
 
 **Und dann?** Ein Klick auf einen PC öffnet seine Seite. [Richten Sie die Sicherung ein](#sicherung-backup), und schauen Sie ab und zu in die [Warnungen](#warnungen).
 
@@ -446,17 +440,15 @@ es gleich beim Verbinden bekommen. Wegen eines Profils wird nie etwas entfernt.
 ## Passwörter und Sicherheit
 
 - **Ansehen braucht kein Passwort:** Übersicht, Auslastung, Programmliste und die Suche nach Updates.
-- **Alles andere auch nicht**, sobald ein PC per Code oder mit seinem Passwort verbunden wurde: Der SSH-Schlüssel genügt ([so funktioniert das](#ohne-passwort-mit-dem-ssh-schlüssel)).
+- **Alles andere auch nicht**, sobald `root` auf dem PC den Schlüssel kennt: Der SSH-Schlüssel genügt ([so funktioniert das](#ohne-passwort-mit-dem-ssh-schlüssel)).
 - **Ihr Haupt-PC ist der Schlüssel:** Wer dort Ihr Konto benutzen kann, kommt auch auf die verwalteten PCs.
 
 ## Ohne Passwort, mit dem SSH-Schlüssel
 
-**Erster Kontakt:** Verbinden Sie einen PC mit seinem Passwort statt per Code, zeigt Hearthguard zuerst den Fingerabdruck seines SSH-Schlüssels.
-Vergleichen Sie ihn mit dem auf jenem PC (der Befehl dafür steht dabei). Erst dann wird das Passwort gesendet, kein anderes Gerät kann es also abfangen.
+Einen PC verbinden Sie [per Code](#pc-per-code-verbinden) oder [von Hand](#von-hand-per-ssh), nie mit einem Passwort in Hearthguard. In beiden Fällen kennen danach das Admin-Konto
+und `root` jenes PCs den SSH-Schlüssel Ihres Haupt-PCs; die Rechte hängen also am Schlüssel, nicht am Admin-Konto. **Das heißt auch:** Wer Ihren Schlüssel hat, hat volle Rechte auf allen verwalteten PCs.
 
-Das Passwort des Admin-Kontos ist je PC einmal nötig, normalerweise beim Verbinden ([per Code](#pc-per-code-verbinden) geben Sie es an jenem PC ein). Damit hinterlegt Hearthguard den
-SSH-Schlüssel Ihres Haupt-PCs auch für `root`; die Rechte hängen also am Schlüssel, nicht am Admin-Konto. Gespeichert wird
-das Passwort nie. **Das heißt auch:** Wer Ihren Schlüssel hat, hat volle Rechte auf allen verwalteten PCs.
+Kennt `root` den Schlüssel noch nicht, fragt Hearthguard bei der ersten Aktion mit Admin-Rechten einmal nach dem Passwort und hinterlegt ihn damit. Gespeichert wird das Passwort nie.
 
 Lässt der SSH-Server eines PCs `root` nicht mit Schlüssel anmelden, erlaubt Hearthguard dort stattdessen per sudo-Regel genau
 ein Hilfsprogramm (`/etc/hearthguard-update`), das nur Updates und Programme aus den eingerichteten Quellen installiert,
@@ -468,31 +460,25 @@ dazu Neustarten und Ausschalten. Alles andere fragt dort weiter nach dem Passwor
 Hearthguard hat einen eigenen SSH-Schlüssel: `~/.ssh/hearthguard_ed25519`. Beim ersten Start fragt die App einmal, ob sie ihn erstellen soll; sonst entsteht er beim ersten Verbinden.
 Ihre anderen Schlüssel bleiben unverändert und werden nicht verteilt. Er hat keine Passphrase, weil Hearthguard auch im Hintergrund arbeitet. Unter *Einstellungen* → *SSH-Schlüssel*:
 
-- **Öffentlichen Schlüssel kopieren:** um ihn von Hand einzutragen, z. B. in der Weboberfläche eines Servers. Danach bei „PC verbinden (SSH)“ das Passwort leer lassen.
+- **Öffentlichen Schlüssel kopieren:** um ihn von Hand einzutragen, z. B. in der Weboberfläche eines Servers.
 - **Schlüssel an PCs verteilen …:** für PCs, die vor dieser Neuerung verbunden wurden. Sie kennen noch Ihren üblichen Schlüssel (z. B. `id_ed25519`); über ihn kommt der neue dorthin.
   Der alte bleibt dort gültig, bis Sie seine Zeile in `~/.ssh/authorized_keys` und `/root/.ssh/authorized_keys` jenes PCs löschen.
 
 Liegen in Ihrem SSH-Agent sechs oder mehr Schlüssel, bietet Hearthguard nur den eigenen, die üblichen und die in `~/.ssh/config` genannten an; sonst könnte der PC die Anmeldung beenden, bevor der richtige an der Reihe ist.
 Nimmt ein PC nur einen Schlüssel aus dem Agent an, tragen Sie ihn dort mit `IdentityFile` ein.
 
-### Mit eigener sudo-Regel
+### Von Hand, per SSH
 
-Wenn Sie in Hearthguard gar kein Passwort eingeben möchten, tragen Sie die Regel selbst ein (Debian, Ubuntu). Es ist dieselbe wie
-bei [Kleeblatt](https://github.com/mordu646/kleeblatt); haben Sie sie dort schon, genügt das. Auf dem PC
-`sudo visudo -f /etc/sudoers.d/hearthguard` ausführen und eintragen, `BENUTZER` ersetzen:
+Für Server und PCs, deren SSH-Server nicht Port 22 benutzt. Im Fenster „PC verbinden (SSH)“ lassen sich beide Befehle kopieren.
 
-```
-BENUTZER ALL=(root) NOPASSWD:SETENV: /usr/bin/apt-get, /usr/bin/systemctl reboot
-```
+1. **Am anderen PC** SSH einschalten: `sudo systemctl enable --now sshd` (Debian, Ubuntu: `ssh`).
+2. **Am Haupt-PC** den Schlüssel beim Admin-Konto hinterlegen: `ssh-copy-id -i ~/.ssh/hearthguard_ed25519.pub BENUTZER@PC`.
+3. **Am anderen PC** den Befehl für `root` eingeben; `hearthguard root-befehl` zeigt ihn am Haupt-PC.
+4. **In Hearthguard** unter „PC verbinden (SSH)“ Adresse und Admin-Konto eintragen.
 
-Den SSH-Schlüssel dort hinterlegen (`ssh-copy-id -i ~/.ssh/hearthguard_ed25519.pub BENUTZER@PC`) und bei „PC verbinden (SSH)“ das Passwort leer lassen. Hearthguard
-erkennt die Regel von selbst. Sie gilt für Updates, das Installieren und Entfernen von Paketen und den sofortigen Neustart.
-Für Ausschalten und Termine („in 15 Minuten“) `, /usr/bin/systemctl poweroff, /usr/sbin/shutdown` anhängen; ist dort noch jemand
-angemeldet, fragen Termine trotzdem nach dem Passwort, damit diese Person gewarnt werden kann. Flatpaks und Snaps
-fragen weiter nach dem Passwort.
+Beim ersten Kontakt zeigt Hearthguard den Fingerabdruck des SSH-Schlüssels jenes PCs. Vergleichen Sie ihn mit dem Original (der Befehl dafür steht dabei).
 
-**Gut zu wissen:** `apt-get` kann jeden Befehl als `root` starten. Wer in dieses Konto kommt, hat also volle Rechte auf dem PC.
-Rückgängig machen: `sudo rm /etc/sudoers.d/hearthguard`.
+Frühere Versionen schlugen stattdessen eine eigene sudo-Regel in `/etc/sudoers.d/hearthguard` vor. Sie funktioniert weiter, ist aber nicht mehr nötig; löschen: `sudo rm /etc/sudoers.d/hearthguard`.
 
 > [!WARNING]
 > **Agent-Versionen 0.5.0 und 0.6.0 nicht verwenden:** Ihre Programmstart-Sperre konnte den Ziel-PC

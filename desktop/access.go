@@ -36,14 +36,14 @@ func rootBlocked() string {
 	return i18n.T("The SSH server of this PC does not let root log in, not even with a key. Hearthguard does not change that by itself. Updates and programs still work without a password if Hearthguard was able to set that up; everything else asks for it once after every start.\n\nTo allow it, set \"PermitRootLogin prohibit-password\" in the settings of the SSH server there: root then gets in with a key, but never with a password.")
 }
 
-// rootDialog offers the ways to store the key for root on a PC.
+// rootDialog shows the command that stores the key for root on a PC.
 func (a *app) rootDialog(id, name string) {
 	command, err := parent.RootCommand(context.Background())
 	if err != nil {
 		qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
 		return
 	}
-	check, password := false, false
+	check := false
 	a.dialog(fmt.Sprintf(i18n.T("Store the key for root on %s"), name), qt.QDialogButtonBox__Close, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
 		dlg.Resize(600, 420)
 		text := func(s string) {
@@ -70,20 +70,10 @@ func (a *app) rootDialog(id, name string) {
 			dlg.Accept()
 		}).QWidget)
 		row.AddStretch()
-		row.AddWidget(button("dialog-password", i18n.T("Enter the password once instead"), "", func() {
-			password = true
-			dlg.Accept()
-		}).QWidget)
 		lay.AddLayout(row.QLayout)
 	})
-	switch {
-	case check:
+	if check {
 		a.checkRoot(id, name)
-	case password:
-		a.start(fmt.Sprintf(i18n.T("Store the key for root on %s"), name), "", actionTime, func(ctx context.Context) error {
-			_, err := a.h.ShareKey(ctx, id)
-			return err
-		}, func(error) { a.reload() })
 	}
 }
 

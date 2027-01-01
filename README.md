@@ -90,17 +90,11 @@ chmod +x Hearthguard-x86_64.AppImage
 ./Hearthguard-x86_64.AppImage
 ```
 
-**2. On the PC you want to manage:** switch on SSH and note the address.
+**2. On the PC you want to manage:** make the small program [Hearthguard-Pair](https://github.com/Woitzi/hearthguard/releases/latest/download/Hearthguard-Pair-x86_64) executable and start it. It shows a code.
 
-```sh
-sudo systemctl enable --now sshd    # Debian/Ubuntu: ssh instead of sshd
-hostname -I
-```
+**3. In the app:** "Add group", then "Connect PC with a code", and enter the code. Done: [how this works](#connect-a-pc-with-a-code).
 
-**3. In the app:** "Add group", then "Connect PC (SSH)" – enter the address, your admin account there and its password.
-Hearthguard stores this PC's SSH key in that account; from then on it logs in without a password.
-
-**Even easier:** steps 2 and 3 also work [with a code](#connect-a-pc-with-a-code), without a terminal and without a password on the main PC.
+**A server without a desktop?** [Store the key there by hand](#by-hand-over-ssh).
 
 **What next?** Click a PC to see its page. [Set up the backup](#backup), and have a look at the [warnings](#warnings) now and then.
 
@@ -445,17 +439,15 @@ get it right when you connect them. Nothing is ever removed because of a profile
 ## Passwords and security
 
 - **Looking needs no password:** overview, load, the program list and the search for updates.
-- **Neither does anything else**, once a PC was connected with a code or its password: the SSH key is enough ([how this works](#no-password-just-the-ssh-key)).
+- **Neither does anything else**, once `root` on that PC knows the key: the SSH key is enough ([how this works](#no-password-just-the-ssh-key)).
 - **Your main PC is the key:** whoever can use your account there can log in to the managed PCs.
 
 ## No password, just the SSH key
 
-**First contact:** if you connect a PC with its password instead of a code, Hearthguard first shows the fingerprint of its SSH key.
-Compare it with the one on that PC (the command for it is shown as well). Only then is the password sent, so no other device can get hold of it.
+You connect a PC [with a code](#connect-a-pc-with-a-code) or [by hand](#by-hand-over-ssh), never with a password in Hearthguard. Either way, the admin account and `root` on that PC
+then know the SSH key of your main PC, so the rights belong to the key, not to the admin account. **This also means:** whoever has your key has full rights on all managed PCs.
 
-The admin account's password is needed once per PC, normally when connecting it ([with a code](#connect-a-pc-with-a-code) you enter it on that PC). With it, Hearthguard stores the SSH key of
-your main PC for `root` as well, so the rights belong to the key, not to the admin account. The password is never saved.
-**This also means:** whoever has your key has full rights on all managed PCs.
+If `root` does not know the key yet, Hearthguard asks for the password once, at the first action that needs admin rights, and stores the key with it. The password is never saved.
 
 If the SSH server of a PC does not let `root` log in with a key, Hearthguard uses a sudo rule there instead that allows exactly
 one helper program (`/etc/hearthguard-update`), which only installs updates and programs from the sources set up there,
@@ -467,31 +459,25 @@ plus restarting and shutting down. Everything else keeps asking for the password
 Hearthguard has an SSH key of its own: `~/.ssh/hearthguard_ed25519`. At the first start, the app asks once whether to create it; otherwise it is made when the first PC is connected.
 Your other keys stay as they are and are not handed out. It has no passphrase, because Hearthguard also works in the background. Under *Settings* → *SSH key*:
 
-- **Copy public key:** to enter it by hand, e.g. in the web interface of a server. Then leave the password empty in "Connect PC (SSH)".
+- **Copy public key:** to enter it by hand, e.g. in the web interface of a server.
 - **Give the key to PCs …:** for PCs that were connected before this was added. They still know your usual key (e.g. `id_ed25519`), which is used to bring the new one there.
   The old one stays valid until you delete its line in `~/.ssh/authorized_keys` and `/root/.ssh/authorized_keys` on that PC.
 
 With six or more keys in your SSH agent, Hearthguard only offers its own key, the usual ones and those named in `~/.ssh/config`; otherwise the PC could end the login before it gets to the right one.
 If a PC only accepts a key from the agent, name it there with `IdentityFile`.
 
-### With your own sudo rule
+### By hand, over SSH
 
-If you would rather not enter a password in Hearthguard at all, add the rule yourself (Debian, Ubuntu). It is the same one that
-[Kleeblatt](https://github.com/mordu646/kleeblatt) uses; if you already have it there, that one is enough. On the PC, run
-`sudo visudo -f /etc/sudoers.d/hearthguard` and add, replacing `USER`:
+For servers and for PCs whose SSH server does not use port 22. The window "Connect PC (SSH)" copies both commands for you.
 
-```
-USER ALL=(root) NOPASSWD:SETENV: /usr/bin/apt-get, /usr/bin/systemctl reboot
-```
+1. **On the other PC,** switch on SSH: `sudo systemctl enable --now sshd` (Debian, Ubuntu: `ssh`).
+2. **On the main PC,** store the key for the admin account: `ssh-copy-id -i ~/.ssh/hearthguard_ed25519.pub USER@PC`.
+3. **On the other PC,** enter the command for `root`; `hearthguard root-command` shows it on the main PC.
+4. **In Hearthguard,** enter the address and the admin account under "Connect PC (SSH)".
 
-Store your SSH key there (`ssh-copy-id -i ~/.ssh/hearthguard_ed25519.pub USER@PC`) and leave the password empty in "Connect PC (SSH)". Hearthguard notices the
-rule by itself. It covers updates, installing and removing packages, and restarting right away. For shutting down and
-for appointments ("in 15 minutes"), append `, /usr/bin/systemctl poweroff, /usr/sbin/shutdown`; if somebody else is logged in, appointments
-still ask for the password, so that person can be warned. Flatpaks and Snaps still ask for
-the password.
+At the first contact, Hearthguard shows the fingerprint of that PC's SSH key. Compare it with the original (the command for it is shown as well).
 
-**Good to know:** `apt-get` can run any command as `root`. Whoever gets into this account therefore has full rights on that PC.
-To undo it: `sudo rm /etc/sudoers.d/hearthguard`.
+Earlier versions suggested a sudo rule of your own in `/etc/sudoers.d/hearthguard` instead. It still works, but is not needed any more; to delete it: `sudo rm /etc/sudoers.d/hearthguard`.
 
 > [!WARNING]
 > **Do not use agent versions 0.5.0 and 0.6.0:** their program-start lock could freeze the managed PC

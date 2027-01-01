@@ -3,15 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
-	"html"
-	"os"
 	"strings"
 
 	qt "github.com/mappu/miqt/qt6"
 
 	"github.com/Woitzi/hearthguard/internal/i18n"
 	"github.com/Woitzi/hearthguard/internal/parent"
-	"github.com/Woitzi/hearthguard/internal/remote"
 )
 
 // Dialogs for managing PCs over SSH only.
@@ -121,18 +118,22 @@ func (a *app) thisPCDialog(groupID string) {
 	})
 }
 
-// connectDialog adds a PC over SSH; groupID is the suggested group ("" = the first one).
+// connectDialog adds a PC over SSH that accepts the key of Hearthguard; groupID is the suggested
+// group ("" = the first one).
 func (a *app) connectDialog(groupID string) {
 	children := a.prev
 	if len(children) == 0 {
 		qt.QMessageBox_Information(a.win.QWidget, title, i18n.T("Please add a group first."))
 		return
 	}
-	host, admin, pass := qt.NewQLineEdit2(), qt.NewQLineEdit2(), qt.NewQLineEdit2()
+	rootCommand, err := parent.RootCommand(context.Background())
+	if err != nil {
+		qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))
+		return
+	}
+	host, admin := qt.NewQLineEdit2(), qt.NewQLineEdit2()
 	host.SetPlaceholderText(i18n.T("Host name or IP, e.g. 192.168.1.50"))
 	admin.SetPlaceholderText(i18n.T("Your account on the managed PC (with sudo rights)"))
-	pass.SetEchoMode(qt.QLineEdit__Password)
-	pass.SetPlaceholderText(i18n.T("is not stored"))
 	combo := qt.NewQComboBox2()
 	for i, c := range children {
 		combo.AddItem(c.Name)
@@ -140,42 +141,33 @@ func (a *app) connectDialog(groupID string) {
 			combo.SetCurrentIndex(i)
 		}
 	}
+	copyText := func(text string) {
+		qt.QGuiApplication_Clipboard().SetText(text)
+		a.status(i18n.T("Copied ✓"), 5000)
+	}
 	if !a.form(i18n.T("Connect PC (SSH)"), func(f *qt.QFormLayout) {
-		hint := qt.NewQLabel3(i18n.T("Hearthguard stores this PC's key in the admin account there and, with the password, for root as well: then nothing needs a password any more. No service is installed. SSH must be enabled – run this once in a terminal there:<br>") +
-			"<code>sudo systemctl enable --now sshd</code>")
-		hint.SetWordWrap(true)
-		f.AddRowWithWidget(hint.QWidget)
+		formHint(f, i18n.T("For PCs that cannot show a code, e.g. servers. Store the key of Hearthguard there first, then no password has to be entered here. SSH has to be enabled on that PC: \"sudo systemctl enable --now sshd\" (Debian, Ubuntu: ssh)."))
 		f.AddRow3(i18n.T("Address:"), host.QWidget)
 		f.AddRow3(i18n.T("Admin account:"), admin.QWidget)
-		f.AddRow3(i18n.T("Password:"), pass.QWidget)
 		f.AddRow3(i18n.T("Belongs to:"), combo.QWidget)
-		rule := qt.NewQLabel2()
-		rule.SetWordWrap(true)
-		rule.SetTextFormat(qt.RichText)
-		rule.SetTextInteractionFlags(qt.TextSelectableByMouse)
-		show := func(name string) {
-			if name == "" {
-				name = "USER"
+		formHint(f, i18n.T("1. For the admin account: enter this command in a terminal on this PC."))
+		f.AddRowWithWidget(button("edit-copy", i18n.T("Copy command for the admin account"), "", func() {
+			command, err := parent.StoreKeyCommand(context.Background(), host.Text(), admin.Text())
+			if err != nil {
+				qt.QMessageBox_Warning(qt.QApplication_ActiveWindow(), title, plain(err.Error()))
+				return
 			}
-			rule.SetText(i18n.T("Or without ever entering the password here (Debian, Ubuntu): leave it empty, run <code>sudo visudo -f /etc/sudoers.d/hearthguard</code> there and add this line. The PC must already accept this PC's SSH key. Note: with it, every program in that account can get full root rights.") +
-				"<br><code>" + html.EscapeString(remote.SudoRule(name)) + "</code>")
-		}
-		show(admin.Text())
-		admin.OnTextChanged(show)
-		f.AddRowWithWidget(rule.QWidget)
-		if a.h.ScreenTime {
-			note := qt.NewQLabel3(i18n.T("Screen time and warnings need the Hearthguard service instead: \"Set up PC\"."))
-			note.SetWordWrap(true)
-			f.AddRowWithWidget(note.QWidget)
-		}
+			copyText(command)
+		}).QWidget)
+		formHint(f, i18n.T("2. For root: enter this command in a terminal on the other PC. Then nothing there needs a password any more."))
+		f.AddRowWithWidget(button("edit-copy", i18n.T("Copy command for root"), "", func() { copyText(rootCommand) }).QWidget)
 	}) {
 		return
 	}
-	askpass, _ := os.Executable()
-	ho, ad, pw, group := host.Text(), admin.Text(), pass.Text(), children[max(combo.CurrentIndex(), 0)].ID
+	ho, ad, group := strings.TrimSpace(host.Text()), strings.TrimSpace(admin.Text()), children[max(combo.CurrentIndex(), 0)].ID
 	var id string
 	a.start(i18n.T("Connect PC (SSH)"), "", actionTime, func(ctx context.Context) (err error) {
-		if err = parent.EnsureAccess(ctx, ho, ad, pw, askpass); err == nil {
+		if err = parent.EnsureAccess(ctx, ho, ad); err == nil {
 			id, err = a.h.AddSSHDevice(ctx, ho, ad, group)
 		}
 		return err
@@ -183,18 +175,9 @@ func (a *app) connectDialog(groupID string) {
 		if err != nil {
 			return
 		}
-		if pw == "" { // the first installation asks for it
-			a.offerProfile(id)
-			return
+		if a.h.RootAccess(id) != parent.RootOpen {
+			a.rootDialog(id, ho)
 		}
-		// on its own: the PC is connected, whatever comes of this
-		a.h.SetPassword(id, pw)
-		a.start(i18n.T("Allow access without a password"), "", actionTime, func(ctx context.Context) error { return a.h.EndPasswords(ctx, id) },
-			func(err error) {
-				if err == nil && a.h.RootAccess(id) == parent.RootBlocked {
-					qt.QMessageBox_Information(a.win.QWidget, title, plain(rootBlocked()))
-				}
-				a.offerProfile(id)
-			})
+		a.offerProfile(id)
 	})
 }

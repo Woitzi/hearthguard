@@ -398,14 +398,18 @@ func run(cmdline []string) error {
 		if s, err := a.at(3); err == nil {
 			admin = s
 		}
-		if err := confirmHost(ctx, func() error { return parent.EnsureAccess(ctx, host, admin, "", "") }); err != nil {
-			if errors.As(err, new(*parent.HostKeyError)) {
-				return err
-			}
-			return fmt.Errorf(i18n.T("%w\nStore the key there once: ssh-copy-id -i %s %s@%s"), err, remote.KeyFile()+".pub", admin, host)
+		if err := confirmHost(ctx, func() error { return parent.EnsureAccess(ctx, host, admin) }); err != nil {
+			return err
 		}
-		_, err = h.AddSSHDevice(ctx, host, admin, id)
-		return err
+		if id, err = h.AddSSHDevice(ctx, host, admin, id); err != nil || h.RootAccess(id) == parent.RootOpen {
+			return err
+		}
+		command, err := parent.RootCommand(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf(i18n.T("Connected. Root there does not know the key yet: enter this command once on that PC, then nothing there needs a password any more.\n\n%s\n"), command)
+		return nil
 	case "pair":
 		id, err := child(1)
 		if err != nil {

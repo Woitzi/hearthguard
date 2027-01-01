@@ -477,15 +477,35 @@ func checkTarget(host, admin string) error {
 	return nil
 }
 
-// EnsureAccess makes sure that the admin account accepts a key of this PC, like ssh-copy-id:
-// if Hearthguard has no key yet, one is created; if none is accepted yet, it is stored there
-// using the password (askPass: see AskPassMain). At the first contact it returns a
-// HostKeyError.
-func EnsureAccess(ctx context.Context, host, admin, password, askPass string) error {
-	return ensureAccess(ctx, host, admin, password, askPass, pinHost)
+// StoreKeyCommand is what to enter on this PC so that the admin account there accepts its key.
+func StoreKeyCommand(ctx context.Context, host, admin string) (string, error) {
+	host, admin = strings.TrimSpace(host), strings.TrimSpace(admin)
+	if err := checkTarget(host, admin); err != nil {
+		return "", err
+	}
+	if _, err := CreateKey(ctx); err != nil {
+		return "", err
+	}
+	return "ssh-copy-id -i " + remote.Quote(remote.KeyFile()+".pub") + " " + remote.Quote(admin+"@"+host), nil
 }
 
-// save stores the key of an unknown host once it is confirmed, options are more arguments for ssh.
+// EnsureAccess makes sure that the admin account accepts the key of Hearthguard. Another key
+// of this PC that opens it is enough to store it there; a password is never asked for. At the
+// first contact it returns a HostKeyError.
+func EnsureAccess(ctx context.Context, host, admin string) error {
+	err := ensureAccess(ctx, host, admin, "", "", pinHost)
+	if refused := remote.ConnectError(""); errors.As(err, &refused) {
+		command, err := StoreKeyCommand(ctx, host, admin)
+		if err != nil {
+			return err
+		}
+		return remote.ConnectError(fmt.Sprintf(i18n.T("The account %s on %s does not accept this PC's key. Is that the right account there? If so, store the key with this command in a terminal on this PC:\n\n%s"), admin, host, command))
+	}
+	return err
+}
+
+// ensureAccess does that, if need be with the password (askPass: see AskPassMain). save
+// stores the key of an unknown host once it is confirmed, options are more arguments for ssh.
 func ensureAccess(ctx context.Context, host, admin, password, askPass string, save func(ctx context.Context, host, name, key string) error, options ...string) error {
 	host, admin = strings.TrimSpace(host), strings.TrimSpace(admin)
 	if err := checkTarget(host, admin); err != nil {
