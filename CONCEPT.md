@@ -49,7 +49,7 @@ Two pages per PC. Services come from systemd; those that would lock us out (SSH,
 
 ### Remote screen (KVM) **[done 29 Dec]**
 See and use the screen of a PC with as little delay as possible.
-- **Fixed rules:** only when the person at the PC agrees, and with a visible bar as long as it lasts; no bar, no picture. Exception per PC, off by default: without asking as long as nobody is logged in; whoever logs in is asked.
+- **Fixed rules:** only when the person at the PC agrees, and with a visible bar as long as it lasts; no bar, no picture. Exception per PC, off by default: without asking as long as nobody is logged in; whoever logs in is asked, unless the login came from the main PC itself (Enter or a click from there at most 15 s before the session appeared); the bar is shown even then.
 - **How:** `hearthguard-screen` (Go) runs there as root only during the connection, started over SSH. It asks, shows the bar (X11/Xwayland, plus a notification), checks every second who is logged in and creates a virtual keyboard and mouse (uinput). `hearthguard-video` (C) reads the picture from DRM/KMS, has the graphics card convert it (EGL) and compresses it with x264; at most three pictures are on their way, so nothing queues up on slow lines. The main PC decodes with FFmpeg into shared memory.
 - **Measured:** 2560×1440 on AMD and NVIDIA about 4 ms for reading and compressing; key to picture about 40 ms in a virtual machine.
 - **Later:** sound, clipboard, rotated monitors.

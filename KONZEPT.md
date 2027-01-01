@@ -50,7 +50,7 @@ Zwei Seiten je PC. Die Dienste kommen von systemd; was uns aussperren würde (SS
 
 ### Bildschirm aus der Ferne (KVM) **[fertig 29.12.]**
 Den Bildschirm eines PCs sehen und bedienen, mit so wenig Verzögerung wie möglich.
-- **Feste Regeln:** nur wenn die Person am PC zustimmt, und mit sichtbarer Leiste, solange es dauert; ohne Leiste kein Bild. Ausnahme je PC, ab Werk aus: ohne Frage, solange niemand angemeldet ist; wer sich anmeldet, wird gefragt.
+- **Feste Regeln:** nur wenn die Person am PC zustimmt, und mit sichtbarer Leiste, solange es dauert; ohne Leiste kein Bild. Ausnahme je PC, ab Werk aus: ohne Frage, solange niemand angemeldet ist; wer sich anmeldet, wird gefragt, außer die Anmeldung kam vom Haupt-PC selbst (Enter oder Klick von dort höchstens 15 s, bevor die Sitzung da war); die Leiste erscheint auch dann.
 - **Aufbau:** `hearthguard-screen` (Go) läuft dort als root nur während der Verbindung, gestartet über SSH. Es fragt, zeigt die Leiste (X11/Xwayland, dazu eine Benachrichtigung), prüft jede Sekunde, wer angemeldet ist, und legt eine virtuelle Tastatur und Maus an (uinput). `hearthguard-video` (C) liest das Bild über DRM/KMS, lässt es die Grafikkarte umrechnen (EGL) und komprimiert es mit x264; höchstens drei Bilder sind unterwegs, damit sich auf langsamen Leitungen nichts staut. Der Haupt-PC entpackt mit FFmpeg in gemeinsamen Speicher.
 - **Gemessen:** 2560×1440 auf AMD und NVIDIA rund 4 ms für Lesen und Komprimieren; Taste bis Bild rund 40 ms in einer virtuellen Maschine.
 - **Später:** Ton, Zwischenablage, gedrehte Monitore.

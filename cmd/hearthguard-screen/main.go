@@ -137,6 +137,7 @@ type host struct {
 	monitors []screen.Monitor
 	chosen   int
 	places   []place
+	entered  time.Time // the main PC last pressed Enter or a mouse button
 }
 
 func (h *host) send(kind byte, data []byte) {
@@ -186,6 +187,7 @@ const (
 	answerTime = time.Minute      // for the question
 	aliveTime  = 10 * time.Second // without a sign of the main PC the connection is over
 	loginTime  = 40 * time.Second // a desktop that has just started may take this long to show a window
+	enterTime  = 15 * time.Second // from Enter on the login screen until the session is there
 )
 
 func (h *host) run(ctx context.Context, in, pictures io.Reader, videoEnd func() string) {
@@ -257,6 +259,7 @@ type decision struct {
 // watch asks whoever is at the PC, again if that changes, and ends when they do not want it.
 func (h *host) watch(ctx context.Context) {
 	who, first := "", true
+	empty, own := false, "" // nobody was logged in; the session the main PC has logged in to itself
 	var bar window
 	closeBar := func() {
 		if bar != nil {
@@ -302,6 +305,10 @@ func (h *host) watch(ctx context.Context) {
 		}
 		if first || now != who {
 			first, who = false, now
+			if empty && len(people) == 1 && h.justEntered() {
+				own = people[0].session
+			}
+			empty = len(people) == 0
 			h.allow(false)
 			forget()
 			closeBar()
@@ -317,17 +324,25 @@ func (h *host) watch(ctx context.Context) {
 				}
 				h.record("nobody is logged in, screen shared with " + h.from)
 				h.state(screen.Unattended)
+			case active == 0 && len(people) == 1 && people[0].session == own && h.justEntered():
+				who = "" // the login screen is still in front: look again
+				h.state(screen.Starting)
 			case active != 1 || !p.desktop: // several: each has a seat of their own, and all monitors can be seen
 				h.state(screen.Unreachable)
 				return
 			default:
-				h.state(screen.Asking)
+				decide, state := h.question, screen.Asking
+				if p.session == own { // whoever would be asked is the one at the main PC
+					decide, state = h.ownLogin, screen.Starting
+					h.record("logged in from there, not asked: " + h.from)
+				}
+				h.state(state)
 				askCtx, stop := context.WithCancel(ctx)
 				stopAsking = stop
 				c := make(chan decision, 1)
 				decided = c
 				go func() {
-					c <- h.question(askCtx, p)
+					c <- decide(askCtx, p)
 				}()
 			}
 		}
@@ -340,7 +355,9 @@ func (h *host) watch(ctx context.Context) {
 				h.fail(d.err.Error())
 				return
 			}
-			h.record(d.state + " by " + p.name + ": " + h.from)
+			if p.session != own { // nobody was asked there, that is already in the log
+				h.record(d.state + " by " + p.name + ": " + h.from)
+			}
 			if d.state != screen.Allowed {
 				h.state(d.state)
 				return
@@ -364,17 +381,45 @@ func (h *host) watch(ctx context.Context) {
 	}
 }
 
-func (h *host) question(ctx context.Context, p person) (d decision) {
-	text := fmt.Sprintf(i18n.T("“%s” would like to see and control your screen."), h.from) + "\n" +
-		i18n.T("Everything on it can be seen, also open messages. You can end it at any time with the bar at the top of the screen.")
-	w, err := h.sys.ask(p, text)
-	for until := time.Now().Add(loginTime); err != nil && time.Now().Before(until); w, err = h.sys.ask(p, text) {
+// justEntered: did the main PC confirm something just now, like a password on the login screen?
+// Somebody at the PC could log in at the same moment; they still get the bar and can end it.
+func (h *host) justEntered() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return time.Since(h.entered) < enterTime
+}
+
+// patiently opens a window on a desktop that may still be starting.
+func patiently(ctx context.Context, open func() (window, error)) (window, error) {
+	w, err := open()
+	for until := time.Now().Add(loginTime); err != nil && time.Now().Before(until); w, err = open() {
 		select {
 		case <-ctx.Done():
-			return d
+			return nil, ctx.Err()
 		case <-time.After(2 * time.Second):
 		}
 	}
+	return w, err
+}
+
+func (h *host) bar(p person) (window, error) {
+	return h.sys.notice(p, fmt.Sprintf(i18n.T("“%s” sees and controls this screen"), h.from), func(l []place) {
+		h.mu.Lock()
+		h.places = l
+		h.mu.Unlock()
+	})
+}
+
+// ownLogin needs no answer, but the bar like everybody else.
+func (h *host) ownLogin(ctx context.Context, p person) decision {
+	bar, err := patiently(ctx, func() (window, error) { return h.bar(p) })
+	return decision{state: screen.Allowed, bar: bar, err: err}
+}
+
+func (h *host) question(ctx context.Context, p person) (d decision) {
+	text := fmt.Sprintf(i18n.T("“%s” would like to see and control your screen."), h.from) + "\n" +
+		i18n.T("Everything on it can be seen, also open messages. You can end it at any time with the bar at the top of the screen.")
+	w, err := patiently(ctx, func() (window, error) { return h.sys.ask(p, text) })
 	if err != nil {
 		return decision{err: fmt.Errorf("%s %w", i18n.T("The question cannot be shown on the screen there."), err)}
 	}
@@ -398,11 +443,7 @@ func (h *host) question(ctx context.Context, p person) (d decision) {
 			return decision{state: screen.Declined}
 		}
 	}
-	bar, err := h.sys.notice(p, fmt.Sprintf(i18n.T("“%s” sees and controls this screen"), h.from), func(l []place) {
-		h.mu.Lock()
-		h.places = l
-		h.mu.Unlock()
-	})
+	bar, err := h.bar(p)
 	return decision{state: screen.Allowed, bar: bar, err: err}
 }
 
@@ -420,9 +461,15 @@ func (h *host) command(kind byte, d []byte) {
 		h.tell("key")
 	case !h.allowed:
 	case kind == screen.Key && len(d) == 3 && u16(0) > 0 && u16(0) < firstButton:
+		if d[2]&1 == 1 && (u16(0) == keyEnter || u16(0) == keyPadEnter) {
+			h.entered = time.Now()
+		}
 		h.dev.event(evKey, u16(0), int32(d[2]&1))
 		h.dev.sync()
 	case kind == screen.Button && len(d) == 3 && u16(0) >= firstButton && u16(0) < firstButton+buttons:
+		if d[2]&1 == 1 {
+			h.entered = time.Now()
+		}
 		h.dev.event(evKey, u16(0), int32(d[2]&1))
 		h.dev.sync()
 	case kind == screen.Move && len(d) == 4:

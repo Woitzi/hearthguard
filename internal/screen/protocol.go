@@ -35,6 +35,7 @@ const (
 	Asking      = "asking"      // the person there is being asked
 	Allowed     = "allowed"     // the person agreed
 	Unattended  = "unattended"  // nobody is logged in, and that is allowed for this PC
+	Starting    = "starting"    // the main PC has logged in itself: no question, only the bar is still missing
 	Declined    = "declined"    // the person said no; the end
 	NoAnswer    = "no-answer"   // nobody answered; the end
 	Ended       = "ended"       // the person ended it; the end

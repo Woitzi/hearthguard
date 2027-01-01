@@ -609,7 +609,7 @@ func (a *app) settingsTab(d parent.DeviceView, c parent.ChildView) *qt.QWidget {
 
 	lay.AddSpacing(14)
 	if d.SSH {
-		s := newSection(lay, "", i18n.T("The person at the PC has to agree every time before you see the screen. If nobody is logged in, nobody can agree; with this exception you still get in then, for example to log in. As soon as somebody logs in, they are asked."))
+		s := newSection(lay, "", i18n.T("The person at the PC has to agree every time before you see the screen. If nobody is logged in, nobody can agree; with this exception you still get in then, for example to log in. If you log in there yourself this way, nobody is asked. If somebody else logs in, they are."))
 		s.toggle("video-display", i18n.T("Open the screen without asking while nobody is logged in"), "", d.ScreenUnattended, func(on bool) bool {
 			if err := a.h.SetScreenUnattended(d.ID, on); err != nil {
 				qt.QMessageBox_Warning(a.win.QWidget, title, plain(err.Error()))

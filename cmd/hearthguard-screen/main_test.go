@@ -249,6 +249,79 @@ func TestNobody(t *testing.T) {
 	s.ends()
 }
 
+// Whoever logs in through the open screen is the one at the main PC: asking would be pointless.
+func TestOwnLogin(t *testing.T) {
+	login := func(s *session, kind byte, data []byte, p person) {
+		screen.Write(s.in, kind, data)
+		screen.Write(s.in, screen.Refresh, nil) // read after the input is done
+		s.f.mu.Lock()
+		s.f.there = []person{p}
+		s.f.mu.Unlock()
+	}
+	for _, in := range []struct {
+		kind byte
+		data []byte
+	}{{screen.Key, []byte{0, keyEnter, 1}}, {screen.Key, []byte{0, keyPadEnter, 1}}, {screen.Button, []byte{1, 0x10, 1}}} {
+		f := &fake{}
+		s := start(t, f, true)
+		s.want(screen.Unattended)
+		login(s, in.kind, in.data, anna)
+		s.want(screen.Starting)
+		s.want(screen.Allowed)
+		s.open(true)
+		f.mu.Lock()
+		if f.bars != 1 {
+			t.Error("no bar")
+		}
+		// somebody else is in front now: that is not the login from here
+		away := anna
+		away.active = false
+		f.there = []person{away, {session: "5", name: "ben", uid: 1001, active: true, desktop: true}}
+		f.mu.Unlock()
+		s.want(screen.Asking)
+		s.open(false)
+		// back in the own session
+		f.mu.Lock()
+		f.there = []person{anna}
+		f.mu.Unlock()
+		s.want(screen.Starting)
+		s.want(screen.Allowed)
+		f.end <- struct{}{}
+		s.want(screen.Ended)
+		s.ends()
+	}
+
+	// the login screen may still be in front for a moment
+	late := anna
+	late.active = false
+	f := &fake{}
+	s := start(t, f, true)
+	s.want(screen.Unattended)
+	login(s, screen.Key, []byte{0, keyEnter, 1}, late)
+	s.want(screen.Starting)
+	s.open(false)
+	f.mu.Lock()
+	f.there = []person{anna}
+	f.mu.Unlock()
+	for got := screen.Starting; got != screen.Allowed; {
+		if got = <-s.got; got != screen.Starting && got != screen.Allowed {
+			t.Fatal(got)
+		}
+	}
+	s.open(true)
+
+	// moving the mouse or letting go of a key logs nobody in
+	for _, in := range []struct {
+		kind byte
+		data []byte
+	}{{screen.Move, []byte{0, 1, 0, 1}}, {screen.Key, []byte{0, keyEnter, 0}}} {
+		s := start(t, &fake{}, true)
+		s.want(screen.Unattended)
+		login(s, in.kind, in.data, anna)
+		s.want(screen.Asking)
+	}
+}
+
 func TestSessions(t *testing.T) {
 	out := func(class, seat, typ, state string) string {
 		return "Name=anna\nUser=1000\nSeat=" + seat + "\nClass=" + class + "\nType=" + typ + "\nState=" + state + "\nActive=yes\nDisplay=:0\n"

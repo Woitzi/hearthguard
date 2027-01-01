@@ -151,6 +151,7 @@ var final = map[string]bool{}
 
 var stateTexts = map[string]string{
 	screen.Asking:      i18n.T("The person at the PC is being asked for permission …"),
+	screen.Starting:    i18n.T("Logged in. The screen comes back as soon as the desktop there has started …"),
 	screen.Declined:    i18n.T("The person at the PC has declined."),
 	screen.NoAnswer:    i18n.T("Nobody at the PC has answered the question. Perhaps nobody is there, or the screen is locked."),
 	screen.Ended:       i18n.T("The person at the PC has ended the connection."),

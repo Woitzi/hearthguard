@@ -221,6 +221,7 @@ const (
 	wheelHiRes, hWheelHiRes    = 11, 12 // the same in 1/120 notches
 	firstButton, buttons       = 0x110, 5
 	lastKey                    = 248
+	keyEnter, keyPadEnter      = 28, 96
 
 	uiSetEvBit, uiSetKeyBit, uiSetRelBit, uiSetAbsBit = 0x40045564, 0x40045565, 0x40045566, 0x40045567
 	uiDevCreate, uiDevDestroy                         = 0x5501, 0x5502
