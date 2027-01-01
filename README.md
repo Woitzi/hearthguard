@@ -62,6 +62,7 @@
 | ⚠️ **Warnings** | Storage almost full, security updates waiting, restart overdue, service crashed, backup missing, PC not seen for long |
 | 💾 **Backup** | Every PC saves its home folders daily, encrypted, to your own server or NAS, a Hetzner Storage Box (SFTP), Nextcloud or S3; with status and restore. **Whole PCs** can be brought back onto an empty disk (Debian, Ubuntu); on a rest-server, old backups are deleted every week if you like |
 | 🔗 **Connect with a code** | The other PC shows a code, you enter it – no terminal, no password on the main PC |
+| 🔑 **Access without a password** | An [SSH key](#no-password-just-the-ssh-key) of its own instead of passwords; the settings show on which PC it is still missing |
 | 📸 **System snapshots** | Keep the system before an update and go back if it goes wrong (btrfs, e.g. Fedora) |
 | ⚙️ **Services and Docker** | See crashed services and restart them, read logs, control containers and update them with Docker Compose |
 | 👤 **User accounts** | Create and lock accounts, set a new password |
@@ -101,7 +102,7 @@ chmod +x Hearthguard-x86_64.AppImage
 ## Connect a PC with a code
 
 1. **On the PC you want to manage,** start the small program `Hearthguard-Pair-x86_64` (about 7 MB, make it executable first) and choose "Continue".
-   After your admin password it shows a code such as `ABCD-EFGH`. The AppImage can do the same: "Let this PC be managed", on the start page or in the settings.
+   After your admin password it shows a code such as `ABCD-EFGH`. The AppImage can do the same: "Let this PC be managed", on the start page or under *Settings* → *This PC and main PCs*.
 2. **On your main PC,** choose "Connect PC with a code" in the group and enter it. Hearthguard looks for the other PC in your network by itself;
    if it does not find it, enter the address below the code as well.
 
@@ -138,8 +139,8 @@ On the command line: `hearthguard show-code` there and `hearthguard pair GROUP C
 
 A new main PC can take over everything from the current one and go on right away.
 
-1. **On the new main PC,** choose "Take over from another main PC", on the empty start page or in the settings. It shows a code.
-2. **On the current main PC,** switch on "Second main PC" in the settings and enter the code. Both PCs have to be in the same network.
+1. **On the new main PC,** choose "Take over from another main PC", on the empty start page or under *Settings* → *This PC and main PCs*. It shows a code.
+2. **On the current main PC,** switch on "Second main PC" under *Settings* → *This PC and main PCs* and enter the code. Both PCs have to be in the same network.
 
 **What is transferred:** groups, PCs, program profiles, VPN, the backup destinations with their logins and keys, the SSH host keys of the PCs and
 the usage histories. The current main PC then stores the public key of the new one on all PCs. PCs that are off follow as soon as they answer
@@ -173,7 +174,7 @@ Once an hour Hearthguard checks every PC and shows what needs your attention:
 | PC not seen | no answer for two weeks, on at least five days on which Hearthguard was running |
 
 You are notified of every warning only once. "Ignore" hides it until the problem is solved. **Checks only happen while Hearthguard is
-running** on your main PC; switch on "Start at login" in the settings for that.
+running** on your main PC; switch on "Start at login" under *Settings* → *General* for that.
 
 ## Backup
 

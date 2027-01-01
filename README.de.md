@@ -62,6 +62,7 @@
 | ⚠️ **Warnungen** | Speicherplatz fast voll, Sicherheitsupdates offen, Neustart überfällig, Dienst abgestürzt, Sicherung fehlt, PC lange nicht gesehen |
 | 💾 **Sicherung (Backup)** | Jeder PC sichert täglich seine Benutzerordner, verschlüsselt, auf Ihren eigenen Server oder Ihr NAS, eine Hetzner Storage Box (SFTP), Nextcloud oder S3; mit Status und Wiederherstellen. **Ganze PCs** lassen sich auf eine leere Festplatte zurückspielen (Debian, Ubuntu); auf einem rest-server werden alte Sicherungen auf Wunsch jede Woche gelöscht |
 | 🔗 **Verbinden per Code** | Der andere PC zeigt einen Code, Sie geben ihn ein – ohne Terminal, ohne Passwort am Haupt-PC |
+| 🔑 **Zugang ohne Passwort** | Ein eigener [SSH-Schlüssel](#ohne-passwort-mit-dem-ssh-schlüssel) statt Passwörtern; die Einstellungen zeigen, auf welchem PC er noch fehlt |
 | 📸 **System-Snapshots** | Das System vor einem Update festhalten und zurückkehren, wenn es schiefgeht (btrfs, z. B. Fedora) |
 | ⚙️ **Dienste und Docker** | Abgestürzte Dienste sehen und neu starten, Protokolle lesen, Container steuern und über Docker Compose aktualisieren |
 | 👤 **Benutzerkonten** | Konten anlegen und sperren, neues Passwort setzen |
@@ -101,7 +102,7 @@ chmod +x Hearthguard-x86_64.AppImage
 ## PC per Code verbinden
 
 1. **Auf dem PC, den Sie verwalten möchten,** das kleine Programm `Hearthguard-Pair-x86_64` starten (etwa 7 MB, vorher ausführbar machen) und „Weiter“ wählen.
-   Nach Ihrem Admin-Passwort zeigt es einen Code wie `ABCD-EFGH`. Das AppImage kann das auch: „Diesen PC verwalten lassen“, auf der Startseite oder in den Einstellungen.
+   Nach Ihrem Admin-Passwort zeigt es einen Code wie `ABCD-EFGH`. Das AppImage kann das auch: „Diesen PC verwalten lassen“, auf der Startseite oder unter *Einstellungen* → *Dieser PC und Haupt-PCs*.
 2. **Auf Ihrem Haupt-PC** in der Gruppe „PC per Code verbinden“ wählen und ihn eingeben. Hearthguard sucht den anderen PC selbst in Ihrem Netz;
    findet es ihn nicht, geben Sie auch die Adresse ein, die unter dem Code steht.
 
@@ -138,8 +139,8 @@ Auf der Kommandozeile: dort `hearthguard code-zeigen`, hier `hearthguard koppeln
 
 Ein neuer Haupt-PC kann alles vom aktuellen übernehmen und direkt weiterarbeiten.
 
-1. **Am neuen Haupt-PC** „Von anderem Haupt-PC übernehmen“ wählen, auf der leeren Startseite oder in den Einstellungen. Er zeigt einen Code.
-2. **Am aktuellen Haupt-PC** in den Einstellungen „Zweiter Haupt-PC“ einschalten und den Code eingeben. Beide PCs müssen im selben Netz sein.
+1. **Am neuen Haupt-PC** „Von anderem Haupt-PC übernehmen“ wählen, auf der leeren Startseite oder unter *Einstellungen* → *Dieser PC und Haupt-PCs*. Er zeigt einen Code.
+2. **Am aktuellen Haupt-PC** unter *Einstellungen* → *Dieser PC und Haupt-PCs* „Zweiter Haupt-PC“ einschalten und den Code eingeben. Beide PCs müssen im selben Netz sein.
 
 **Übertragen werden** Gruppen, PCs, Programmprofile, VPN, die Sicherungsziele mit Zugangsdaten und Schlüsseln, die SSH-Geräteschlüssel der PCs und
 die Verläufe. Danach trägt der aktuelle Haupt-PC den öffentlichen Schlüssel des neuen auf allen PCs ein. Ausgeschaltete folgen, sobald sie antworten
@@ -173,7 +174,7 @@ Einmal pro Stunde prüft Hearthguard jeden PC und zeigt, worum Sie sich kümmern
 | PC nicht gesehen | seit zwei Wochen keine Antwort, an mindestens fünf Tagen, an denen Hearthguard lief |
 
 Benachrichtigt wird jede Warnung nur einmal. „Ignorieren“ blendet sie aus, bis das Problem behoben ist. **Geprüft wird nur, solange
-Hearthguard** auf Ihrem Haupt-PC **läuft**; dafür gibt es in den Einstellungen „Bei der Anmeldung starten“.
+Hearthguard** auf Ihrem Haupt-PC **läuft**; dafür gibt es unter *Einstellungen* → *Allgemein* „Bei der Anmeldung starten“.
 
 ## Sicherung (Backup)
 
