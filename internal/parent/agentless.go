@@ -92,6 +92,11 @@ func (h *Household) on(id string, fn func(pc remote.PC, password string) error) 
 	}
 	if errors.Is(err, remote.ErrPassword) && d.Root {
 		h.setRoot(id, false) // the key was removed there; the next password sets it up again
+		h.rootDue(id)        // it has just been tried
+	} else if errors.Is(err, remote.ErrPassword) && !leaving && d.SSH && !d.Local && h.rootDue(id) {
+		if open, _ := h.noticeRoot(&pc); open { // somebody stored the key by hand
+			err = fn(pc, password)
+		}
 	}
 	wrong := errors.Is(err, remote.ErrWrongPassword)
 	if wrong {
@@ -420,25 +425,10 @@ func (h *Household) openRoot(pc *remote.PC, d Device, password string) error {
 	if len(keys) == 0 {
 		return nil // the action itself reports what is wrong
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // several logins
-	defer cancel()
-	if err := pc.AllowRoot(ctx, password, keys[0]); err != nil {
-		if errors.Is(err, remote.ErrWrongPassword) || errors.Is(err, remote.ErrKeyLeft) {
-			return err
-		}
-		return nil // then sudo and the password remain
+	if err := h.storeRoot(pc, d.ID, password, keys[0]); errors.Is(err, remote.ErrWrongPassword) || errors.Is(err, remote.ErrKeyLeft) {
+		return err
 	}
-	pc.Root = true
-	return h.setRoot(d.ID, true)
-}
-
-func (h *Household) setRoot(id string, on bool) error {
-	return h.change(func() error {
-		if d := h.device(id); d != nil {
-			d.Root = on
-		}
-		return nil
-	})
+	return nil // without root, sudo and the password remain
 }
 
 func (h *Household) RemoveApp(ctx context.Context, id string, a catalog.App) error {

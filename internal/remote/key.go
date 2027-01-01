@@ -87,12 +87,16 @@ printf "%s\n" "$k" >> authorized_keys || exit 1
 command -v restorecon >/dev/null && restorecon -R ~/.ssh; true`
 }
 
+// keyAdded is what allowRootKey says if the key was not there before.
+const keyAdded = "added"
+
 // allowRootKey adds the line $1 for root unless the key $2 is there already, perhaps tied to a
-// command: then it stays as it is. It is used inside of single quotes.
+// command: then it stays as it is. It is used inside of single quotes, and as a single line.
 const allowRootKey = `umask 077; d=~root/.ssh; f=$d/authorized_keys; mkdir -p "$d" && touch "$f" || exit 1
 grep -qF -e "$2" "$f" && exit 0
 [ -z "$(tail -c1 "$f")" ] || echo >> "$f"
 printf "%s\n" "$1" >> "$f" || exit 1
+echo ` + keyAdded + `
 ! command -v restorecon >/dev/null || restorecon -R "$d"; true`
 
 // rootLine is the line for root's authorized_keys, blob the key itself in it.
@@ -113,8 +117,11 @@ func (p PC) ShareKey(ctx context.Context, password, key string) error {
 	}
 	p.onlyOwnKey = true
 	_, err := p.run(ctx, "true")
-	if err == nil && p.Root && p.Admin != "root" && !p.RootWorks(ctx) {
-		err = ErrNoRootLogin
+	if err == nil && p.Root && p.Admin != "root" {
+		var open bool
+		if open, err = p.RootLogin(ctx); err == nil && !open {
+			err = ErrNoRootLogin
+		}
 	}
 	if err != nil {
 		return fmt.Errorf(i18n.T("the key was stored, but the login still fails: %s"), err)

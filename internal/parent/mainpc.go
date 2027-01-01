@@ -393,14 +393,21 @@ func (h *Household) TellMainPC(ctx context.Context, id string) (note string, err
 	var notes []string
 	var errs []error
 	for _, m := range work {
+		root := false
 		err := h.on(id, func(pc remote.PC, pw string) error {
 			if m.Leaving {
 				return pc.DropKey(ctx, pw, m.Key)
+			}
+			var err error
+			if root, err = h.noticeRoot(&pc); err != nil {
+				return err
 			}
 			return pc.AllowKey(ctx, pw, m.Key)
 		})
 		if err == nil && m.Leaving {
 			notes = append(notes, fmt.Sprintf(i18n.T("%s is shut out"), m.Name))
+		} else if err == nil && !root {
+			notes = append(notes, fmt.Sprintf(i18n.T("%s can manage it, but needs the password there once"), m.Name))
 		} else if err == nil {
 			notes = append(notes, fmt.Sprintf(i18n.T("%s can manage it"), m.Name))
 		}

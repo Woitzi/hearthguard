@@ -26,19 +26,62 @@ func (p PC) asRootUser() PC {
 	return p
 }
 
-// RootWorks: does the key open root's account? The answer is checked exactly, because a key
-// may be tied to a fixed command there (Hearthguard service).
-func (p PC) RootWorks(ctx context.Context) bool {
+// RootLogin: does the key open root's account? An error means that this cannot be told now, e.g.
+// because the connection is disturbed; that is no reason to believe that the key is gone. The
+// answer is checked exactly, because a key may be tied to a fixed command there (Hearthguard
+// service).
+func (p PC) RootLogin(ctx context.Context) (open bool, err error) {
 	if p.Local || p.Shell != nil && p.RootShell == nil {
-		return false
+		return false, nil
 	}
 	p.Live = nil
-	out, err := p.asRootUser().run(ctx, "echo root:$(id -u)")
-	return err == nil && out == "root:0\n"
+	for again := false; ; again = true {
+		out, err := p.asRootUser().run(ctx, "echo root:$(id -u)")
+		if err == nil {
+			return out == "root:0\n", nil
+		}
+		if lost := ConnectError(""); ctx.Err() == nil && !errors.Is(err, ErrOtherPC) && (!errors.As(err, &lost) || lost.refused()) {
+			return false, nil
+		}
+		if again || ctx.Err() != nil {
+			return false, err
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
-// AllowRoot stores the public key for root. If root cannot log in with it nevertheless, it
-// is removed again.
+// RootWorks is RootLogin for those who only need a yes.
+func (p PC) RootWorks(ctx context.Context) bool {
+	open, _ := p.RootLogin(ctx)
+	return open
+}
+
+// rootOpen: whether to log in as root. If that cannot be told, only a password helps.
+func (p PC) rootOpen(ctx context.Context, password string) (bool, error) {
+	if !p.Root {
+		return false, nil
+	}
+	open, err := p.RootLogin(ctx)
+	if password != "" {
+		err = nil
+	}
+	return open, err
+}
+
+// RootCommand does the same as AllowRoot, for somebody who enters it on the PC itself.
+func RootCommand(key string) (string, error) {
+	line, blob, err := rootLine(key)
+	if err != nil {
+		return "", err
+	}
+	return "sudo sh -c '" + strings.ReplaceAll(allowRootKey, "\n", "; ") + "' sh " + Quote(line) + " " + Quote(blob), nil
+}
+
+// AllowRoot stores the public key for root. If root is refused with it nevertheless, it is
+// removed again, unless it was there before.
 func (p PC) AllowRoot(ctx context.Context, password, key string) error {
 	line, blob, err := rootLine(key)
 	if err != nil {
@@ -55,24 +98,28 @@ if [ -e $old ] && ! systemctl -q is-active hearthguard-agent.service && ! system
   echo reloaded
 fi
 `+allowRootKey+`' sh `+Quote(line)+" "+Quote(blob))
-	if errors.Is(err, ErrPassword) || errors.Is(err, ErrWrongPassword) || errors.Is(err, ErrOtherPC) {
-		return err // nothing was changed
+	if err != nil {
+		return err
 	}
-	if err == nil {
-		p.asRootUser().hangUp(ctx)
-		tries := 1
-		if strings.Contains(out, "reloaded") { // for a moment nobody may be listening there
-			tries = 5
+	p.asRootUser().hangUp(ctx)
+	tries := 1
+	if strings.Contains(out, "reloaded") { // for a moment nobody may be listening there
+		tries = 5
+	}
+	for i := range tries {
+		if i > 0 {
+			time.Sleep(time.Second)
 		}
-		for i := range tries {
-			if i > 0 {
-				time.Sleep(time.Second)
-			}
-			if p.RootWorks(ctx) {
-				return nil
-			}
+		var open bool
+		if open, err = p.RootLogin(ctx); open {
+			return nil
 		}
-		err = ErrNoRootLogin
+	}
+	if err != nil {
+		return err // the key stays: it is noticed as soon as root can log in
+	}
+	if !strings.Contains(out, keyAdded) {
+		return ErrNoRootLogin
 	}
 	// with time of its own: running out of it may be the reason for being here
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -82,7 +129,7 @@ rest=$(grep -vxF -e "$1" "$f"); printf "%s\n" "$rest" > "$f"' sh `+Quote(line))
 	if left != nil {
 		return fmt.Errorf("%w\n%s\n%w", ErrKeyLeft, protocol.RemoveUpdater, left)
 	}
-	return err
+	return ErrNoRootLogin
 }
 
 // ErrStillRoot: root's account there still accepts this PC's key.
@@ -106,9 +153,10 @@ func (p PC) TakeBack(ctx context.Context, password string, keys ...string) error
 	}
 	// what is remembered may be wrong, e.g. after a login that took too long
 	opened := p.Root
-	p.Root = p.RootWorks(ctx) || p.RootWorks(ctx)
+	var lost error
+	p.Root, lost = p.RootLogin(ctx)
 	if !p.Root && !opened && helper == "" && password == "" {
-		return nil // nothing that would be worth asking for a password
+		return lost // nil: nothing that would be worth asking for a password
 	}
 	_, err = p.root(ctx, password, `as_root sh -c 'u=$(id -u "$1") && rm -f "`+protocol.UpdaterRule+`$u" || exit 1
 ls `+protocol.UpdaterRule+`* >/dev/null 2>&1 || rm -f `+protocol.Updater+` || exit 1

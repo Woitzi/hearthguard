@@ -23,7 +23,7 @@ func (a *app) keySection(page *qt.QVBoxLayout) {
 	s.add("object-locked", i18n.T("Key of Hearthguard"), parent.KeyFingerprint(key))
 	s.action("edit-copy", i18n.T("Copy public key"), i18n.T("To enter it by hand, e.g. in the web interface of a server"), a.copyKey)
 	if len(a.sshPCs()) > 0 {
-		s.action("network-connect", i18n.T("Give the key to PCs …"), i18n.T("For PCs that were connected with another key"), a.shareKeyDialog)
+		s.action("network-connect", i18n.T("Give the key to PCs …"), i18n.T("For PCs that know another key, or where root does not accept it yet"), a.shareKeyDialog)
 	}
 }
 
@@ -100,7 +100,7 @@ func (a *app) shareKeyDialog() {
 	if !a.dialog(i18n.T("Give the key to PCs"), qt.QDialogButtonBox__Ok|qt.QDialogButtonBox__Cancel, func(dlg *qt.QDialog, lay *qt.QVBoxLayout) {
 		dlg.Resize(480, 360)
 		text := plainLabel()
-		text.SetText(i18n.T("These PCs then accept the key of Hearthguard. The key they know so far is used for that and stays valid there."))
+		text.SetText(i18n.T("These PCs then accept the key of Hearthguard, also for root, so that nothing there needs a password any more. Other keys stay valid there. Where root does not know the key yet, the password of the admin account is needed once."))
 		lay.AddWidget(text.QWidget)
 		lay.AddWidget(list.QWidget)
 		dlg.OnAccepted(func() { // the list is gone together with the dialog

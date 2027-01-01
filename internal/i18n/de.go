@@ -64,7 +64,8 @@ var de = map[string]string{
   hearthguard pair GROUP CODE [ADDRESS]   manage the PC that is showing this code
   hearthguard show-code [ADMINACCOUNT]    let this PC be managed: shows a code for "pair"
   hearthguard key                         show the public SSH key of Hearthguard, created the first time
-  hearthguard share-key DEVICE|all        give it to PCs that were connected with another key
+  hearthguard share-key DEVICE|all        store it there for the admin account and for root, then nothing needs a password
+  hearthguard root-command                show the command that stores it for root, to enter on the PC itself
   hearthguard takeover-code               make this a main PC: take over everything from the current one, shows a code for "handover"
   hearthguard handover CODE [ADDRESS]     transfer all PCs and settings to the new main PC that is showing this code
   hearthguard main-pcs [continue]         show the other main PCs; continue: try the PCs again that were off
@@ -146,7 +147,8 @@ CHILD/GROUP/DEVICE: name, ID or (for devices) address.
   hearthguard koppeln GRUPPE CODE [ADRESSE]  den PC verwalten, der gerade diesen Code zeigt
   hearthguard code-zeigen [ADMINKONTO]    diesen PC verwalten lassen: zeigt einen Code für „koppeln“
   hearthguard schluessel                  den öffentlichen SSH-Schlüssel von Hearthguard zeigen, beim ersten Mal anlegen
-  hearthguard schluessel-verteilen GERÄT|alle  ihn PCs geben, die mit einem anderen Schlüssel verbunden wurden
+  hearthguard schluessel-verteilen GERÄT|alle  ihn dort für das Admin-Konto und für root hinterlegen, danach braucht nichts mehr ein Passwort
+  hearthguard root-befehl                 den Befehl zeigen, der ihn für root hinterlegt, zum Eingeben am PC selbst
   hearthguard haupt-pc-code               diesen PC zum Haupt-PC machen: alles vom aktuellen übernehmen, zeigt einen Code für „haupt-pc-uebertragen“
   hearthguard haupt-pc-uebertragen CODE [ADRESSE]  alle PCs und Einstellungen an den neuen Haupt-PC übertragen, der diesen Code zeigt
   hearthguard haupt-pcs [weiter]          die anderen Haupt-PCs zeigen; weiter: PCs, die aus waren, noch einmal versuchen
@@ -1431,11 +1433,25 @@ KIND/GRUPPE/GERÄT: Name, ID oder (bei Geräten) Adresse.
 	"Later":              "Später",
 	"Key of Hearthguard": "Schlüssel von Hearthguard",
 	"Copy public key":    "Öffentlichen Schlüssel kopieren",
-	"To enter it by hand, e.g. in the web interface of a server": "Um ihn von Hand einzutragen, z. B. in der Weboberfläche eines Servers",
-	"Give the key to PCs …":                                      "Schlüssel an PCs verteilen …",
-	"Give the key to PCs":                                        "Schlüssel an PCs verteilen",
-	"For PCs that were connected with another key":               "Für PCs, die mit einem anderen Schlüssel verbunden wurden",
-	"These PCs then accept the key of Hearthguard. The key they know so far is used for that and stays valid there.": "Diese PCs nehmen danach den Schlüssel von Hearthguard an. Dafür wird der bisher bekannte benutzt; er bleibt dort gültig.",
+	"To enter it by hand, e.g. in the web interface of a server":          "Um ihn von Hand einzutragen, z. B. in der Weboberfläche eines Servers",
+	"Give the key to PCs …":                                               "Schlüssel an PCs verteilen …",
+	"Give the key to PCs":                                                 "Schlüssel an PCs verteilen",
+	"For PCs that know another key, or where root does not accept it yet": "Für PCs, die einen anderen Schlüssel kennen oder bei denen root ihn noch nicht annimmt",
+	"These PCs then accept the key of Hearthguard, also for root, so that nothing there needs a password any more. Other keys stay valid there. Where root does not know the key yet, the password of the admin account is needed once.": "Diese PCs nehmen danach den Schlüssel von Hearthguard an, auch für root. Dann braucht dort nichts mehr ein Passwort. Andere Schlüssel bleiben dort gültig. Wo root ihn noch nicht kennt, wird einmal das Passwort des Admin-Kontos gebraucht.",
+	"Access without a password": "Zugang ohne Passwort",
+	"Once root on a PC accepts the key of Hearthguard, nothing there needs a password any more.": "Nimmt root auf einem PC den Schlüssel von Hearthguard an, braucht dort nichts mehr ein Passwort.",
+	"Waits for the other main PC to store the key there":                                         "Wartet darauf, dass der andere Haupt-PC den Schlüssel dort hinterlegt",
+	"The key is stored for root":                                                                 "Der Schlüssel ist für root hinterlegt",
+	"SSH there does not let root log in":                                                         "SSH dort lässt root nicht zu",
+	"Root does not know the key yet: store it …":                                                 "Root kennt den Schlüssel noch nicht: hinterlegen …",
+	"The SSH server of this PC does not let root log in, not even with a key. Hearthguard does not change that by itself. Updates and programs still work without a password if Hearthguard was able to set that up; everything else asks for it once after every start.\n\nTo allow it, set \"PermitRootLogin prohibit-password\" in the settings of the SSH server there: root then gets in with a key, but never with a password.": "Der SSH-Server dieses PCs lässt root nicht hinein, auch nicht mit Schlüssel. Hearthguard ändert das nicht von selbst. Updates und Programme gehen trotzdem ohne Passwort, wenn Hearthguard das einrichten konnte; alles andere fragt nach jedem Start einmal danach.\n\nUm es zu erlauben, stellen Sie beim SSH-Server dort „PermitRootLogin prohibit-password“ ein: Root kommt dann mit Schlüssel hinein, aber nie mit Passwort.",
+	"Store the key for root on %s": "Schlüssel für root auf %s hinterlegen",
+	"Enter this command once on that PC, in a terminal or in its console in Hearthguard. Only sudo there may ask for your password, Hearthguard does not get it. Then press \"Check\".": "Geben Sie diesen Befehl einmal auf dem PC ein, im Terminal oder in seiner Konsole in Hearthguard. Höchstens sudo fragt dort nach Ihrem Passwort, Hearthguard bekommt es nicht. Drücken Sie danach „Prüfen“.",
+	"Check":                           "Prüfen",
+	"Enter the password once instead": "Stattdessen einmal Passwort eingeben",
+	"Root on %s accepts the key. Nothing there needs a password any more.":                                                                "Root auf %s nimmt den Schlüssel an. Dort braucht nichts mehr ein Passwort.",
+	"Root on %s does not accept the key. Either the command was not entered there yet, or the SSH server there does not let root log in.": "Root auf %s nimmt den Schlüssel nicht an. Entweder wurde der Befehl dort noch nicht eingegeben, oder der SSH-Server dort lässt root nicht zu.",
+	"%s can manage it, but needs the password there once":                                                                                 "%s kann ihn verwalten, braucht dort aber einmal das Passwort",
 	"no PC is managed over SSH only": "kein PC wird nur über SSH verwaltet",
 	"The connection broke off. Nothing was changed on this PC. Please try again with a new code.": "Die Verbindung ist abgebrochen. Auf diesem PC wurde nichts geändert. Bitte mit einem neuen Code noch einmal versuchen.",
 	"%s can manage it": "%s kann ihn verwalten",

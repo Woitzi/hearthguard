@@ -119,7 +119,8 @@ func KeyFingerprint(key string) string {
 	return s
 }
 
-// ShareKey stores Hearthguard's key on a PC that was connected with another one; made for ForEach.
+// ShareKey stores Hearthguard's key on a PC, for the admin account and for root: only then
+// nothing there needs a password. Made for ForEach.
 func (h *Household) ShareKey(ctx context.Context, id string) (string, error) {
 	if !h.isSSH(id) {
 		return "", errors.New(i18n.T("This PC has the Hearthguard service. Please set it up once more instead."))
@@ -131,5 +132,20 @@ func (h *Household) ShareKey(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return i18n.T("knows the key"), h.on(id, func(pc remote.PC, pw string) error { return pc.ShareKey(ctx, pw, key) })
+	h.mu.Lock()
+	if h.rootTried == nil {
+		h.rootTried = map[string]bool{}
+	}
+	h.rootTried[id] = true // it is done here, and somebody wants to know if it fails
+	h.mu.Unlock()
+	return i18n.T("knows the key"), h.on(id, func(pc remote.PC, pw string) error {
+		open, err := h.noticeRoot(&pc)
+		if err != nil {
+			return err
+		}
+		if err := pc.ShareKey(ctx, pw, key); err != nil || open {
+			return err
+		}
+		return h.storeRoot(&pc, id, pw, key) // says so if sudo wants a password
+	})
 }

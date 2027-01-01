@@ -480,6 +480,7 @@ func (a *app) settingsPage(page *qt.QVBoxLayout) {
 	heading(page, i18n.T("Settings"))
 	newSection(page, i18n.T("General"), "").toggle("system-run", i18n.T("Start at login"), i18n.T("Hearthguard then waits in the system tray"), parent.Autostart(), a.setAutostart)
 	a.keySection(page)
+	a.accessSection(page)
 	a.mainPCSection(page)
 	a.targetSection(page)
 	a.vpnSection(page)

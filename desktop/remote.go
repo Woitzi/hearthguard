@@ -190,6 +190,11 @@ func (a *app) connectDialog(groupID string) {
 		// on its own: the PC is connected, whatever comes of this
 		a.h.SetPassword(id, pw)
 		a.start(i18n.T("Allow access without a password"), "", actionTime, func(ctx context.Context) error { return a.h.EndPasswords(ctx, id) },
-			func(error) { a.offerProfile(id) })
+			func(err error) {
+				if err == nil && a.h.RootAccess(id) == parent.RootBlocked {
+					qt.QMessageBox_Information(a.win.QWidget, title, plain(rootBlocked()))
+				}
+				a.offerProfile(id)
+			})
 	})
 }

@@ -43,6 +43,11 @@ type ConnectError string
 
 func (e ConnectError) Error() string { return string(e) }
 
+// refused: the SSH server answered and did not accept any key.
+func (e ConnectError) refused() bool {
+	return strings.Contains(string(e), "Permission denied") || strings.Contains(string(e), "Too many authentication failures")
+}
+
 // exit codes of the scripts, far away from those of the usual programs
 const exitNeedPassword, exitWrongPassword, exitOtherPC, exitNoSystemUpdates, exitNotAllowed, exitNoRule, exitNotRenewed = 91, 92, 93, 94, 95, 96, 97
 
@@ -148,7 +153,9 @@ func (p PC) root(ctx context.Context, password, body string) (string, error) {
 	if strings.ContainsAny(password, "\n\r") {
 		return "", ErrWrongPassword
 	}
-	if p.Root && p.RootWorks(ctx) {
+	if open, err := p.rootOpen(ctx, password); err != nil {
+		return "", err
+	} else if open {
 		return p.asRootUser().run(ctx, asRoot+body)
 	}
 	if p.ID != "" { // a different PC must not even receive the password
@@ -163,7 +170,9 @@ func (p PC) root(ctx context.Context, password, body string) (string, error) {
 // helper (helper = its arguments), a sudo rule somebody added by hand (rule = script for it),
 // or script with the password. helper and rule may be "" if they cannot do it.
 func (p PC) elevate(ctx context.Context, password, helper, rule, script string) error {
-	if p.Root && p.RootWorks(ctx) {
+	if open, err := p.rootOpen(ctx, password); err != nil {
+		return err
+	} else if open {
 		_, err := p.asRootUser().run(ctx, asRoot+script)
 		return err
 	}

@@ -642,7 +642,8 @@ before 0.6.0 (`sudo rm /boot/grub2/user.cfg`). Update agents older than 0.6.0 wi
 hearthguard add-office Accounting        # add a group
 hearthguard connect office-pc Accounting admin   # connect a PC over SSH (its key must be accepted there)
 hearthguard key                          # show the public SSH key, created the first time
-hearthguard share-key all                # give it to PCs that were connected with another key
+hearthguard share-key all                # store it on the PCs, also for root: then nothing needs a password
+hearthguard root-command                 # or show the command for that, to enter on the PC itself
 hearthguard takeover-code                # on a new main PC: show a code to take over everything
 hearthguard handover ABCD-EFGH           # on the current one: transfer it; also main-pcs, main-pc-remove NAME
 hearthguard show-code                  # on the PC to be managed: show a code

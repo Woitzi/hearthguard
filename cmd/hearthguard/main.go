@@ -45,7 +45,8 @@ var usage = i18n.T(`Hearthguard – main program
   hearthguard pair GROUP CODE [ADDRESS]   manage the PC that is showing this code
   hearthguard show-code [ADMINACCOUNT]    let this PC be managed: shows a code for "pair"
   hearthguard key                         show the public SSH key of Hearthguard, created the first time
-  hearthguard share-key DEVICE|all        give it to PCs that were connected with another key
+  hearthguard share-key DEVICE|all        store it there for the admin account and for root, then nothing needs a password
+  hearthguard root-command                show the command that stores it for root, to enter on the PC itself
   hearthguard takeover-code               make this a main PC: take over everything from the current one, shows a code for "handover"
   hearthguard handover CODE [ADDRESS]     transfer all PCs and settings to the new main PC that is showing this code
   hearthguard main-pcs [continue]         show the other main PCs; continue: try the PCs again that were off
@@ -137,7 +138,7 @@ var german = map[string]string{
 	"system-snapshots-zeigen": "system-snapshots", "system-snapshot-neu": "system-snapshot", "system-snapshot-weg": "system-snapshot-delete", "system-zurueck": "system-back",
 	"aufraeumen-zugang": "clean-login", "aufraeumen-an": "clean-on", "aufraeumen-aus": "clean-off",
 	"box-schluessel": "box-token", "box-snapshots-zeigen": "box-snapshots", "box-snapshot-neu": "box-snapshot",
-	"schluessel": "key", "schluessel-verteilen": "share-key", "verbinden": "connect", "koppeln": "pair", "code-zeigen": "show-code", "haupt-pc-code": "takeover-code", "haupt-pc-uebertragen": "handover", "haupt-pcs": "main-pcs", "haupt-pc-entfernen": "main-pc-remove", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
+	"schluessel": "key", "schluessel-verteilen": "share-key", "root-befehl": "root-command", "verbinden": "connect", "koppeln": "pair", "code-zeigen": "show-code", "haupt-pc-code": "takeover-code", "haupt-pc-uebertragen": "handover", "haupt-pcs": "main-pcs", "haupt-pc-entfernen": "main-pc-remove", "programme": "programs", "installieren": "install", "programm-weg": "remove-program", "aktualisieren": "update",
 	"deinstallieren": "uninstall", "alle-deinstallieren": "uninstall-all", "sprache": "language", "buero-neu": "add-office", "not-aus": "emergency-off", "not-aus-ende": "emergency-on",
 }
 
@@ -239,6 +240,14 @@ func run(cmdline []string) error {
 			return err
 		}
 		fmt.Println(key)
+		return nil
+	}
+	if cmd == "root-command" {
+		command, err := parent.RootCommand(context.Background())
+		if err != nil {
+			return err
+		}
+		fmt.Println(command)
 		return nil
 	}
 	if cmd == "show-code" { // on the managed PC

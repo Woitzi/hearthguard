@@ -66,6 +66,8 @@ type Device struct {
 	Local bool `json:"local,omitempty"`
 	// Root: root there accepts this PC's key, so nothing needs a password.
 	Root bool `json:"root,omitempty"`
+	// RootBlocked: the key was stored for root, but the SSH server there does not let root in
+	RootBlocked bool `json:"root_blocked,omitempty"`
 	// AwaitKey: taken over from another main PC, which may not have stored this one's key there yet
 	AwaitKey bool `json:"await_key,omitempty"`
 	// SnapBefore: keep the system as it is before every update (see snapshot.go).
@@ -138,6 +140,7 @@ type Household struct {
 	chips      map[string]remote.Chips  // by device ID; what is built in
 	chipsTried map[string]bool          // PCs with the service that were asked for them
 	rootTried  map[string]bool          // PCs where AllowRoot was attempted
+	rootAsked  map[string]time.Time     // PCs where root's login was tried without knowing of a key, see access.go
 	leaving    map[string]bool          // PCs that are being removed, see RemoveAndTakeBack
 	histories  map[string]*history      // by device ID, see history.go
 	loginPause map[string]time.Time     // no attempt to record before

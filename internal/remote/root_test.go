@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -156,5 +157,69 @@ func TestTakeBack(t *testing.T) {
 		if err := pc.TakeBack(ctx, "", "ssh-ed25519 AAAA me"); !errors.Is(err, ErrStillRoot) {
 			t.Error(err)
 		}
+	}
+}
+
+// A key that was there before is never removed, and a new one only if root refuses it.
+func TestAllowRootRemovesOnlyItsOwn(t *testing.T) {
+	const line = "restrict ssh-ed25519 AAAA hearthguard-root\n"
+	refused := func(context.Context, string) (string, string, error) {
+		return "", "Permission denied (publickey).", exec.Command("sh", "-c", "exit 255").Run()
+	}
+	down := func(context.Context, string) (string, string, error) {
+		return "", "Connection timed out", exec.Command("sh", "-c", "exit 255").Run()
+	}
+	for _, x := range []struct {
+		before, after string
+		login         func(context.Context, string) (string, string, error)
+		blocked       bool
+	}{
+		{"x\n" + line, "x\n" + line, refused, true},
+		{"x\n" + line, "x\n" + line, down, false},
+		{"x\n", "x\n", refused, true},
+		{"x\n", "x\n" + line, down, false},
+	} {
+		home := t.TempDir()
+		keys := filepath.Join(home, ".ssh/authorized_keys")
+		os.Mkdir(filepath.Dir(keys), 0o700)
+		os.WriteFile(keys, []byte(x.before), 0o600)
+		pc, _ := local(t, "secret", nil)
+		pc = rootLogin(pc, home)
+		pc.RootShell = x.login
+		if err := pc.AllowRoot(t.Context(), "secret", "ssh-ed25519 AAAA me"); err == nil || errors.Is(err, ErrNoRootLogin) != x.blocked {
+			t.Errorf("%q: %v", x.before, err)
+		}
+		if b, _ := os.ReadFile(keys); string(b) != x.after {
+			t.Errorf("%q", b)
+		}
+	}
+}
+
+// The command to paste does the same as Hearthguard with the password.
+func TestRootCommand(t *testing.T) {
+	home := t.TempDir()
+	cmd, err := RootCommand("ssh-ed25519 AAAA me")
+	if err != nil || strings.Contains(cmd, "\n") {
+		t.Fatalf("%q %v", cmd, err)
+	}
+	pc, _ := local(t, "", nil)
+	for range 2 {
+		if _, err := pc.run(t.Context(), strings.NewReplacer("sudo ", "", "~root", home).Replace(cmd)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, ".ssh/authorized_keys")); string(b) != "restrict ssh-ed25519 AAAA hearthguard-root\n" {
+		t.Errorf("%q", b)
+	}
+}
+
+// If nobody can tell whether the key still opens root's account, the PC must not simply be forgotten.
+func TestTakeBackDuringDisturbance(t *testing.T) {
+	pc, _ := local(t, "secret", nil)
+	pc.RootShell = func(context.Context, string) (string, string, error) {
+		return "", "Connection timed out", exec.Command("sh", "-c", "exit 255").Run()
+	}
+	if err := pc.TakeBack(t.Context(), "", "ssh-ed25519 AAAA me"); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("%v", err)
 	}
 }

@@ -645,7 +645,8 @@ gesetztes Startmenü-Passwort (`sudo rm /boot/grub2/user.cfg`). Agenten vor 0.6.
 hearthguard buero-neu Buchhaltung        # Gruppe anlegen
 hearthguard verbinden buero-pc Buchhaltung admin   # PC per SSH verbinden (er muss den Schlüssel schon kennen)
 hearthguard schluessel                   # öffentlichen SSH-Schlüssel zeigen, beim ersten Mal anlegen
-hearthguard schluessel-verteilen alle    # ihn PCs geben, die mit einem anderen Schlüssel verbunden wurden
+hearthguard schluessel-verteilen alle    # ihn auf den PCs hinterlegen, auch für root: dann braucht nichts mehr ein Passwort
+hearthguard root-befehl                  # oder den Befehl dafür zeigen, zum Eingeben am PC selbst
 hearthguard haupt-pc-code                # am neuen Haupt-PC: Code anzeigen, um alles zu übernehmen
 hearthguard haupt-pc-uebertragen ABCD-EFGH  # am aktuellen: übertragen; auch haupt-pcs, haupt-pc-entfernen NAME
 hearthguard code-zeigen                  # auf dem PC, der verwaltet werden soll: Code anzeigen
