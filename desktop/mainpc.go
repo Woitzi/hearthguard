@@ -125,7 +125,7 @@ func (a *app) takeOverDialog() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.codeDialog(i18n.T("Take over from another main PC"), i18n.T("Preparing …"),
-		i18n.T("Enter this code on the current main PC, in the settings under \"Main PCs\":"),
+		i18n.T("Enter this code on the current main PC, in the settings under \"This PC and main PCs\":"),
 		func(show func(pair.Shown)) (string, error) {
 			t, err := a.h.TakeOver(ctx, show)
 			if errors.Is(err, context.Canceled) {

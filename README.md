@@ -47,7 +47,7 @@
   <tr>
     <td width="33%"><img src="docs/pc-en.png" alt="Page of a PC with load, programs, services and accounts"><br><sub>Everything about a PC on one page</sub></td>
     <td width="33%"><img src="docs/docker-en.png" alt="Docker containers of a PC, sorted by project"><br><sub>Control and update Docker containers</sub></td>
-    <td width="33%"><img src="docs/settings-en.png" alt="Settings with main PCs, VPN and appearance"><br><sub>Settings: main PCs, VPN, light or dark</sub></td>
+    <td width="33%"><img src="docs/settings-en.png" alt="Settings, sorted into categories"><br><sub>Settings, sorted into categories</sub></td>
   </tr>
 </table>
 
@@ -126,13 +126,13 @@ On the command line: `hearthguard show-code` there and `hearthguard pair GROUP C
 
 ## Managing the main PC itself
 
-*Settings* → *Manage this PC*. It then appears in the list like the others, with programs, updates, services, Docker, user accounts and warnings.
+*Settings* → *This PC and main PCs* → *Manage this PC*. It then appears in the list like the others, with programs, updates, services, Docker, user accounts and warnings.
 
 - **Without SSH:** Hearthguard works directly on the PC. The SSH server does not have to run, and root gets no key.
 - **Password:** With your password, updates and programs need none afterwards. Other programs in your account can then start such installations as well. For everything else that needs admin rights, Hearthguard asks once until it is closed.
 - **What is missing:** the screen and the VPN for the home office. A second main PC does not get this entry; connect the PC there [with a code](#connect-a-pc-with-a-code).
 
-**Light or dark:** *Settings* → *Appearance*. By default, Hearthguard looks like the desktop.
+**Light or dark:** *Settings* → *General* → *Appearance*. By default, Hearthguard looks like the desktop.
 
 ## A second main PC
 
@@ -388,7 +388,7 @@ Open a PC and choose *See and control the screen*. Whoever sits there is asked; 
 
 With this, Hearthguard also manages PCs that are not in your network. They connect by themselves to one of your PCs that is always on (the *server*), and Hearthguard reaches them through it. It uses WireGuard, which is installed if it is missing.
 
-1. Connect the PC that is to be the server. Then *Settings* → *Set up VPN …*: enter the server and the address of your network on the internet (a fixed IP or DynDNS).
+1. Connect the PC that is to be the server. Then *Settings* → *VPN for the home office* → *Set up VPN …*: enter the server and the address of your network on the internet (a fixed IP or DynDNS).
 2. In your router, forward the UDP port shown (51830) to the server. Hearthguard cannot do that for you.
 3. Switch on *Home office* for each PC that leaves, while it is still in your network.
 
@@ -398,7 +398,7 @@ Good to know:
 - Every PC makes its private key itself, and the key never leaves it. Nothing has to be changed on the router in the home office.
 - **Lost a PC?** Switch *Home office* off: the server no longer lets it in, even if the PC itself cannot be reached.
 - The server needs a public address. With a connection without an IPv4 address of its own (DS-Lite), it only works over IPv6.
-- **Your router already has a WireGuard VPN** (UniFi, FRITZ!Box …)? Then you need neither a server nor a port forwarding. Under *Settings* → *Set up VPN …* choose *On my router* and enter its address once. For every PC, create a client of its own in the router, download its file (`.conf`), switch on *Home office* for the PC in Hearthguard and choose that file. The VPN then stays on, but only for managing: what else the PC does on the internet does not go through it, and it does not get in the way in your own network either. What the PC may reach is up to the rules of your router. The file contains the private key of the PC; Hearthguard does not keep it and offers to delete it afterwards.
+- **Your router already has a WireGuard VPN** (UniFi, FRITZ!Box …)? Then you need neither a server nor a port forwarding. Under *Settings* → *VPN for the home office* → *Set up VPN …* choose *On my router* and enter its address once. For every PC, create a client of its own in the router, download its file (`.conf`), switch on *Home office* for the PC in Hearthguard and choose that file. The VPN then stays on, but only for managing: what else the PC does on the internet does not go through it, and it does not get in the way in your own network either. What the PC may reach is up to the rules of your router. The file contains the private key of the PC; Hearthguard does not keep it and offers to delete it afterwards.
 - Command line: `hearthguard vpn-server DEVICE ADDRESS [PORT]`, `vpn-router ADDRESS[:PORT]`, `vpn-on DEVICE [FILE]`, `vpn-off DEVICE`, `vpn`, `vpn-end yes`.
 
 ## Services and Docker
@@ -457,7 +457,7 @@ plus restarting and shutting down. Everything else keeps asking for the password
 ### The key
 
 Hearthguard has an SSH key of its own: `~/.ssh/hearthguard_ed25519`. At the first start, the app asks once whether to create it; otherwise it is made when the first PC is connected.
-Your other keys stay as they are and are not handed out. It has no passphrase, because Hearthguard also works in the background. Under *Settings* → *SSH key*:
+Your other keys stay as they are and are not handed out. It has no passphrase, because Hearthguard also works in the background. Under *Settings* → *Access to the PCs*:
 
 - **Copy public key:** to enter it by hand, e.g. in the web interface of a server.
 - **Give the key to PCs …:** for PCs that were connected before this was added. They still know your usual key (e.g. `id_ed25519`), which is used to bring the new one there.

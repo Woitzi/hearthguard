@@ -313,7 +313,7 @@ func (a *app) showText(caption, hint, text string) {
 
 // targetSection: the destinations on the page with the settings.
 func (a *app) targetSection(page *qt.QVBoxLayout) {
-	s := newSection(page, i18n.T("Backup destinations"), i18n.T("Keep the recovery data somewhere else as well, e.g. in a password manager: if this PC breaks, nobody can read the backups without it."))
+	s := newSection(page, "", i18n.T("Keep the recovery data somewhere else as well, e.g. in a password manager: if this PC breaks, nobody can read the backups without it."))
 	for _, t := range a.h.BackupTargets() {
 		n := 0
 		for id, pc := range t.PCs {

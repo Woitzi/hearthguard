@@ -22,7 +22,7 @@ func (a *app) vpnSection(page *qt.QVBoxLayout) {
 	if byRouter {
 		hint = i18n.T("For every PC, please create a WireGuard client of its own in the router and download its file; you choose it when you switch the PC on here.")
 	}
-	s := newSection(page, i18n.T("VPN for the home office"), hint)
+	s := newSection(page, "", hint)
 	if !v.On() && !byRouter {
 		s.action("network-vpn", i18n.T("Set up VPN …"), i18n.T("Choose the server and its address on the internet"), a.vpnDialog)
 		return

@@ -435,7 +435,7 @@ func run(cmdline []string) error {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer stop()
 		t, err := h.TakeOver(ctx, func(s pair.Shown) {
-			fmt.Printf(i18n.T("Code:    %s\nAddress: %s\n\nOn the current main PC: settings, \"Main PCs\", or \"hearthguard handover CODE\". The code is valid until %s, for one transfer. Ctrl+C ends it.\n"),
+			fmt.Printf(i18n.T("Code:    %s\nAddress: %s\n\nOn the current main PC: settings, \"This PC and main PCs\", or \"hearthguard handover CODE\". The code is valid until %s, for one transfer. Ctrl+C ends it.\n"),
 				s.Code, strings.Join(s.Addresses, ", "), s.Until.Format("15:04"))
 			if s.Hint != "" {
 				fmt.Println("\n" + s.Hint)

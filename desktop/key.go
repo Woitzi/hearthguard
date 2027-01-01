@@ -80,7 +80,7 @@ func (a *app) createKey() {
 		if len(a.sshPCs()) > 0 {
 			a.shareKeyDialog()
 		} else if a.choose(i18n.T("The key is ready."),
-			i18n.T("Next, open a group and connect a PC: with its password, or with a code that it shows. Hearthguard stores the key there.\n\nOnly for servers where you enter the key by hand, e.g. Unraid, copy the public part. You also find it in the settings."),
+			i18n.T("Next, open a group and connect a PC with a code that it shows. Hearthguard stores the key there.\n\nOnly for servers where you enter the key by hand, e.g. Unraid, copy the public part. You also find it in the settings."),
 			i18n.T("Copy public key"), i18n.T("Close")) {
 			a.copyKey()
 		}

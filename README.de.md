@@ -47,7 +47,7 @@
   <tr>
     <td width="33%"><img src="docs/pc-de.png" alt="Seite eines PCs mit Auslastung, Programmen, Diensten und Konten"><br><sub>Alles zu einem PC auf einer Seite</sub></td>
     <td width="33%"><img src="docs/docker-de.png" alt="Docker-Container eines PCs, nach Projekten geordnet"><br><sub>Docker-Container steuern und aktualisieren</sub></td>
-    <td width="33%"><img src="docs/settings-de.png" alt="Einstellungen mit Haupt-PCs, VPN und Darstellung"><br><sub>Einstellungen: Haupt-PCs, VPN, hell oder dunkel</sub></td>
+    <td width="33%"><img src="docs/settings-de.png" alt="Einstellungen, nach Kategorien geordnet"><br><sub>Einstellungen, nach Kategorien geordnet</sub></td>
   </tr>
 </table>
 
@@ -126,13 +126,13 @@ Auf der Kommandozeile: dort `hearthguard code-zeigen`, hier `hearthguard koppeln
 
 ## Den Haupt-PC selbst verwalten
 
-*Einstellungen* → *Diesen PC verwalten*. Danach steht er in der Liste wie die anderen, mit Programmen, Updates, Diensten, Docker, Benutzerkonten und Warnungen.
+*Einstellungen* → *Dieser PC und Haupt-PCs* → *Diesen PC verwalten*. Danach steht er in der Liste wie die anderen, mit Programmen, Updates, Diensten, Docker, Benutzerkonten und Warnungen.
 
 - **Ohne SSH:** Hearthguard arbeitet direkt auf dem PC. Der SSH-Server muss nicht laufen, und root bekommt keinen Schlüssel.
 - **Passwort:** Mit Ihrem Passwort brauchen Updates und Programme danach keines mehr. Andere Programme in Ihrem Konto können solche Installationen dann auch starten. Für alles andere mit Admin-Rechten fragt Hearthguard einmal, bis es beendet wird.
 - **Was fehlt:** Bildschirm und Homeoffice-VPN. Ein zweiter Haupt-PC bekommt diesen Eintrag nicht; verbinden Sie den PC dort [mit einem Code](#pc-per-code-verbinden).
 
-**Hell oder dunkel:** *Einstellungen* → *Darstellung*. Ab Werk richtet sich Hearthguard nach dem Desktop.
+**Hell oder dunkel:** *Einstellungen* → *Allgemein* → *Darstellung*. Ab Werk richtet sich Hearthguard nach dem Desktop.
 
 ## Ein zweiter Haupt-PC
 
@@ -389,7 +389,7 @@ Einen PC öffnen und *Bildschirm sehen und steuern* wählen. Wer dort sitzt, wir
 
 Damit verwaltet Hearthguard auch PCs, die nicht in Ihrem Netz stehen. Sie verbinden sich von sich aus mit einem Ihrer PCs, der immer läuft (dem *Server*), und Hearthguard erreicht sie darüber. Es nutzt WireGuard; fehlt es, wird es installiert.
 
-1. Den PC verbinden, der der Server werden soll. Dann *Einstellungen* → *VPN einrichten …*: Server und die Adresse Ihres Netzes im Internet eintragen (feste IP oder DynDNS).
+1. Den PC verbinden, der der Server werden soll. Dann *Einstellungen* → *VPN fürs Homeoffice* → *VPN einrichten …*: Server und die Adresse Ihres Netzes im Internet eintragen (feste IP oder DynDNS).
 2. In Ihrem Router den angezeigten UDP-Port (51830) an den Server weiterleiten. Das kann Hearthguard nicht für Sie erledigen.
 3. *Homeoffice* bei jedem PC einschalten, der hinausgeht, solange er noch in Ihrem Netz ist.
 
@@ -399,7 +399,7 @@ Gut zu wissen:
 - Jeder PC erzeugt seinen privaten Schlüssel selbst, und der Schlüssel verlässt ihn nie. Im Homeoffice muss am Router nichts geändert werden.
 - **PC verloren?** *Homeoffice* ausschalten: Der Server lässt ihn nicht mehr hinein, auch wenn der PC selbst nicht erreichbar ist.
 - Der Server braucht eine öffentliche Adresse. Bei Anschlüssen ohne eigene IPv4-Adresse (DS-Lite) geht es nur über IPv6.
-- **Ihr Router hat schon ein WireGuard-VPN** (UniFi, FRITZ!Box …)? Dann brauchen Sie weder Server noch Portfreigabe. Wählen Sie unter *Einstellungen* → *VPN einrichten …* den Punkt *Auf meinem Router* und tragen Sie einmal seine Adresse ein. Für jeden PC legen Sie im Router einen eigenen Client an, laden dessen Datei (`.conf`) herunter, schalten in Hearthguard *Homeoffice* für den PC ein und wählen diese Datei aus. Das VPN bleibt dann an, aber nur zum Verwalten: Was der PC sonst im Internet macht, läuft nicht darüber, und auch im eigenen Netz stört es nicht. Was der PC erreichen darf, bestimmen die Regeln Ihres Routers. Die Datei enthält den privaten Schlüssel des PCs; Hearthguard bewahrt sie nicht auf und bietet an, sie danach zu löschen.
+- **Ihr Router hat schon ein WireGuard-VPN** (UniFi, FRITZ!Box …)? Dann brauchen Sie weder Server noch Portfreigabe. Wählen Sie unter *Einstellungen* → *VPN fürs Homeoffice* → *VPN einrichten …* den Punkt *Auf meinem Router* und tragen Sie einmal seine Adresse ein. Für jeden PC legen Sie im Router einen eigenen Client an, laden dessen Datei (`.conf`) herunter, schalten in Hearthguard *Homeoffice* für den PC ein und wählen diese Datei aus. Das VPN bleibt dann an, aber nur zum Verwalten: Was der PC sonst im Internet macht, läuft nicht darüber, und auch im eigenen Netz stört es nicht. Was der PC erreichen darf, bestimmen die Regeln Ihres Routers. Die Datei enthält den privaten Schlüssel des PCs; Hearthguard bewahrt sie nicht auf und bietet an, sie danach zu löschen.
 - Kommandozeile: `hearthguard vpn-server GERÄT ADRESSE [PORT]`, `vpn-router ADRESSE[:PORT]`, `vpn-an GERÄT [DATEI]`, `vpn-aus GERÄT`, `vpn`, `vpn-beenden ja`.
 
 ## Dienste und Docker
@@ -458,7 +458,7 @@ dazu Neustarten und Ausschalten. Alles andere fragt dort weiter nach dem Passwor
 ### Der Schlüssel
 
 Hearthguard hat einen eigenen SSH-Schlüssel: `~/.ssh/hearthguard_ed25519`. Beim ersten Start fragt die App einmal, ob sie ihn erstellen soll; sonst entsteht er beim ersten Verbinden.
-Ihre anderen Schlüssel bleiben unverändert und werden nicht verteilt. Er hat keine Passphrase, weil Hearthguard auch im Hintergrund arbeitet. Unter *Einstellungen* → *SSH-Schlüssel*:
+Ihre anderen Schlüssel bleiben unverändert und werden nicht verteilt. Er hat keine Passphrase, weil Hearthguard auch im Hintergrund arbeitet. Unter *Einstellungen* → *Zugang zu den PCs*:
 
 - **Öffentlichen Schlüssel kopieren:** um ihn von Hand einzutragen, z. B. in der Weboberfläche eines Servers.
 - **Schlüssel an PCs verteilen …:** für PCs, die vor dieser Neuerung verbunden wurden. Sie kennen noch Ihren üblichen Schlüssel (z. B. `id_ed25519`); über ihn kommt der neue dorthin.

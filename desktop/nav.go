@@ -27,7 +27,7 @@ const (
 	atChoose        // id = group whose profile is chosen
 	atProfiles      // all program profiles
 	atProfile       // id = profile
-	atSettings
+	atSettings      // id = category, empty = the overview
 	atWarnings
 )
 
@@ -153,6 +153,8 @@ func (a *app) markSidebar() {
 		p.area = atGroup
 	case atProfile:
 		p = place{area: atProfiles}
+	case atSettings:
+		p.id = ""
 	}
 	a.side.BlockSignals(true)
 	a.side.SetCurrentRow(slices.IndexFunc(a.places, func(x *place) bool { return x != nil && *x == p }))
@@ -180,7 +182,7 @@ func (a *app) rebuild() {
 	case atProfile:
 		a.profilePage(page, a.place.id)
 	case atSettings:
-		a.settingsPage(page)
+		a.settingsPage(page, a.place.id)
 	case atWarnings:
 		a.warningsPage(page)
 	default:
@@ -474,41 +476,4 @@ func (a *app) timeSection(page *qt.QVBoxLayout, id string) {
 		games.SetVisible(x.Games != "")
 		block.text.SetText(map[bool]string{true: i18n.T("Unlock again"), false: i18n.T("Lock now")}[c.Blocked])
 	})
-}
-
-func (a *app) settingsPage(page *qt.QVBoxLayout) {
-	heading(page, i18n.T("Settings"))
-	newSection(page, i18n.T("General"), "").toggle("system-run", i18n.T("Start at login"), i18n.T("Hearthguard then waits in the system tray"), parent.Autostart(), a.setAutostart)
-	a.keySection(page)
-	a.accessSection(page)
-	a.mainPCSection(page)
-	a.targetSection(page)
-	a.vpnSection(page)
-	s := newSection(page, i18n.T("This PC"), "")
-	a.thisPCRow(s)
-	s.action("network-connect", i18n.T("Let this PC be managed"), i18n.T("Shows a code to enter on the main PC"), a.showCodeDialog)
-	s = newSection(page, i18n.T("Appearance"), "")
-	for _, t := range []struct{ text, theme string }{{i18n.T("Automatic (like the desktop)"), themeAuto}, {i18n.T("Light"), themeLight}, {i18n.T("Dark"), themeDark}} {
-		s.choice(t.text, "", t.theme == themeSetting(), func() {
-			if a.save(saveTheme(t.theme)) {
-				a.later.Start(0) // not in the middle of the click
-				a.reload()
-			}
-		})
-	}
-	s = newSection(page, "Language / Sprache", "")
-	for _, l := range i18n.Languages {
-		s.choice(languageName(l), "", l == i18n.Setting(), func() {
-			a.setLanguage(l)
-			a.reload()
-		})
-	}
-	const home = "https://github.com/Woitzi/hearthguard"
-	web := func(address string) func() {
-		return func() { qt.QDesktopServices_OpenUrl(qt.NewQUrl3(address)) }
-	}
-	s = newSection(page, i18n.T("About Hearthguard"), "")
-	s.add("dialog-information", i18n.T("Version"), "").value.SetText(protocol.Version)
-	s.open("applications-development", i18n.T("Source code"), "", web(home)).value.SetText("GitHub")
-	s.open("text-x-log", i18n.T("License"), "", web(home+"/blob/main/LICENSE")).value.SetText("GPL-3.0")
 }
